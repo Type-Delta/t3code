@@ -69,6 +69,9 @@ export const SCENARIOS = [
     name: "Command output",
     file: "./dev-replay/command_output_transcript.ndjson",
   },
+  // scripts/metrics/web/client-metrics.ts: a heavy timeline that seeds fast, and a turn that streams for minutes.
+  { id: "bench-heavy", name: "Heavy turn", file: "./dev-replay/bench_heavy_transcript.ndjson" },
+  { id: "bench-stream", name: "Long stream", file: "./dev-replay/bench_stream_transcript.ndjson" },
 ] as const;
 
 // Session setup and vendor state stay out: they would replace the replay agent's own models.
@@ -297,6 +300,17 @@ function runAgent(): void {
           message.method === "session/load" ? String(params.sessionId) : NodeCrypto.randomUUID();
         const cwd = typeof params.cwd === "string" ? params.cwd : process.cwd();
         sessions.set(sessionId, { cwd, model: SCENARIOS[0].id, promptCount: 0, cancel: undefined });
+        // The provider probe waits seconds for an agent's commands before publishing its models.
+        // setImmediate sends this after the response, as real agents do.
+        setImmediate(() =>
+          send({
+            method: "session/update",
+            params: {
+              sessionId,
+              update: { sessionUpdate: "available_commands_update", availableCommands: [] },
+            },
+          }),
+        );
         return {
           ...(message.method === "session/new" ? { sessionId } : {}),
           models: {

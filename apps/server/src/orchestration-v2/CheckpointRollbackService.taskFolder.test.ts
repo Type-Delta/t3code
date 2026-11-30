@@ -99,7 +99,10 @@ const layerFor = (state: State, options: Options) => {
     Layer.provide(layerNode),
   );
   const layerPersistence = SqlitePersistence.layerMemory.pipe(Layer.provide(layerNode));
-  const layerProjections = ProjectionStore.layer.pipe(Layer.provideMerge(layerPersistence));
+  const layerProjections = ProjectionStore.layer.pipe(
+    Layer.provide(NodeCrypto.layer),
+    Layer.provideMerge(layerPersistence),
+  );
   const layerProjects = Layer.mock(ProjectStore.ProjectStoreV2)({
     get: () => Effect.succeedNone,
   });

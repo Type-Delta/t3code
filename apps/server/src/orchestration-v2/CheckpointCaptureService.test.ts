@@ -55,7 +55,10 @@ const gitSubcommand = (args: ReadonlyArray<string>) => {
 
 const layerProjectionStoreTest = Layer.mergeAll(
   ThreadCommandExecutor.layer,
-  ProjectionStore.layer.pipe(Layer.provideMerge(SqlitePersistence.layerMemory)),
+  ProjectionStore.layer.pipe(
+    Layer.provide(NodeCrypto.layer),
+    Layer.provideMerge(SqlitePersistence.layerMemory),
+  ),
   SqlitePersistence.layerMemory,
 );
 
@@ -84,13 +87,14 @@ const modelSelection = {
 
 it.layer(layerProjectionStoreTest)("CheckpointCaptureServiceV2", (it) => {
   it.effect.each([
-    { refLookupFails: false, diverged: false, missingCheckpoint: false },
-    { refLookupFails: true, diverged: false, missingCheckpoint: false },
-    { refLookupFails: false, diverged: true, missingCheckpoint: false },
-    { refLookupFails: false, diverged: true, missingCheckpoint: true },
+    { ordinal: 1, refLookupFails: false, diverged: false, missingCheckpoint: false },
+    { ordinal: 1, refLookupFails: true, diverged: false, missingCheckpoint: false },
+    { ordinal: 3, refLookupFails: false, diverged: true, missingCheckpoint: false },
+    { ordinal: 3, refLookupFails: false, diverged: true, missingCheckpoint: true },
+    { ordinal: 128, refLookupFails: false, diverged: false, missingCheckpoint: false },
   ])(
-    "captures without history decoding or lost cohorts, lookup failure=$refLookupFails, diverged=$diverged",
-    ({ refLookupFails, diverged, missingCheckpoint }) =>
+    "captures without history decoding or lost cohorts, ordinal=$ordinal, lookup failure=$refLookupFails, diverged=$diverged",
+    ({ ordinal, refLookupFails, diverged, missingCheckpoint }) =>
       Effect.gen(function* () {
         const projectionStore = yield* ProjectionStore.ProjectionStoreV2;
         const now = yield* DateTime.now;
@@ -113,7 +117,7 @@ it.layer(layerProjectionStoreTest)("CheckpointCaptureServiceV2", (it) => {
         const staleRun: OrchestrationV2Run = {
           id: runId,
           threadId,
-          ordinal: diverged ? 3 : 1,
+          ordinal,
           providerInstanceId,
           modelSelection,
           providerThreadId,
@@ -200,8 +204,8 @@ it.layer(layerProjectionStoreTest)("CheckpointCaptureServiceV2", (it) => {
           runId,
           nodeId: rootNodeId,
           parentCheckpointId: readyBaseline.id,
-          ordinalWithinScope: diverged ? 3 : 1,
-          appRunOrdinal: diverged ? 3 : 1,
+          ordinalWithinScope: ordinal,
+          appRunOrdinal: ordinal,
           ref: CheckpointRef.make("checkpoint-ref:captured-1"),
           status: "ready" as const,
           files: [],
@@ -291,18 +295,18 @@ it.layer(layerProjectionStoreTest)("CheckpointCaptureServiceV2", (it) => {
           payload: readyBaseline,
         });
         if (diverged) {
-          for (const ordinal of missingCheckpoint ? [1] : [1, 2])
+          for (const branchOrdinal of missingCheckpoint ? [1] : [1, 2])
             yield* projectionStore.apply({
-              id: EventId.make(`event:checkpoint-capture:branch-${ordinal}`),
+              id: EventId.make(`event:checkpoint-capture:branch-${branchOrdinal}`),
               type: "checkpoint.captured",
               threadId,
               occurredAt: now,
               payload: {
                 ...readyBaseline,
-                id: CheckpointId.make(`checkpoint:branch-${ordinal}`),
-                ordinalWithinScope: ordinal,
-                appRunOrdinal: ordinal,
-                status: ordinal === 1 ? "ready" : "stale",
+                id: CheckpointId.make(`checkpoint:branch-${branchOrdinal}`),
+                ordinalWithinScope: branchOrdinal,
+                appRunOrdinal: branchOrdinal,
+                status: branchOrdinal === 1 ? "ready" : "stale",
               },
             });
           if (missingCheckpoint)
@@ -322,6 +326,25 @@ it.layer(layerProjectionStoreTest)("CheckpointCaptureServiceV2", (it) => {
             });
         }
         const sql = yield* SqlClient.SqlClient;
+        if (!diverged && ordinal > 1) {
+          yield* sql`WITH RECURSIVE history(ordinal) AS (
+            SELECT 1 UNION ALL SELECT ordinal + 1 FROM history WHERE ordinal < ${ordinal - 1}
+          )
+          INSERT OR REPLACE INTO orchestration_v2_projection_checkpoints
+            (checkpoint_id, thread_id, scope_id, node_id, ordinal_within_scope, status,
+              captured_at, payload_json)
+          SELECT 'checkpoint:history:' || ordinal, ${threadId}, ${scopeId}, ${rootNodeId},
+            ordinal, 'ready', ${DateTime.formatIso(now)}, '{}' FROM history`;
+        }
+        const baselineContext = yield* projectionStore.getCheckpointCaptureContext(
+          threadId,
+          { runId, scopeId },
+          { preservedCheckpoints: "baselines" },
+        );
+        assert.deepEqual(
+          [...baselineContext.preservedCheckpointOrdinals].toSorted((a, b) => a - b),
+          diverged ? [0, 1] : ordinal === 1 ? [0] : [0, ordinal - 1],
+        );
         yield* sql`INSERT OR REPLACE INTO orchestration_v2_projection_turn_items
           (turn_item_id, thread_id, run_id, node_id, provider_thread_id, provider_turn_id,
             parent_item_id, ordinal, type, status, updated_at, payload_json)
@@ -405,7 +428,7 @@ it.layer(layerProjectionStoreTest)("CheckpointCaptureServiceV2", (it) => {
           yield* service.execute({ threadId, runId, scopeId });
 
           const events = yield* Ref.get(committed);
-          if (!refLookupFails) assert.equal(requestedBaseline, diverged ? 1 : 0);
+          if (!refLookupFails) assert.equal(requestedBaseline, diverged ? 1 : ordinal - 1);
           assert.isFalse(
             events.some(
               (event) =>

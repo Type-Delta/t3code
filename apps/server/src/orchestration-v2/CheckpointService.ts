@@ -37,8 +37,10 @@ import * as WorkspaceFolders from "../workspace/WorkspaceFolders.ts";
 const CHECKPOINT_REFS_PREFIX = "refs/t3/orchestration-v2/checkpoints";
 const ROOT_CHECKPOINT_SCOPE_NAME = "root";
 // The provider turn waits on the baseline, so a workspace too slow for this starts without one.
-// It bounds only the snapshot: waiting on the lock lets an in-flight capture finish the same ref.
+// It also bounds waiting on the lock; a baseline whose ref a capture is writing is skipped.
 const BASELINE_CAPTURE_BUDGET = "5 seconds";
+// Reusing an earlier sidecar snapshot is one ref write, so a slow one falls back to a snapshot.
+const BASELINE_COPY_BUDGET = "1 second";
 // Git processes are already capped server-wide; this keeps one thread from taking every slot.
 const REPOSITORY_SCOPE_CONCURRENCY = 6;
 
@@ -181,6 +183,8 @@ export interface CheckpointServiceV2Shape {
   readonly captureBaseline: (input: {
     readonly scope: OrchestrationV2CheckpointScope;
     readonly ordinalWithinScope: number;
+    /** An earlier checkpoint that still holds this baseline: no run since it has run. */
+    readonly sourceOrdinalWithinScope?: number | undefined;
     /**
      * Also baselines the tracked repositories this thread reaches, a few at a time and all within
      * one budget, so many repositories delay a turn no longer than one. A repository that misses
@@ -522,9 +526,10 @@ export const layer: Layer.Layer<
       function* (input: {
         readonly scope: OrchestrationV2CheckpointScope;
         readonly ordinalWithinScope: number;
+        readonly sourceOrdinalWithinScope?: number | undefined;
         readonly excludePaths: ReadonlyArray<string> | undefined;
       }) {
-        const { scope, ordinalWithinScope, excludePaths } = input;
+        const { scope, ordinalWithinScope, sourceOrdinalWithinScope, excludePaths } = input;
         const baselineExists = Effect.gen(function* () {
           return (
             capturesInFlight.has(boundaryKey(scope, ordinalWithinScope)) ||
@@ -536,12 +541,26 @@ export const layer: Layer.Layer<
           scope.cwd,
           Effect.gen(function* () {
             if (yield* baselineExists) return;
+            const checkpointRef = yield* sidecarRefFor(scope, ordinalWithinScope);
+            const copied =
+              sourceOrdinalWithinScope !== undefined &&
+              (yield* checkpointStore
+                .copyCheckpointRef({
+                  cwd: scope.cwd,
+                  fromCheckpointRef: yield* sidecarRefFor(scope, sourceOrdinalWithinScope),
+                  toCheckpointRef: checkpointRef,
+                })
+                .pipe(
+                  Effect.timeout(BASELINE_COPY_BUDGET),
+                  Effect.orElseSucceed(() => false),
+                ));
+            if (copied) return;
             const timeouts = yield* Cache.getOption(captureTimeouts, scope.cwd);
             if (Option.isSome(timeouts) && timeouts.value >= 2) return;
             yield* captureWorkspaceCheckpoint(
               {
                 cwd: scope.cwd,
-                checkpointRef: yield* sidecarRefFor(scope, ordinalWithinScope),
+                checkpointRef,
                 ...(excludePaths === undefined ? {} : { excludePaths }),
               },
               true,

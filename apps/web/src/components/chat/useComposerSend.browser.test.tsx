@@ -89,6 +89,7 @@ function inputFor(prompt: string, navigate: Input["onCheckpointNavigation"]): In
     isServerThread: true,
     isLocalDraftThread: false,
     isGitRepo: true,
+    knownIsGitRepo: true,
     phase: "ready",
     runtimeMode: "full-access",
     sendEnvMode: "local",

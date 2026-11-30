@@ -1,6 +1,6 @@
 // @effect-diagnostics nodeBuiltinImport:off - Codex launch args are built synchronously from settings.
 import * as NodeSea from "node:sea";
-
+import { compareSemverVersions, parseSemver } from "@t3tools/shared/semver";
 import { tokenizeCliArgs } from "@t3tools/shared/cliArgs";
 import type { ApiGatewaySettings } from "@t3tools/contracts";
 
@@ -126,13 +126,19 @@ export function codexGatewayLaunchArgv(input: {
   return args;
 }
 
-// T3 unsubscribes only when it unloads a thread; Codex's own unload delay would stack on that.
-export const codexAppServerArgs = (launchArgs?: string) => [
-  "app-server",
-  "-c",
-  "thread_unload_delay_secs=0",
-  ...codexLaunchArgv(launchArgs),
-];
+export const codexUsesStrictConfig = (launchArgs?: string) =>
+  codexLaunchArgv(launchArgs).includes("--strict-config");
+
+export const codexAppServerArgs = (launchArgs?: string, strictConfigVersion?: string | null) => {
+  const args = codexLaunchArgv(launchArgs);
+  // Strict config rejects this key before Codex 0.154. Leave unknown versions untouched.
+  const setUnloadDelay =
+    !args.includes("--strict-config") ||
+    (strictConfigVersion != null &&
+      parseSemver(strictConfigVersion) !== null &&
+      compareSemverVersions(strictConfigVersion, "0.154.0") >= 0);
+  return ["app-server", ...(setUnloadDelay ? ["-c", "thread_unload_delay_secs=0"] : []), ...args];
+};
 
 interface LaunchArgFilter {
   readonly switches: ReadonlySet<string>;

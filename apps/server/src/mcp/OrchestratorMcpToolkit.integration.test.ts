@@ -61,6 +61,7 @@ import {
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as HandoffTestkit from "../peer/handoff/ThreadHandoff.testkit.ts";
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
@@ -765,7 +766,12 @@ describe("orchestrator MCP toolkit", () => {
             Layer.provide(Layer.mock(PeerForwarding.PeerForwarding)({})),
             Layer.provide(Layer.mock(PeerLinkRequests.PeerLinkRequests)({})),
             Layer.provide(Layer.mock(PeerLinks.PeerLinks)({})),
-            Layer.provide(Layer.mock(RemoteDelegation.RemoteDelegation)({})),
+            Layer.provide(
+              Layer.merge(
+                Layer.mock(RemoteDelegation.RemoteDelegation)({}),
+                HandoffTestkit.layerUnused,
+              ),
+            ),
             Layer.provide(layerRegistry),
             Layer.provide(layerProviderRegistry),
             Layer.provide(ServerSettings.layerTest()),
@@ -4195,7 +4201,12 @@ describe("orchestrator MCP toolkit", () => {
               Layer.provide(layerOrchestration),
             ),
           ),
-          Layer.provide(Layer.mock(RemoteDelegation.RemoteDelegation)({})),
+          Layer.provide(
+            Layer.merge(
+              Layer.mock(RemoteDelegation.RemoteDelegation)({}),
+              HandoffTestkit.layerUnused,
+            ),
+          ),
           Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
         );
 

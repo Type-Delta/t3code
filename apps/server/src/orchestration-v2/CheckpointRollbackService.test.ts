@@ -1819,412 +1819,408 @@ const seedRollbackHistory = Effect.fn("RollbackTest.seedHistory")(function* (
   };
 });
 
-it.layer(ProjectionStore.layer.pipe(Layer.provideMerge(SqlitePersistence.layerMemory)))(
-  "rollback history reads",
-  (it) => {
-    it.effect("rolls back later terminal runs despite obsolete unrelated SQLite payloads", () =>
-      Effect.gen(function* () {
-        const history = yield* seedRollbackHistory();
-        const sql = yield* SqlClient.SqlClient;
-        const { threadId, runId, nodeId, checkpointId } = history;
-        yield* sql`
+it.layer(
+  ProjectionStore.layer.pipe(
+    Layer.provide(NodeCrypto.layerDigest),
+    Layer.provideMerge(SqlitePersistence.layerMemory),
+  ),
+)("rollback history reads", (it) => {
+  it.effect("rolls back later terminal runs despite obsolete unrelated SQLite payloads", () =>
+    Effect.gen(function* () {
+      const history = yield* seedRollbackHistory();
+      const sql = yield* SqlClient.SqlClient;
+      const { threadId, runId, nodeId, checkpointId } = history;
+      yield* sql`
           INSERT INTO orchestration_v2_projection_turn_items (
             turn_item_id, thread_id, run_id, node_id, provider_thread_id, provider_turn_id,
             parent_item_id, ordinal, type, status, updated_at, payload_json
           ) VALUES ('rollback-obsolete-transcript', ${threadId}, ${runId(1)}, ${nodeId(1)},
             NULL, NULL, NULL, 1, 'assistant_message', 'completed', ${DateTime.formatIso(history.now)},
             '{"obsolete":"transcript"}')`;
-        yield* Effect.addFinalizer(() =>
-          sql`DELETE FROM orchestration_v2_projection_turn_items WHERE turn_item_id = 'rollback-obsolete-transcript'`.pipe(
-            Effect.orDie,
-          ),
-        );
-        yield* sql`UPDATE orchestration_v2_projection_runs
+      yield* Effect.addFinalizer(() =>
+        sql`DELETE FROM orchestration_v2_projection_turn_items WHERE turn_item_id = 'rollback-obsolete-transcript'`.pipe(
+          Effect.orDie,
+        ),
+      );
+      yield* sql`UPDATE orchestration_v2_projection_runs
           SET payload_json = '{"obsolete":"run"}' WHERE run_id = ${runId(1)}`;
-        yield* sql`UPDATE orchestration_v2_projection_nodes
+      yield* sql`UPDATE orchestration_v2_projection_nodes
           SET payload_json = '{"obsolete":"node"}' WHERE node_id = ${nodeId(1)}`;
-        yield* sql`UPDATE orchestration_v2_projection_checkpoints
+      yield* sql`UPDATE orchestration_v2_projection_checkpoints
           SET payload_json = json_set(payload_json, '$.files', 'obsolete file summary')
           WHERE checkpoint_id IN (${checkpointId(0)}, ${checkpointId(1)}, ${checkpointId(7)}, ${checkpointId(8)})`;
-        assert.equal(
-          (yield* Effect.exit(history.store.getThreadProjection(threadId)))._tag,
-          "Failure",
-        );
+      assert.equal(
+        (yield* Effect.exit(history.store.getThreadProjection(threadId)))._tag,
+        "Failure",
+      );
 
-        yield* history.rollback(2);
+      yield* history.rollback(2);
 
-        assert.deepEqual(history.rollbackCounts, [4]);
-        assert.deepEqual(history.restored, [checkpointId(2)]);
-        const runs = yield* sql<{ ordinal: number; status: string }>`
+      assert.deepEqual(history.rollbackCounts, [4]);
+      assert.deepEqual(history.restored, [checkpointId(2)]);
+      const runs = yield* sql<{ ordinal: number; status: string }>`
           SELECT ordinal, status FROM orchestration_v2_projection_runs
           WHERE thread_id = ${threadId} ORDER BY ordinal`;
-        assert.deepEqual(
-          runs.map((run) => run.status),
-          [
-            "completed",
-            "completed",
-            "rolled_back",
-            "rolled_back",
-            "rolled_back",
-            "rolled_back",
-            "rolled_back",
-          ],
-        );
-        const nodes = yield* sql<{ status: string }>`
+      assert.deepEqual(
+        runs.map((run) => run.status),
+        [
+          "completed",
+          "completed",
+          "rolled_back",
+          "rolled_back",
+          "rolled_back",
+          "rolled_back",
+          "rolled_back",
+        ],
+      );
+      const nodes = yield* sql<{ status: string }>`
           SELECT status FROM orchestration_v2_projection_nodes
           WHERE thread_id = ${threadId} ORDER BY node_id`;
-        assert.deepEqual(
-          nodes.map((node) => node.status),
-          runs.map((run) => run.status),
-        );
-        const checkpoints = yield* sql<{ status: string }>`
+      assert.deepEqual(
+        nodes.map((node) => node.status),
+        runs.map((run) => run.status),
+      );
+      const checkpoints = yield* sql<{ status: string }>`
           SELECT status FROM orchestration_v2_projection_checkpoints
           WHERE thread_id = ${threadId} AND scope_id != ${history.repositoryScopeId}
           ORDER BY ordinal_within_scope`;
-        assert.deepEqual(
-          checkpoints.map((checkpoint) => checkpoint.status),
-          ["ready", "ready", "ready", "ready", "ready", "ready", "ready", "stale", "ready"],
-        );
-        // Repository checkpoints remain available for redo.
-        const repositoryCheckpoints = yield* sql<{ status: string }>`
+      assert.deepEqual(
+        checkpoints.map((checkpoint) => checkpoint.status),
+        ["ready", "ready", "ready", "ready", "ready", "ready", "ready", "stale", "ready"],
+      );
+      // Repository checkpoints remain available for redo.
+      const repositoryCheckpoints = yield* sql<{ status: string }>`
           SELECT status FROM orchestration_v2_projection_checkpoints
           WHERE scope_id = ${history.repositoryScopeId} ORDER BY ordinal_within_scope`;
-        assert.deepEqual(
-          repositoryCheckpoints.map((checkpoint) => checkpoint.status),
-          ["ready", "ready"],
-        );
-      }),
-    );
+      assert.deepEqual(
+        repositoryCheckpoints.map((checkpoint) => checkpoint.status),
+        ["ready", "ready"],
+      );
+    }),
+  );
 
-    it.effect("rewinds the conversation to a run whose snapshot capture failed", () =>
-      Effect.gen(function* () {
-        const history = yield* seedRollbackHistory();
-        const sql = yield* SqlClient.SqlClient;
-        yield* sql`UPDATE orchestration_v2_projection_checkpoints
+  it.effect("rewinds the conversation to a run whose snapshot capture failed", () =>
+    Effect.gen(function* () {
+      const history = yield* seedRollbackHistory();
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`UPDATE orchestration_v2_projection_checkpoints
           SET status = 'error', payload_json = json_set(payload_json, '$.status', 'error')
           WHERE checkpoint_id = ${history.checkpointId(2)}`;
 
-        yield* history.rollback(2, false);
+      yield* history.rollback(2, false);
 
-        assert.deepEqual(history.rollbackCounts, [4]);
-        assert.deepEqual(history.restored, []);
-      }),
-    );
+      assert.deepEqual(history.rollbackCounts, [4]);
+      assert.deepEqual(history.restored, []);
+    }),
+  );
 
-    it.effect(
-      "rewinds stopped runs repeatedly without counting discarded provider turns again",
-      () =>
-        Effect.gen(function* () {
-          const history = yield* seedRollbackHistory();
-          yield* history.rollback(5);
-          yield* history.rollback(2);
-          yield* history.rollback(0);
-          yield* history.rollback(0);
+  it.effect("rewinds stopped runs repeatedly without counting discarded provider turns again", () =>
+    Effect.gen(function* () {
+      const history = yield* seedRollbackHistory();
+      yield* history.rollback(5);
+      yield* history.rollback(2);
+      yield* history.rollback(0);
+      yield* history.rollback(0);
 
-          assert.deepEqual(history.rollbackCounts, [1, 3, 3]);
-          assert.sameMembers(
-            history.committed
-              .filter((event) => event.type === "run.updated")
-              .map((event) => event.payload.id),
-            [1, 2, 3, 4, 5, 6].map(history.runId),
-          );
-          const records = yield* history.store.getThreadRecords(history.threadId, [
-            "runs",
-            "nodes",
-            "checkpoints",
-          ]);
-          assert.isTrue(records.runs.every((run) => run.status === "rolled_back"));
-          assert.isTrue(records.nodes.every((node) => node.status === "rolled_back"));
-          assert.sameMembers(
-            records.checkpoints
-              .filter((checkpoint) => checkpoint.status === "ready")
-              .map((checkpoint) => checkpoint.id),
-            [
-              ...[0, 1, 2, 3, 4, 5, 6, 8].map(history.checkpointId),
-              CheckpointId.make("rollback-history-repository-checkpoint-2"),
-              CheckpointId.make("rollback-history-repository-checkpoint-4"),
-            ],
-          );
-        }),
-    );
+      assert.deepEqual(history.rollbackCounts, [1, 3, 3]);
+      assert.sameMembers(
+        history.committed
+          .filter((event) => event.type === "run.updated")
+          .map((event) => event.payload.id),
+        [1, 2, 3, 4, 5, 6].map(history.runId),
+      );
+      const records = yield* history.store.getThreadRecords(history.threadId, [
+        "runs",
+        "nodes",
+        "checkpoints",
+      ]);
+      assert.isTrue(records.runs.every((run) => run.status === "rolled_back"));
+      assert.isTrue(records.nodes.every((node) => node.status === "rolled_back"));
+      assert.sameMembers(
+        records.checkpoints
+          .filter((checkpoint) => checkpoint.status === "ready")
+          .map((checkpoint) => checkpoint.id),
+        [
+          ...[0, 1, 2, 3, 4, 5, 6, 8].map(history.checkpointId),
+          CheckpointId.make("rollback-history-repository-checkpoint-2"),
+          CheckpointId.make("rollback-history-repository-checkpoint-4"),
+        ],
+      );
+    }),
+  );
 
-    it.effect.each([
-      { driver: "codex", inherited: false },
-      { driver: "codex", inherited: true },
-      { driver: "claudeAgent", inherited: false },
-      { driver: "claudeAgent", inherited: true },
-    ] as const)(
-      "keeps $driver native history and terminal states through navigation, inherited=$inherited",
-      ({ driver, inherited }) =>
-        Effect.gen(function* () {
-          const history = yield* seedRollbackHistory(driver, true, false, inherited);
-          const original = history.nativeHistories.get("original");
-          yield* history.rollback(1);
-          let records = yield* history.store.getThreadRecords(history.threadId, [
-            "providerThreads",
-            "checkpoints",
-            "runs",
-            "nodes",
-          ]);
-          assert.deepEqual(history.nativeHistories.get("original"), original);
-          assert.deepEqual(
-            history.nativeHistories.get(records.providerThreads[0]!.nativeThreadRef!.nativeId!),
-            [...(inherited ? ["inherited-base"] : []), "native-turn-1"],
-          );
-          const firstFork = records.providerThreads[0]!.nativeThreadRef!.nativeId;
-          if (driver === "claudeAgent") {
-            assert.deepEqual(history.closedNativeIds, ["original"]);
-            assert.equal(
-              records.providerThreads[0]!.nativeConversationHeadRef?.nativeId,
-              `head-${firstFork}`,
-            );
-          }
-          assert.equal(
-            records.checkpoints.find((checkpoint) => checkpoint.id === history.checkpointId(6))
-              ?.nativeThreadRef?.nativeId,
-            "original",
-          );
-
-          yield* history.rollback(6);
-          records = yield* history.store.getThreadRecords(history.threadId, [
-            "providerThreads",
-            "checkpoints",
-            "runs",
-            "nodes",
-          ]);
-          assert.deepEqual(
-            history.nativeHistories.get(records.providerThreads[0]!.nativeThreadRef!.nativeId!),
-            original,
-          );
-          if (driver === "claudeAgent") assert.equal(history.closedNativeIds[1], firstFork);
-          assert.deepEqual(
-            records.runs.filter((run) => run.ordinal <= 6).map((run) => run.status),
-            ["completed", "completed", "completed", "interrupted", "failed", "cancelled"],
-          );
-          assert.deepEqual(
-            records.nodes
-              .filter((node) => [4, 5, 6].some((ordinal) => node.id === history.nodeId(ordinal)))
-              .map((node) => node.status),
-            ["interrupted", "failed", "cancelled"],
-          );
-
-          yield* history.rollback(0);
-          records = yield* history.store.getThreadRecords(history.threadId, [
-            "providerThreads",
-            "checkpoints",
-            "runs",
-            "nodes",
-          ]);
-          assert.deepEqual(
-            history.nativeHistories.get(records.providerThreads[0]!.nativeThreadRef!.nativeId!),
-            inherited ? ["inherited-base"] : [],
-          );
-          yield* history.rollback(3);
-          records = yield* history.store.getThreadRecords(history.threadId, [
-            "providerThreads",
-            "checkpoints",
-            "runs",
-            "nodes",
-          ]);
-          assert.deepEqual(
-            history.nativeHistories.get(records.providerThreads[0]!.nativeThreadRef!.nativeId!),
-            original?.slice(0, inherited ? 5 : 4),
-          );
-          assert.deepEqual(history.nativeHistories.get("original"), original);
-          if (driver === "codex") assert.isAbove(history.rollbackCounts[0]!, 0);
-          else assert.deepEqual(history.rollbackCounts, []);
-
-          yield* history.rollback(1);
-          const branch = yield* history.store.getThreadProjection(history.threadId);
-          const current = branch.providerThreads[0]!;
-          const branchSource = current.nativeThreadRef!.nativeId!;
-          const branchHistory = [
-            ...(inherited ? ["inherited-base"] : []),
-            "native-turn-1",
-            "native-turn-8",
-          ];
-          history.nativeHistories.set(branchSource, branchHistory);
-          for (const run of branch.runs.filter(
-            (run) => run.status === "rolled_back" && run.ordinal > 1,
-          )) {
-            yield* history.apply({
-              type: "run.updated",
-              payload: { ...run, checkpointAbandoned: true },
-            });
-          }
-          for (const checkpoint of branch.checkpoints.filter(
-            (checkpoint) =>
-              checkpoint.scopeId === history.scopeId && (checkpoint.appRunOrdinal ?? 0) > 1,
-          )) {
-            yield* history.apply({
-              type: "checkpoint.captured",
-              payload: { ...checkpoint, status: "stale" },
-            });
-          }
-          const originalRun = branch.runs.find((run) => run.ordinal === 1)!;
-          const originalNode = branch.nodes.find((node) => node.id === originalRun.rootNodeId)!;
-          const originalAttempt = branch.attempts.find(
-            (attempt) => attempt.id === originalRun.activeAttemptId,
-          )!;
-          const originalTurn = branch.providerTurns.find(
-            (turn) => turn.runAttemptId === originalAttempt.id,
-          )!;
-          yield* history.apply({
-            type: "run.created",
-            payload: {
-              ...originalRun,
-              id: history.runId(8),
-              ordinal: 8,
-              rootNodeId: history.nodeId(8),
-              activeAttemptId: history.attemptId(8),
-              checkpointId: history.checkpointId(8),
-            },
-          });
-          yield* history.apply({
-            type: "node.updated",
-            payload: {
-              ...originalNode,
-              id: history.nodeId(8),
-              rootNodeId: history.nodeId(8),
-              runId: history.runId(8),
-              providerTurnId: history.turnId(8),
-            },
-          });
-          yield* history.apply({
-            type: "run-attempt.created",
-            payload: {
-              ...originalAttempt,
-              id: history.attemptId(8),
-              runId: history.runId(8),
-              rootNodeId: history.nodeId(8),
-              providerTurnId: history.turnId(8),
-              nativeThreadId: branchSource,
-            },
-          });
-          yield* history.apply({
-            type: "provider-turn.updated",
-            payload: {
-              ...originalTurn,
-              id: history.turnId(8),
-              nodeId: history.nodeId(8),
-              runAttemptId: history.attemptId(8),
-              ordinal: 16,
-              nativeTurnRef: {
-                driver: current.driver,
-                nativeId: "native-turn-8",
-                strength: "strong",
-              },
-            },
-          });
-          yield* history.apply({
-            type: "provider-thread.updated",
-            payload: { ...current, lastRunOrdinal: 8 },
-          });
-          const baseline = branch.checkpoints.find(
-            (checkpoint) => checkpoint.id === history.checkpointId(1),
-          )!;
-          yield* history.apply({
-            type: "checkpoint.captured",
-            payload: {
-              ...baseline,
-              id: history.checkpointId(8),
-              runId: history.runId(8),
-              nodeId: history.nodeId(8),
-              ordinalWithinScope: 8,
-              appRunOrdinal: 8,
-              parentCheckpointId: baseline.id,
-              nativeThreadRef: current.nativeThreadRef,
-            },
-          });
-          yield* history.rollback(0);
-          yield* history.rollback(8);
-          const redoneBranch = yield* history.store.getThreadProjection(history.threadId);
-          assert.deepEqual(
-            redoneBranch.runs
-              .filter((run) => run.status !== "rolled_back")
-              .map((run) => run.ordinal),
-            [1, 8],
-          );
-          assert.deepEqual(
-            history.nativeHistories.get(
-              redoneBranch.providerThreads[0]!.nativeThreadRef!.nativeId!,
-            ),
-            branchHistory,
-          );
-        }),
-    );
-    it.effect("refuses native navigation while this thread has background work", () =>
+  it.effect.each([
+    { driver: "codex", inherited: false },
+    { driver: "codex", inherited: true },
+    { driver: "claudeAgent", inherited: false },
+    { driver: "claudeAgent", inherited: true },
+  ] as const)(
+    "keeps $driver native history and terminal states through navigation, inherited=$inherited",
+    ({ driver, inherited }) =>
       Effect.gen(function* () {
-        const history = yield* seedRollbackHistory("claudeAgent", true, true);
-        const error = yield* history.rollback(1).pipe(Effect.flip);
-        assert.isTrue("reason" in error && error.reason === "background-work-active");
-        assert.deepEqual(history.closedNativeIds, []);
-        assert.deepEqual(history.restored, []);
-      }),
-    );
-
-    // Fork DL006: a rollback keeps forward checkpoints ready, so jumping back
-    // to one reactivates its rolled-back turns instead of discarding them.
-    it.effect("redoes to a forward checkpoint after a rollback", () =>
-      Effect.gen(function* () {
-        const history = yield* seedRollbackHistory();
+        const history = yield* seedRollbackHistory(driver, true, false, inherited);
+        const original = history.nativeHistories.get("original");
         yield* history.rollback(1);
-        yield* history.rollback(3);
-
-        assert.deepEqual(history.restored, [1, 3].map(history.checkpointId));
-        // The redo target's rolled-back turns stay in the provider history, so
-        // Codex rolls back from the full conversation rather than from turn 1.
-        assert.equal(history.rollbackCounts.length, 2);
-        assert.isAbove(history.rollbackCounts[1]!, 0);
-        const records = yield* history.store.getThreadRecords(history.threadId, [
+        let records = yield* history.store.getThreadRecords(history.threadId, [
           "providerThreads",
           "checkpoints",
           "runs",
           "nodes",
         ]);
-        assert.equal(records.providerThreads[0]?.lastRunOrdinal, 3);
+        assert.deepEqual(history.nativeHistories.get("original"), original);
+        assert.deepEqual(
+          history.nativeHistories.get(records.providerThreads[0]!.nativeThreadRef!.nativeId!),
+          [...(inherited ? ["inherited-base"] : []), "native-turn-1"],
+        );
+        const firstFork = records.providerThreads[0]!.nativeThreadRef!.nativeId;
+        if (driver === "claudeAgent") {
+          assert.deepEqual(history.closedNativeIds, ["original"]);
+          assert.equal(
+            records.providerThreads[0]!.nativeConversationHeadRef?.nativeId,
+            `head-${firstFork}`,
+          );
+        }
         assert.equal(
-          records.checkpoints.find((checkpoint) => checkpoint.id === history.checkpointId(3))
-            ?.status,
-          "ready",
+          records.checkpoints.find((checkpoint) => checkpoint.id === history.checkpointId(6))
+            ?.nativeThreadRef?.nativeId,
+          "original",
+        );
+
+        yield* history.rollback(6);
+        records = yield* history.store.getThreadRecords(history.threadId, [
+          "providerThreads",
+          "checkpoints",
+          "runs",
+          "nodes",
+        ]);
+        assert.deepEqual(
+          history.nativeHistories.get(records.providerThreads[0]!.nativeThreadRef!.nativeId!),
+          original,
+        );
+        if (driver === "claudeAgent") assert.equal(history.closedNativeIds[1], firstFork);
+        assert.deepEqual(
+          records.runs.filter((run) => run.ordinal <= 6).map((run) => run.status),
+          ["completed", "completed", "completed", "interrupted", "failed", "cancelled"],
         );
         assert.deepEqual(
-          records.runs.filter((run) => run.ordinal <= 3).map((run) => run.status),
-          ["completed", "completed", "completed"],
-        );
-        assert.isTrue(
           records.nodes
-            .filter((node) => [1, 2, 3].some((ordinal) => node.id === history.nodeId(ordinal)))
-            .every((node) => node.status === "completed"),
+            .filter((node) => [4, 5, 6].some((ordinal) => node.id === history.nodeId(ordinal)))
+            .map((node) => node.status),
+          ["interrupted", "failed", "cancelled"],
+        );
+
+        yield* history.rollback(0);
+        records = yield* history.store.getThreadRecords(history.threadId, [
+          "providerThreads",
+          "checkpoints",
+          "runs",
+          "nodes",
+        ]);
+        assert.deepEqual(
+          history.nativeHistories.get(records.providerThreads[0]!.nativeThreadRef!.nativeId!),
+          inherited ? ["inherited-base"] : [],
+        );
+        yield* history.rollback(3);
+        records = yield* history.store.getThreadRecords(history.threadId, [
+          "providerThreads",
+          "checkpoints",
+          "runs",
+          "nodes",
+        ]);
+        assert.deepEqual(
+          history.nativeHistories.get(records.providerThreads[0]!.nativeThreadRef!.nativeId!),
+          original?.slice(0, inherited ? 5 : 4),
+        );
+        assert.deepEqual(history.nativeHistories.get("original"), original);
+        if (driver === "codex") assert.isAbove(history.rollbackCounts[0]!, 0);
+        else assert.deepEqual(history.rollbackCounts, []);
+
+        yield* history.rollback(1);
+        const branch = yield* history.store.getThreadProjection(history.threadId);
+        const current = branch.providerThreads[0]!;
+        const branchSource = current.nativeThreadRef!.nativeId!;
+        const branchHistory = [
+          ...(inherited ? ["inherited-base"] : []),
+          "native-turn-1",
+          "native-turn-8",
+        ];
+        history.nativeHistories.set(branchSource, branchHistory);
+        for (const run of branch.runs.filter(
+          (run) => run.status === "rolled_back" && run.ordinal > 1,
+        )) {
+          yield* history.apply({
+            type: "run.updated",
+            payload: { ...run, checkpointAbandoned: true },
+          });
+        }
+        for (const checkpoint of branch.checkpoints.filter(
+          (checkpoint) =>
+            checkpoint.scopeId === history.scopeId && (checkpoint.appRunOrdinal ?? 0) > 1,
+        )) {
+          yield* history.apply({
+            type: "checkpoint.captured",
+            payload: { ...checkpoint, status: "stale" },
+          });
+        }
+        const originalRun = branch.runs.find((run) => run.ordinal === 1)!;
+        const originalNode = branch.nodes.find((node) => node.id === originalRun.rootNodeId)!;
+        const originalAttempt = branch.attempts.find(
+          (attempt) => attempt.id === originalRun.activeAttemptId,
+        )!;
+        const originalTurn = branch.providerTurns.find(
+          (turn) => turn.runAttemptId === originalAttempt.id,
+        )!;
+        yield* history.apply({
+          type: "run.created",
+          payload: {
+            ...originalRun,
+            id: history.runId(8),
+            ordinal: 8,
+            rootNodeId: history.nodeId(8),
+            activeAttemptId: history.attemptId(8),
+            checkpointId: history.checkpointId(8),
+          },
+        });
+        yield* history.apply({
+          type: "node.updated",
+          payload: {
+            ...originalNode,
+            id: history.nodeId(8),
+            rootNodeId: history.nodeId(8),
+            runId: history.runId(8),
+            providerTurnId: history.turnId(8),
+          },
+        });
+        yield* history.apply({
+          type: "run-attempt.created",
+          payload: {
+            ...originalAttempt,
+            id: history.attemptId(8),
+            runId: history.runId(8),
+            rootNodeId: history.nodeId(8),
+            providerTurnId: history.turnId(8),
+            nativeThreadId: branchSource,
+          },
+        });
+        yield* history.apply({
+          type: "provider-turn.updated",
+          payload: {
+            ...originalTurn,
+            id: history.turnId(8),
+            nodeId: history.nodeId(8),
+            runAttemptId: history.attemptId(8),
+            ordinal: 16,
+            nativeTurnRef: {
+              driver: current.driver,
+              nativeId: "native-turn-8",
+              strength: "strong",
+            },
+          },
+        });
+        yield* history.apply({
+          type: "provider-thread.updated",
+          payload: { ...current, lastRunOrdinal: 8 },
+        });
+        const baseline = branch.checkpoints.find(
+          (checkpoint) => checkpoint.id === history.checkpointId(1),
+        )!;
+        yield* history.apply({
+          type: "checkpoint.captured",
+          payload: {
+            ...baseline,
+            id: history.checkpointId(8),
+            runId: history.runId(8),
+            nodeId: history.nodeId(8),
+            ordinalWithinScope: 8,
+            appRunOrdinal: 8,
+            parentCheckpointId: baseline.id,
+            nativeThreadRef: current.nativeThreadRef,
+          },
+        });
+        yield* history.rollback(0);
+        yield* history.rollback(8);
+        const redoneBranch = yield* history.store.getThreadProjection(history.threadId);
+        assert.deepEqual(
+          redoneBranch.runs.filter((run) => run.status !== "rolled_back").map((run) => run.ordinal),
+          [1, 8],
+        );
+        assert.deepEqual(
+          history.nativeHistories.get(redoneBranch.providerThreads[0]!.nativeThreadRef!.nativeId!),
+          branchHistory,
         );
       }),
-    );
+  );
+  it.effect("refuses native navigation while this thread has background work", () =>
+    Effect.gen(function* () {
+      const history = yield* seedRollbackHistory("claudeAgent", true, true);
+      const error = yield* history.rollback(1).pipe(Effect.flip);
+      assert.isTrue("reason" in error && error.reason === "background-work-active");
+      assert.deepEqual(history.closedNativeIds, []);
+      assert.deepEqual(history.restored, []);
+    }),
+  );
 
-    it.effect("skips a pending rollback once the thread is deleted", () =>
-      Effect.gen(function* () {
-        const history = yield* seedRollbackHistory();
-        const thread = yield* history.store.getThread(history.threadId);
-        yield* history.store.apply({
-          id: EventId.make("rollback-history-deleted"),
-          type: "thread.deleted",
-          threadId: history.threadId,
-          providerInstanceId: thread.providerInstanceId,
-          occurredAt: history.now,
-          payload: { ...thread, deletedAt: history.now, updatedAt: history.now },
-        });
+  // Fork DL006: a rollback keeps forward checkpoints ready, so jumping back
+  // to one reactivates its rolled-back turns instead of discarding them.
+  it.effect("redoes to a forward checkpoint after a rollback", () =>
+    Effect.gen(function* () {
+      const history = yield* seedRollbackHistory();
+      yield* history.rollback(1);
+      yield* history.rollback(3);
 
-        yield* history.rollback(2);
+      assert.deepEqual(history.restored, [1, 3].map(history.checkpointId));
+      // The redo target's rolled-back turns stay in the provider history, so
+      // Codex rolls back from the full conversation rather than from turn 1.
+      assert.equal(history.rollbackCounts.length, 2);
+      assert.isAbove(history.rollbackCounts[1]!, 0);
+      const records = yield* history.store.getThreadRecords(history.threadId, [
+        "providerThreads",
+        "checkpoints",
+        "runs",
+        "nodes",
+      ]);
+      assert.equal(records.providerThreads[0]?.lastRunOrdinal, 3);
+      assert.equal(
+        records.checkpoints.find((checkpoint) => checkpoint.id === history.checkpointId(3))?.status,
+        "ready",
+      );
+      assert.deepEqual(
+        records.runs.filter((run) => run.ordinal <= 3).map((run) => run.status),
+        ["completed", "completed", "completed"],
+      );
+      assert.isTrue(
+        records.nodes
+          .filter((node) => [1, 2, 3].some((ordinal) => node.id === history.nodeId(ordinal)))
+          .every((node) => node.status === "completed"),
+      );
+    }),
+  );
 
-        assert.deepEqual(history.rollbackCounts, []);
-        assert.deepEqual(history.restored, []);
-        assert.deepEqual(history.committed, []);
-      }),
-    );
-  },
-);
+  it.effect("skips a pending rollback once the thread is deleted", () =>
+    Effect.gen(function* () {
+      const history = yield* seedRollbackHistory();
+      const thread = yield* history.store.getThread(history.threadId);
+      yield* history.store.apply({
+        id: EventId.make("rollback-history-deleted"),
+        type: "thread.deleted",
+        threadId: history.threadId,
+        providerInstanceId: thread.providerInstanceId,
+        occurredAt: history.now,
+        payload: { ...thread, deletedAt: history.now, updatedAt: history.now },
+      });
+
+      yield* history.rollback(2);
+
+      assert.deepEqual(history.rollbackCounts, []);
+      assert.deepEqual(history.restored, []);
+      assert.deepEqual(history.committed, []);
+    }),
+  );
+});
 
 it.layer(
   Layer.mergeAll(ProjectionStore.layer, TurnItemPositionStore.layer).pipe(
+    Layer.provide(NodeCrypto.layerDigest),
     Layer.provideMerge(SqlitePersistence.layerMemory),
   ),
 )("workspace restore notices", (it) => {

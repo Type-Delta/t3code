@@ -17,6 +17,7 @@ import * as Stream from "effect/Stream";
 
 import * as ThreadManagement from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as ThreadSearch from "../../../orchestration-v2/ThreadSearch.ts";
+import * as ProviderRegistry from "../../../provider/ProviderRegistry.ts";
 import * as ScheduledTasks from "../../../scheduledTasks/ScheduledTaskService.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
@@ -67,6 +68,7 @@ const makeToolkit = (
   } = {},
 ) => {
   const dependencies = Layer.mergeAll(
+    Layer.mock(ProviderRegistry.ProviderRegistry)({ getProviders: Effect.succeed([]) }),
     NodeCrypto.layer,
     Layer.succeed(McpInvocationContext.McpInvocationContext, invocation),
     Layer.mock(ThreadManagement.ThreadManagementService)({

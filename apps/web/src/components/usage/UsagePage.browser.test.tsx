@@ -82,6 +82,7 @@ const environments = [
     isConnected: true,
     isPending: false,
     canReadDiagnostics: true,
+    accessRequests: [],
     error: null,
     summary: {
       contractVersion: USAGE_CONTRACT_VERSION,

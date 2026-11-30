@@ -112,6 +112,28 @@ describe("dev replay agent", () => {
     expect(turns[0]!.stopReason).toBe("end_turn");
   });
 
+  it("advertises its commands after creating or loading a session", async () => {
+    const setModel = (sessionId: string) => ({
+      method: "session/set_model",
+      params: { sessionId, modelId: "multi-turn" },
+    });
+    const created = await talkToAgent([
+      () => ({ method: "session/new", params: { cwd: "/tmp" } }),
+      setModel,
+    ]);
+    const loaded = await talkToAgent([
+      () => ({ method: "session/load", params: { sessionId: created.sessionId, cwd: "/tmp" } }),
+      () => setModel(created.sessionId),
+    ]);
+    for (const { received } of [created, loaded]) {
+      expect(received.map((message) => message.params?.update?.sessionUpdate)).toEqual([
+        undefined,
+        "available_commands_update",
+        undefined,
+      ]);
+    }
+  });
+
   it("rejects an unknown scenario instead of playing another one", async () => {
     const { received } = await talkToAgent([
       () => ({ method: "session/new", params: { cwd: "/tmp" } }),

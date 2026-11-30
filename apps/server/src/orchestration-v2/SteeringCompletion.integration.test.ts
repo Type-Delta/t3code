@@ -1,3 +1,5 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import * as TestClock from "effect/testing/TestClock";
 import {
@@ -34,7 +36,10 @@ import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
+import * as FileSystem from "effect/FileSystem";
+import * as CheckpointStore from "../checkpointing/CheckpointStore.ts";
 import { CodexProviderCapabilitiesV2 } from "./Adapters/CodexAdapterV2.ts";
+import { sidecarSnapshotIdForScopeOrdinal } from "./CheckpointService.ts";
 import { DispatchModeLimit } from "./DispatchModeLimit.ts";
 import * as EffectWorker from "./EffectWorker.ts";
 import * as EffectOutbox from "./EffectOutbox.ts";
@@ -3020,6 +3025,109 @@ it.effect("steers a promoted queued message with the selection it was queued wit
   }),
 );
 
+it.effect.each([
+  { label: "steered into the last turn starts from its checkpoint", steered: true },
+  { label: "removed from the queue snapshots the workspace", steered: false },
+])("a turn after a queued message $label", ({ steered }) =>
+  Effect.gen(function* () {
+    const { cwd, events, started, layer, startFirstTurn } = yield* nextTurnSelectionHarness(
+      `baseline-after-queued-${steered}`,
+    );
+    yield* Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
+      const threadId = yield* startFirstTurn;
+      const send = (
+        name: string,
+        dispatchMode: { readonly type: "queue_after_active" | "start_immediately" },
+      ) =>
+        orchestrator.dispatch({
+          type: "message.dispatch",
+          commandId: CommandId.make(name),
+          threadId,
+          messageId: MessageId.make(`message:${name}`),
+          text: name,
+          attachments: [],
+          modelSelection: runSelection,
+          dispatchMode,
+          createdBy: "user",
+          creationSource: "web",
+        });
+      yield* send("queued", { type: "queue_after_active" });
+      const queuedRun = (yield* orchestrator.getThreadProjection(threadId)).runs.find(
+        (run) => run.status === "queued",
+      )!;
+      yield* orchestrator.dispatch(
+        steered
+          ? {
+              type: "queued-message.promote-to-steer",
+              commandId: CommandId.make("promote"),
+              threadId,
+              queuedRunId: queuedRun.id,
+              targetRunId: started[0]!.runId,
+            }
+          : {
+              type: "queued-run.cancel",
+              commandId: CommandId.make("remove"),
+              threadId,
+              runId: queuedRun.id,
+            },
+      );
+      yield* worker.drain();
+      const completed = yield* orchestrator.streamDomainEvents.pipe(
+        Stream.filter(
+          (event) =>
+            event.type === "run.updated" &&
+            event.payload.id === started[0]!.runId &&
+            event.payload.status === "completed",
+        ),
+        Stream.take(1),
+        Stream.runDrain,
+        Effect.forkScoped,
+      );
+      const turn = (yield* orchestrator.getThreadProjection(threadId)).providerTurns[0]!;
+      yield* Queue.offer(events, {
+        type: "turn.terminal",
+        driver,
+        providerThreadId: turn.providerThreadId,
+        providerTurnId: turn.id,
+        runOrdinal: started[0]!.runOrdinal,
+        status: "completed",
+        failure: null,
+        threadDisposition: "reusable",
+      });
+      yield* Fiber.join(completed);
+      yield* worker.drain();
+      // Written after the last turn's checkpoint: only a fresh snapshot records it.
+      yield* FileSystem.FileSystem.use((fileSystem) =>
+        fileSystem.writeFileString(`${cwd}/after-checkpoint.txt`, "edited between turns\n"),
+      ).pipe(Effect.provide(NodeServices.layer));
+      yield* send("next", { type: "start_immediately" });
+      yield* worker.drain();
+
+      const end = (yield* orchestrator.getThreadProjection(threadId)).checkpoints.find(
+        (checkpoint) => checkpoint.runId === started[0]!.runId,
+      )!;
+      const store = yield* CheckpointStore.CheckpointStore;
+      const baselineRef = yield* store.allocateCheckpointRef({
+        cwd,
+        snapshotId: yield* sidecarSnapshotIdForScopeOrdinal({
+          scopeId: end.scopeId,
+          ordinalWithinScope: queuedRun.ordinal,
+        }).pipe(Effect.provide(NodeCrypto.layerDigest)),
+      });
+      assert.isTrue(yield* store.hasCheckpointRef({ cwd, checkpointRef: baselineRef }));
+      const diff = yield* store.diffCheckpoints({
+        cwd,
+        fromCheckpointRef: end.ref,
+        toCheckpointRef: baselineRef,
+        ignoreWhitespace: false,
+      });
+      assert.strictEqual(diff.includes("after-checkpoint.txt"), !steered);
+    }).pipe(Effect.provide(layer));
+  }),
+);
+
 it.effect("steers a promoted scheduled delivery with the thread's current selection", () =>
   Effect.scoped(
     Effect.gen(function* () {
@@ -4578,4 +4686,63 @@ it.effect("releases a stopped queue without losing its next send", () =>
       }).pipe(Effect.provide(layer));
     }),
   ),
+);
+
+it.effect("an agent's auto send steers past its own explicitly queued message", () =>
+  Effect.gen(function* () {
+    const name = "agent-auto-after-explicit-queue";
+    const { started, steered, layer, startFirstTurn } = yield* nextTurnSelectionHarness(name);
+    yield* Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
+      const manager = yield* ThreadManagementService.ThreadManagementService;
+      const threadId = yield* startFirstTurn;
+      const send = (text: string, mode: "auto" | "queue") =>
+        manager.sendToThread({
+          projectId: ProjectId.make(`project:${name}`),
+          threadId,
+          commandId: CommandId.make(text),
+          messageId: MessageId.make(text),
+          text,
+          attachments: [],
+          mode,
+          createdBy: "agent",
+          creationSource: "mcp",
+          senderThreadId: ThreadId.make("thread:sender"),
+        });
+      const later = yield* send("later", "queue");
+      const now = yield* send("now", "auto");
+      yield* worker.drain();
+
+      const projection = yield* orchestrator.getThreadProjection(threadId);
+      assert.deepEqual(
+        {
+          later: later.delivery,
+          now: now.delivery,
+          targetsRunningTurn: now.run.id === started[0]?.runId,
+          adapterReceived: steered.map((text) => text.split("\n").at(-1)),
+          queuedRunIds: projection.runs
+            .filter((run) => run.status === "queued")
+            .map((run) => run.id),
+        },
+        {
+          later: "queued",
+          now: "steered",
+          targetsRunningTurn: true,
+          adapterReceived: ["now"],
+          queuedRunIds: [later.run.id],
+        },
+      );
+    }).pipe(
+      Effect.provide(
+        ThreadManagementService.layer.pipe(
+          Layer.provideMerge(layer),
+          Layer.provide(ServerSettings.layerTest()),
+          Layer.provide(
+            CommandReceiptStore.layer.pipe(Layer.provide(SqlitePersistence.layerMemory)),
+          ),
+        ),
+      ),
+    );
+  }),
 );

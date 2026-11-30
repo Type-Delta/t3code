@@ -951,6 +951,49 @@ it.layer(layerTest)("CheckpointStore.layer", (it) => {
         }),
     );
 
+    it.effect("copies a sidecar snapshot to another boundary inside the sidecar", () =>
+      Effect.gen(function* () {
+        const tmp = yield* makeTmpDir("checkpoint-sidecar-copy-");
+        yield* initRepoWithCommit(tmp);
+        const checkpointStore = yield* CheckpointStore.CheckpointStore;
+        const source = yield* makeSidecarRef(tmp, "copy-source");
+        const copied = yield* makeSidecarRef(tmp, "copy-target");
+        const absent = yield* makeSidecarRef(tmp, "copy-absent");
+        yield* writeTextFile(NodePath.join(tmp, "README.md"), "source\n");
+        yield* checkpointStore.captureCheckpoint({ cwd: tmp, checkpointRef: source });
+        yield* writeTextFile(NodePath.join(tmp, "README.md"), "later\n");
+
+        const copy = (fromCheckpointRef: CheckpointRef) =>
+          checkpointStore.copyCheckpointRef({
+            cwd: tmp,
+            fromCheckpointRef,
+            toCheckpointRef: copied,
+          });
+        expect(yield* copy(absent)).toBe(false);
+        expect(yield* copy(source)).toBe(true);
+        expect(yield* copy(source)).toBe(true);
+        expect(
+          yield* checkpointStore.copyCheckpointRef({
+            cwd: tmp,
+            fromCheckpointRef: source,
+            toCheckpointRef: CheckpointRef.make("refs/t3/orchestration-v2/checkpoints/copy"),
+          }),
+        ).toBe(false);
+        expect(yield* git(tmp, ["for-each-ref", "refs/t3"])).toBe("");
+
+        expect(yield* checkpointStore.restoreCheckpoint({ cwd: tmp, checkpointRef: copied })).toBe(
+          true,
+        );
+        const fileSystem = yield* FileSystem.FileSystem;
+        expect(
+          (yield* fileSystem.readFileString(NodePath.join(tmp, "README.md"))).replaceAll(
+            "\r\n",
+            "\n",
+          ),
+        ).toBe("source\n");
+      }),
+    );
+
     it.effect("rejects a sidecar capture from a workspace its repository ignores", () =>
       Effect.gen(function* () {
         const tmp = yield* makeTmpDir("checkpoint-sidecar-ignored-");

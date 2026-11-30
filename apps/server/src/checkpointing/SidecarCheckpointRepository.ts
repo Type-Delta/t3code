@@ -86,6 +86,12 @@ export interface SidecarDiffInput {
   readonly allowNetwork?: boolean;
 }
 
+export interface SidecarCopyInput {
+  readonly cwd: string;
+  readonly fromCheckpointRef: CheckpointRef;
+  readonly toCheckpointRef: CheckpointRef;
+}
+
 export interface SidecarAuthoredPathsInput {
   readonly cwd: string;
   readonly fromCheckpointRef: CheckpointRef;
@@ -169,6 +175,13 @@ const sidecarRef = (locator: SidecarCheckpointLocator) =>
     .update(`${locator.worktreeKey}\0${locator.snapshotId}`)
     .digest("hex")}`;
 const CHECKPOINT_PATHS_MAX_BYTES = 64 * 1024 * 1024;
+const snapshotCommitEnvironment = () => ({
+  ...CheckpointRepositoryIdentity.sanitizedGitEnvironment(),
+  GIT_AUTHOR_NAME: "T3 Code",
+  GIT_AUTHOR_EMAIL: "t3code@users.noreply.github.com",
+  GIT_COMMITTER_NAME: "T3 Code",
+  GIT_COMMITTER_EMAIL: "t3code@users.noreply.github.com",
+});
 /** Per-worktree capture indexes inside each private sidecar repository. */
 const PERSISTED_INDEXES_DIRECTORY = "t3-indexes";
 /** Remotes eviction relied on, and whether a disabled store fetched everything back. */
@@ -222,6 +235,13 @@ export class SidecarCheckpointRepository extends Context.Service<
     ) => Effect.Effect<SidecarCaptureMetadata, VcsError | PlatformError.PlatformError>;
     readonly has: (
       input: SidecarCaptureInput,
+    ) => Effect.Effect<boolean, VcsError | PlatformError.PlatformError>;
+    /**
+     * Stores `fromCheckpointRef`'s snapshot as `toCheckpointRef` too, keeping an existing one.
+     * False when the source is absent. The copy is dated now, as retention dates captures.
+     */
+    readonly copy: (
+      input: SidecarCopyInput,
     ) => Effect.Effect<boolean, VcsError | PlatformError.PlatformError>;
     readonly restore: (
       input: SidecarRestoreInput,
@@ -1784,13 +1804,7 @@ export const make = Effect.gen(function* () {
         const indexDirectory = path.join(gitDir, PERSISTED_INDEXES_DIRECTORY, identity.worktreeKey);
         const indexPath = path.join(indexDirectory, "index");
         const indexKeyPath = path.join(indexDirectory, "key");
-        const baseEnvironment = {
-          ...CheckpointRepositoryIdentity.sanitizedGitEnvironment(),
-          GIT_AUTHOR_NAME: "T3 Code",
-          GIT_AUTHOR_EMAIL: "t3code@users.noreply.github.com",
-          GIT_COMMITTER_NAME: "T3 Code",
-          GIT_COMMITTER_EMAIL: "t3code@users.noreply.github.com",
-        };
+        const baseEnvironment = snapshotCommitEnvironment();
         const environment = { ...baseEnvironment, GIT_INDEX_FILE: indexPath };
         // Blobs depend on line-ending attributes and the sidecar's core settings.
         // When either changes, unchanged files must be hashed again.
@@ -2398,6 +2412,50 @@ export const make = Effect.gen(function* () {
     const gitDir = repositoryDirectory(identity.repositoryKey);
     if (!(yield* fileSystem.exists(gitDir))) return false;
     return (yield* resolveCommit(input.cwd, gitDir, identity.worktreeRoot, locator)) !== undefined;
+  });
+
+  const copy: SidecarCheckpointRepository["Service"]["copy"] = Effect.fn(
+    "SidecarCheckpointRepository.copy",
+  )(function* (input) {
+    const operation = "SidecarCheckpointRepository.copy";
+    const identity = yield* identities.resolve(input.cwd);
+    const from = yield* locatorForIdentity(operation, input.cwd, input.fromCheckpointRef, identity);
+    const to = yield* locatorForIdentity(operation, input.cwd, input.toCheckpointRef, identity);
+    const gitDir = repositoryDirectory(identity.repositoryKey);
+    if (!(yield* fileSystem.exists(gitDir))) return false;
+    const run = (args: ReadonlyArray<string>, stdin?: string) =>
+      git(operation, input.cwd, sidecarGitArgs(gitDir, identity.worktreeRoot, args), {
+        env: snapshotCommitEnvironment(),
+        maxOutputBytes: 64 * 1024,
+        ...(stdin === undefined ? {} : { stdin }),
+      });
+    return yield* withRepositoryLock(
+      identity.repositoryKey,
+      Effect.gen(function* () {
+        const source = yield* resolveCommit(input.cwd, gitDir, identity.worktreeRoot, from);
+        if (!source) return false;
+        if ((yield* resolveCommit(input.cwd, gitDir, identity.worktreeRoot, to)) !== undefined) {
+          return true;
+        }
+        const [tree = "", parents = "", message = ""] = (yield* run([
+          "log",
+          "--no-walk",
+          "--format=%T%x00%P%x00%B",
+          source,
+        ])).stdout.split("\0");
+        const commit = (yield* run(
+          [
+            "commit-tree",
+            tree,
+            ...parents.split(" ").flatMap((parent) => (parent === "" ? [] : ["-p", parent])),
+          ],
+          message,
+        )).stdout.trim();
+        // An empty old value creates the ref only if it is absent.
+        yield* run(["update-ref", sidecarRef(to), commit, ""]);
+        return true;
+      }),
+    );
   });
 
   const restore: SidecarCheckpointRepository["Service"]["restore"] = Effect.fn(
@@ -3458,6 +3516,7 @@ export const make = Effect.gen(function* () {
     capture,
     captureWithMetadata,
     has,
+    copy,
     restore,
     prepareRestore,
     diff,

@@ -240,13 +240,13 @@ it.effect("skips only the VCS refresh when the turn's workspace has no repositor
 });
 
 it.effect("refreshes only the file search index when VCS refresh is skipped", () => {
-  const refreshedEntries: string[] = [];
+  const refreshedEntries: Array<[string, string | undefined]> = [];
   const layer = RunFinalization.layerObserver.pipe(
     Layer.provide(
       Layer.mergeAll(
         layerNoProject,
         Layer.mock(WorkspaceEntries.WorkspaceEntries)({
-          refresh: (cwd) => Effect.sync(() => void refreshedEntries.push(cwd)),
+          refresh: (cwd, mode) => Effect.sync(() => void refreshedEntries.push([cwd, mode])),
         }),
         Layer.mock(PullRequestService.PullRequestService)({
           refreshAfterTurn: () => Effect.void,
@@ -266,7 +266,7 @@ it.effect("refreshes only the file search index when VCS refresh is skipped", ()
       runId: RunId.make("run-non-git-entries"),
       vcs: false,
     });
-    assert.deepEqual(refreshedEntries, ["/plain"]);
+    assert.deepEqual(refreshedEntries, [["/plain", "passive"]]);
   }).pipe(Effect.provide(layer));
 });
 

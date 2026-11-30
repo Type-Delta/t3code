@@ -7,7 +7,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
 import * as HostProcess from "./HostProcess.ts";
-import { CommandResolutionCache, resolveCommandPath } from "./shell.ts";
+import { CommandResolutionCache, resolveCommandPaths } from "./shell.ts";
 
 const NodeRuntimeFeature = Schema.Literals([
   "Local device support",
@@ -65,41 +65,43 @@ export const resolveNodeExecutable = Effect.fn("nodeRuntime.resolveNodeExecutabl
   const path = yield* Path.Path;
   const platform = yield* HostProcess.Platform;
   const env = environment ?? (yield* HostProcess.Environment);
-  const resolvedNodePath = yield* resolveCommandPath(platform === "win32" ? "node.exe" : "node", {
+  const matches = yield* resolveCommandPaths(platform === "win32" ? "node.exe" : "node", {
     env: platform === "win32" ? { ...env, PATHEXT: ".EXE" } : env,
+    until: () => false,
   }).pipe(Effect.provideService(CommandResolutionCache, new Map()));
-  if (resolvedNodePath === null) return yield* new NodeRuntimeUnavailableError({ feature });
-  const nodePath = path.resolve(resolvedNodePath);
-  const resolvedPath = yield* fs
-    .realPath(nodePath)
-    .pipe(Effect.mapError((cause) => new NodeRuntimeUnavailableError({ feature, cause })));
-  if (resolvedPath === executablePath) return yield* new NodeRuntimeUnavailableError({ feature });
-  const [hostInfo, nodeInfo] = yield* Effect.all([
-    fs.stat(executablePath).pipe(Effect.option),
-    fs.stat(nodePath).pipe(Effect.option),
-  ]);
-  if (Option.isSome(hostInfo) && Option.isSome(nodeInfo)) {
-    const hostInode = Option.getOrNull(hostInfo.value.ino);
-    const nodeInode = Option.getOrNull(nodeInfo.value.ino);
-    // Stats without a usable inode (some NTFS paths) fall back to native bigint file IDs.
-    const sameFile =
-      hostInode !== null && nodeInode !== null && hostInode > 0n && nodeInode > 0n
-        ? hostInfo.value.dev === nodeInfo.value.dev && hostInode === nodeInode
-        : yield* Effect.tryPromise({
-            try: () =>
-              Promise.all([
-                NodeFSP.stat(executablePath, { bigint: true }),
-                NodeFSP.stat(nodePath, { bigint: true }),
-              ]),
-            catch: (cause) => new NodeRuntimeUnavailableError({ feature, cause }),
-          }).pipe(
-            Effect.map(
-              ([host, node]) => host.dev === node.dev && host.ino > 0n && host.ino === node.ino,
-            ),
-            Effect.orElseSucceed(() => false),
-          );
-    if (sameFile) return yield* new NodeRuntimeUnavailableError({ feature });
+  const hostInfo = yield* fs.stat(executablePath).pipe(Effect.option);
+  for (const match of matches) {
+    const nodePath = path.resolve(match);
+    const resolvedPath = yield* fs
+      .realPath(nodePath)
+      .pipe(Effect.mapError((cause) => new NodeRuntimeUnavailableError({ feature, cause })));
+    if (resolvedPath === executablePath) continue;
+    // A hardlink to the standalone binary is the app itself, not Node.
+    const nodeInfo = yield* fs.stat(nodePath).pipe(Effect.option);
+    if (Option.isSome(hostInfo) && Option.isSome(nodeInfo)) {
+      const hostInode = Option.getOrNull(hostInfo.value.ino);
+      const nodeInode = Option.getOrNull(nodeInfo.value.ino);
+      // Stats without a usable inode (some NTFS paths) fall back to native bigint file IDs.
+      const sameFile =
+        hostInode !== null && nodeInode !== null && hostInode > 0n && nodeInode > 0n
+          ? hostInfo.value.dev === nodeInfo.value.dev && hostInode === nodeInode
+          : yield* Effect.tryPromise({
+              try: () =>
+                Promise.all([
+                  NodeFSP.stat(executablePath, { bigint: true }),
+                  NodeFSP.stat(nodePath, { bigint: true }),
+                ]),
+              catch: (cause) => new NodeRuntimeUnavailableError({ feature, cause }),
+            }).pipe(
+              Effect.map(
+                ([host, node]) => host.dev === node.dev && host.ino > 0n && host.ino === node.ino,
+              ),
+              Effect.orElseSucceed(() => false),
+            );
+      if (sameFile) continue;
+    }
+    // Launchers such as Vite+ dispatch by argv[0]; keep the node name intact.
+    return nodePath;
   }
-  // Launchers such as Vite+ dispatch by argv[0]; keep the node name intact.
-  return nodePath;
+  return yield* new NodeRuntimeUnavailableError({ feature });
 });
