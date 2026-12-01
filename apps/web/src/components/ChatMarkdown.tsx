@@ -192,6 +192,7 @@ import { loopbackWebPort, useOpenInSystemBrowser } from "../browser/useOpenInSys
 import { writeTextToClipboard } from "../hooks/useCopyToClipboard";
 import { isPreviewAvailableFor } from "../browser/previewRuntime";
 import {
+  createFileAssetUrl,
   isBrowserPreviewFile,
   openFileInPreview,
   openUrlInPreview,
@@ -893,6 +894,25 @@ function useChatMarkdownState(
       openPreview,
     });
   };
+  const openMarkdownFileInSystemBrowser = async (path: string) => {
+    const preparedConnection = threadRef ? readPreparedConnection(threadRef.environmentId) : null;
+    if (!threadRef || preparedConnection === null) {
+      return AsyncResult.failure<void, BrowserPreviewUnavailableError>(
+        Cause.fail(
+          new BrowserPreviewUnavailableError({ message: gt("Environment is not connected.") }),
+        ),
+      );
+    }
+    const assetUrl = await createFileAssetUrl({
+      threadRef,
+      filePath: path,
+      workspaceRoot: cwd,
+      httpBaseUrl: preparedConnection.httpBaseUrl,
+      createAssetUrl,
+    });
+    if (assetUrl._tag === "Success") await readLocalApi()?.shell.openExternal(assetUrl.value);
+    return assetUrl;
+  };
   const findWorkspaceFileMatch = async (fileLinkMeta: MarkdownFileLinkMeta) => {
     const workspaceRelativePath = fileLinkMeta.workspaceLookupPath;
     if (
@@ -1108,6 +1128,11 @@ function useChatMarkdownState(
           isPreviewAvailableFor(threadRef.environmentId) &&
           isBrowserPreviewFile(fileLinkMeta.filePath)
             ? () => openMarkdownFileInPreview(fileLinkMeta.filePath)
+            : undefined
+        }
+        onOpenInSystemBrowser={
+          threadRef && isBrowserPreviewFile(fileLinkMeta.filePath)
+            ? () => openMarkdownFileInSystemBrowser(fileLinkMeta.filePath)
             : undefined
         }
       />

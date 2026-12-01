@@ -1002,6 +1002,16 @@ Upstream #45286 makes the ACP Registry probe wait up to five seconds for an agen
 
 **Last updated:** 2026-12-01
 
+### DL072 — HTML and PDF file links open in the system browser
+
+The context menu of an HTML or PDF file chip in chat offers **Open in system browser** next to upstream's **Open in integrated browser**. It creates the same signed asset URL the integrated browser loads and hands it to the system browser, as the preview's own system-browser button does, so it works for remote environments too. Plain click and Cmd/Ctrl+click are unchanged. Upstream discussion #30794 asks for this; retire this entry when upstream ships an equivalent.
+
+**Implementation evidence:** `apps/web/src/browser/openFileInPreview.ts` (`createFileAssetUrl`), `apps/web/src/components/ChatMarkdown.tsx`, `apps/web/src/components/chat/MarkdownFileLink.tsx`, and the system-browser case in `ChatMarkdown.permissions.browser.test.tsx`.
+
+**Recorded validation:** On 2026-12-01 the browser test fails without the change and passes with it. In a paired web client, a Codex Luna turn wrote and linked `report.html`; its chip menu listed the new item, which opened the signed asset URL in a new tab showing the page.
+
+**Last updated:** 2026-12-01
+
 ## Sync Checklist
 
 Project-specific checks every upstream sync runs, in addition to the full test suite, lint, typecheck, builds, and a smoke test of upstream and fork features.

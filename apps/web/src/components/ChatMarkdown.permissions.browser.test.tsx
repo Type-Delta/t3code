@@ -27,6 +27,7 @@ const state = vi.hoisted(() => ({
   copy: vi.fn(),
   download: vi.fn(),
   pullRequests: [] as ThreadPullRequestLink[],
+  prepared: null as { readonly httpBaseUrl: string } | null,
 }));
 
 vi.mock(import("../state/use-atom-query-runner"), async (original) => ({
@@ -47,11 +48,14 @@ vi.mock(import("../state/use-atom-command"), async (original) => {
 });
 vi.mock(import("../state/session"), async (original) => {
   const { useSyncExternalStore } = await import("react");
+  const actual = await original();
   const readEnvironmentScope = (id: EnvironmentId | null, scope: AuthEnvironmentScope) =>
     id !== null &&
     (scope !== AuthOrchestrationOperateScope || id !== threadRef.environmentId || state.allowed);
   return {
-    ...(await original()),
+    ...actual,
+    readPreparedConnection: ((id: EnvironmentId) =>
+      state.prepared ?? actual.readPreparedConnection(id)) as never,
     readEnvironmentScope,
     useEnvironmentScope: (id: EnvironmentId | null, scope: AuthEnvironmentScope) =>
       useSyncExternalStore(
@@ -162,6 +166,7 @@ function setup() {
   state.allowed = true;
   state.listeners.clear();
   state.pullRequests = [];
+  state.prepared = null;
   state.openEditor.mockReset().mockResolvedValue(AsyncResult.success(undefined));
   state.link.mockReset().mockResolvedValue(AsyncResult.success(undefined));
   state.unlink.mockReset().mockResolvedValue(AsyncResult.success(undefined));
@@ -231,6 +236,21 @@ it("removes host actions after revocation while keeping file preview and copying
   await act(async () => screen.anchor().click());
   expect(state.openFile).toHaveBeenCalledWith(threadRef, "docs/readme.md", undefined);
   expect(state.openEditor).not.toHaveBeenCalled();
+});
+
+it("opens an HTML file link in the system browser from its context menu", async () => {
+  using _setup = setup();
+  state.prepared = { httpBaseUrl: "https://env.example" };
+  state.search.mockResolvedValue(
+    AsyncResult.success({ relativeUrl: "/api/assets/report-token", expiresAt: 4_102_444_800_000 }),
+  );
+  await using screen = await renderMarkdown("[Report](reports/summary.html)");
+  state.choose.mockResolvedValue("open-in-system-browser");
+  await screen.openContextMenu();
+  expect(offeredActions()).toContain("open-in-system-browser");
+  await vi.waitFor(() =>
+    expect(state.openExternal).toHaveBeenCalledWith("https://env.example/api/assets/report-token"),
+  );
 });
 
 it("offers download unless the link is a known folder", async () => {
