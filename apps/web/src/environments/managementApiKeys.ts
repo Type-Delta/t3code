@@ -9,6 +9,7 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import { HttpClient, HttpClientError } from "effect/http";
+import { AtomRegistry } from "effect/reactivity";
 
 import {
   createEnvironmentManagementApiKey as createAdapterManagementApiKey,
@@ -17,7 +18,8 @@ import {
   rotateEnvironmentManagementApiKey as rotateAdapterManagementApiKey,
 } from "@t3tools/client-runtime/state/management-api-keys";
 import type { PreparedConnection } from "@t3tools/client-runtime/connection";
-import { runtime } from "../lib/runtime";
+import { connectionAtomRuntime } from "../connection/runtime";
+import { appAtomRegistry } from "../rpc/atomRegistry";
 
 const isEnvironmentHttpCommonError = Schema.is(EnvironmentHttpCommonError);
 
@@ -128,7 +130,11 @@ function runManagementApiKeyRequest<A>(
   operation: ManagementApiKeyRequestOperation,
   effect: Effect.Effect<A, object, HttpClient.HttpClient>,
 ): Promise<A> {
-  return runtime.runPromise(effect).catch((cause) => {
+  // Relay (DPoP) environments authorize through services only the connection runtime provides.
+  const inConnection = AtomRegistry.getResult(appAtomRegistry, connectionAtomRuntime).pipe(
+    Effect.flatMap((context) => Effect.provide(effect, context)),
+  );
+  return Effect.runPromise(inConnection).catch((cause) => {
     throw new ManagementApiKeyRequestError({ operation, status: readHttpApiStatus(cause) });
   });
 }

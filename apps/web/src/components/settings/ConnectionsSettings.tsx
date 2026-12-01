@@ -181,15 +181,22 @@ function LocalVersionStatusLabel() {
 }
 
 /** Environments lists the machines this app connects to; access covers who may reach one of them. */
-export function ConnectionsSettings({ view }: { readonly view: "environments" | "access" }) {
+export function ConnectionsSettings({
+  view,
+  children,
+}: {
+  readonly view: "environments" | "access";
+  /** Extra access sections, rendered in the same scroll container. */
+  readonly children?: ReactNode;
+}) {
   return view === "access" ? (
-    <AccessSettings />
+    <AccessSettings>{children}</AccessSettings>
   ) : (
     <ConnectionsSettingsContent view="environments" accessEnvironmentId={null} />
   );
 }
 
-function AccessSettings() {
+function AccessSettings({ children }: { readonly children?: ReactNode }) {
   const gt = useGT();
   // A link that names an environment, such as the MCP wizard's, opens the page on it. The
   // settings layout remounts this page when the link changes.
@@ -259,7 +266,9 @@ function AccessSettings() {
       view="access"
       accessEnvironmentId={accessEnvironmentId}
       accessEnvironmentPicker={picker}
-    />
+    >
+      {children}
+    </ConnectionsSettingsContent>
   );
 }
 
@@ -267,10 +276,12 @@ function ConnectionsSettingsContent({
   view,
   accessEnvironmentId,
   accessEnvironmentPicker = null,
+  children,
 }: {
   readonly view: "environments" | "access";
   readonly accessEnvironmentId: EnvironmentId | null;
   readonly accessEnvironmentPicker?: ReactNode;
+  readonly children?: ReactNode;
 }) {
   const searchableSetting = useSearchableSetting();
   const gt = useGT();
@@ -1838,7 +1849,13 @@ function ConnectionsSettingsContent({
     </>
   );
 
-  if (showsAccess) return <SettingsPageContainer>{primarySettings}</SettingsPageContainer>;
+  if (showsAccess)
+    return (
+      <SettingsPageContainer>
+        {primarySettings}
+        {children}
+      </SettingsPageContainer>
+    );
 
   return (
     <SettingsPageContainer>
