@@ -10,6 +10,7 @@ You can think of T3 Code as an open source "bring-your-own-subscription" alterna
   - If changing native mobile code, `vp run lint:mobile` must also pass.
 - Use `vp test` for the built-in Vite+ test command and `vp run test` when you specifically need the `test` package script.
 - If you make a code change to the repository, document it in [FORK.md](./FORK.md).
+- When syncing with upstream, follow the Sync Checklist in [FORK.md](./FORK.md). If you can reach a hypervisor and have permission to drive it autonomously, launch the Fork E2E Artifacts builds on spare VMs there. Hypervisor policies differ by environment, so follow that environment's own rules. Otherwise, report the clean-machine launch as not run.
 - Keep local verification focused on the files and packages changed. Backend changes must include focused tests for the changed behavior; run targeted formatting, lint, and type checks when available.
 - Use `vp test run <test-files>` for focused built-in Vite+ tests. Use `vp run test` only when the affected package specifically requires its `test` script.
 - Reserve the required repo-wide `vp check` and `vp run typecheck` for the final QA pass unless the user explicitly requests them earlier.

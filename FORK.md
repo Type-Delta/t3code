@@ -457,7 +457,7 @@ Earlier validation: actionlint and `vp fmt --check` on the four workflows. Fork 
 
 **Last updated:** 2026-11-26
 
-The manual **Fork E2E Artifacts** workflow runs the three platform release workflows with `test-build`, so it builds exactly what Fork Release ships, except that the builds leave out the updater repository and its `GITHUB_REPOSITORY` fallback and so package no update feed. It builds from the dispatched ref, or from a pushed `e2e-X.Y.Z-test.N` tag, because GitHub dispatches only workflows that exist on the default branch. It accepts only `X.Y.Z-test.N`, checks each desktop package for an update feed, and uploads one 14-day `fork-e2e-<version>` artifact with `SHA256SUMS`. It never creates a release or a draft, so no installed app, `t3 update` or install script can find these builds.
+The manual **Fork E2E Artifacts** workflow runs the three platform release workflows with `test-build`, so it builds exactly what Fork Release ships, except that the builds leave out the updater repository and its `GITHUB_REPOSITORY` fallback and so package no update feed. It builds from the dispatched ref, or from a pushed `e2e-X.Y.Z-test.N` tag, because GitHub dispatches only workflows that exist on the default branch. It accepts only `X.Y.Z-test.N`, checks each desktop package for an update feed, and uploads one 14-day `fork-e2e-<version>` artifact with `SHA256SUMS`. It never creates a release or a draft, so no installed app, `t3 update` or install script can find these builds. Run 46563976915 built `0.1.13-test.1` this way on every release platform; electron-builder reported no publish configuration and the collect job found no update feed.
 
 ### DL029 — Selectable sidebar thread ordering
 
