@@ -1051,7 +1051,8 @@ Validation:
 - Production bundles build. The Linux AppImage and `.deb` build, and the AppImage opens with isolated state and migrates a fresh database to 120 and 16.
 - `report:client ab --renders` with 2 rounds against the premerge tree renders less in most switch and panel cases. It flags two worse metrics: command-palette typing dropped frames (74% to 83%) and terminal-open renders. Against upstream/main, palette typing matches, and terminal open matches in a focused run (210 against 209 renders). Its full-suite spikes come in about one round in three, from a menu re-rendering during the step. The scroll-up renders above upstream come from DL067's earlier-turn loading and are 17% below the premerge tree.
 - An isolated web server seeded from a pruned copy of the real database opens seeded threads. In a scratch repository, a Codex Luna turn appended a line to a file. `/undo` removed the line from disk and `/redo` restored it, and the Changes count followed both.
-- Not run: Fork E2E Artifacts, because the workflow is disabled in the repository, so Windows and macOS packaging is unverified. Also not run: native mobile clients, live Claude turns and evals.
+- Fork E2E Artifacts builds the Windows x64 installer, the macOS arm64 app and the Linux, macOS and Windows CLI archives from the merged tree with its packaging checks passing. The builds were not launched on clean machines.
+- Not run: native mobile clients, live Claude turns and evals.
 
 ### 2026-11-25 — Merge upstream/main through `21a96989b0`
 
