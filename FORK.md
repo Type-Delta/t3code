@@ -963,18 +963,6 @@ When a provider usage limit stops a thread before its reset time, the web client
 
 **Last updated:** 2026-11-25
 
-### KEPT entries (no text change required)
-
-DL032, DL042, DL050, DL051 and DL062 match the merged code and their tests pass. Optionally add a "2026-11-25 merge" validation line:
-
-- **DL032:** 29 Claude cooldown cases, 5 recovery-worker cases.
-- **DL042:** 8 importer/cutover cases, 21 adapter boundary cases, 3 rollback replays.
-- **DL050:** 33 Online Snapshots cases.
-- **DL051:** 8 retention/legacy-ref cases. Note that upstream's deleted-thread ref and capture-index cleanup stays off.
-- **DL062:** 4 idle-wake probe cases.
-
-If a line is added, bump "Last updated" to 2026-11-25.
-
 ### DL069 — Antigravity Gemini gateway configuration
 
 Antigravity provider instances can route Gemini API-key sessions through a configured Gemini-compatible gateway. The provider settings editor exposes the gateway URL, and the server passes it as `GOOGLE_GEMINI_BASE_URL` for the instance's ACP process while keeping ambient gateway values out. Antigravity's existing API key field remains the credential source. OAuth and Agent Platform sessions do not receive the Gemini gateway override because the Antigravity CLI only applies it to Gemini API-key authentication.
