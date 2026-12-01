@@ -457,7 +457,7 @@ Earlier validation: actionlint and `vp fmt --check` on the four workflows. Fork 
 
 **Last updated:** 2026-11-26
 
-The manual **Fork E2E Artifacts** workflow builds test desktop installers (macOS arm64, self-signed like fork releases so the keychain treats them alike; Windows x64 NSIS) and macOS, Windows and Linux CLI archives from the dispatched ref, or from a pushed `e2e-X.Y.Z-gwtest.N` tag, because GitHub dispatches only workflows that exist on the default branch. It accepts only `X.Y.Z-gwtest.N`, builds without an updater repository so no update feed is packaged, checks that none is, and uploads one 14-day `fork-e2e-<version>` artifact with `SHA256SUMS`. It never creates a release or a draft, so no installed app, `t3 update` or install script can find these builds.
+The manual **Fork E2E Artifacts** workflow runs the three platform release workflows with `test-build`, so it builds exactly what Fork Release ships, except that the builds leave out the updater repository and its `GITHUB_REPOSITORY` fallback and so package no update feed. It builds from the dispatched ref, or from a pushed `e2e-X.Y.Z-test.N` tag, because GitHub dispatches only workflows that exist on the default branch. It accepts only `X.Y.Z-test.N`, checks each desktop package for an update feed, and uploads one 14-day `fork-e2e-<version>` artifact with `SHA256SUMS`. It never creates a release or a draft, so no installed app, `t3 update` or install script can find these builds.
 
 ### DL029 — Selectable sidebar thread ordering
 
@@ -1008,7 +1008,7 @@ Project-specific checks every upstream sync runs, in addition to the full test s
 - Run `vp run lint:mobile` when the merge touches native mobile code.
 - Compare the web client with `vp run report:client ab <premerge-checkout> <merged-checkout> --renders` on one quiet machine and investigate any gated regression.
 - Build the desktop and web production bundles, then build an installer (`vp run dist:desktop:win` on Windows) and launch it with isolated state. Confirm the window opens, the backend starts, and a fresh database migrates.
-- Build the Windows NSIS installer and macOS app with **Fork E2E Artifacts** (push an `e2e-X.Y.Z-gwtest.N` tag) and launch each on a clean machine. Native Windows and macOS packaging fails in ways the Linux build cannot show, and these are the builds the release workflows ship.
+- Build the Windows NSIS installer and macOS app with **Fork E2E Artifacts** (push an `e2e-X.Y.Z-test.N` tag) and launch each on a clean machine. Native Windows and macOS packaging fails in ways the Linux build cannot show, and these are the builds the release workflows ship.
 - If provider auth is set up, run live turns with the cheapest models (Haiku for Claude, Luna for Codex) on a paired web client with seeded real data. Include an undo and redo of a file change (DL006).
 - Move the `base` tag to the merge commit and force-push it to `origin`.
 

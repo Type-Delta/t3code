@@ -6,6 +6,11 @@ on:
       version:
         required: true
         type: string
+      # Fork E2E Artifacts builds with no update feed, so installed apps never update to a test build.
+      test-build:
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -52,8 +57,10 @@ jobs:
 
       - name: Build desktop artifacts
         env:
-          T3CODE_DESKTOP_UPDATE_REPOSITORY: ${{ github.repository }}
+          T3CODE_DESKTOP_UPDATE_REPOSITORY: ${{ !inputs.test-build && github.repository || '' }}
         run: |
+          # The build falls back to GITHUB_REPOSITORY for its update feed; only the variable above may set one.
+          unset GITHUB_REPOSITORY
           vp run dist:desktop:artifact \
             --platform linux \
             --target AppImage \
