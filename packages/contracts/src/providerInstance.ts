@@ -104,6 +104,12 @@ export const ProviderInstanceMutation = Schema.Union([
     operation: Schema.Literal("upsert"),
     instanceId: ProviderInstanceId,
     instance: ProviderInstanceConfig,
+    configPatch: Schema.optionalKey(
+      Schema.Struct({
+        set: Schema.Record(Schema.String, Schema.Unknown),
+        remove: Schema.Array(Schema.String),
+      }),
+    ),
   }),
   Schema.Struct({
     operation: Schema.Literal("remove"),

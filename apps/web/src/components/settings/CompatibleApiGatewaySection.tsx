@@ -1,7 +1,7 @@
 "use client";
 
 import { msg, T, useGT, useMessages, Var } from "gt-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import type {
   ApiGatewayAuthMode,
   ApiGatewayCatalogFormat,
@@ -225,7 +225,7 @@ interface CompatibleApiGatewaySectionProps {
   readonly idPrefix: string;
   readonly variant: "card" | "dialog";
   readonly showCodexOptions?: boolean;
-  readonly showApiKey?: boolean;
+  readonly geminiApiKey?: ReactNode;
   readonly protocol?: "openai-anthropic" | "gemini";
   readonly onChange: (
     nextConfig: Record<string, unknown>,
@@ -236,7 +236,7 @@ interface CompatibleApiGatewaySectionProps {
 function GatewayTextField(props: {
   readonly id: string;
   readonly label: string;
-  readonly description: string;
+  readonly description: string | undefined;
   readonly placeholder: string;
   readonly value: string;
   readonly error?: string | undefined;
@@ -245,6 +245,9 @@ function GatewayTextField(props: {
 }) {
   const descriptionId = `${props.id}-description`;
   const errorId = `${props.id}-error`;
+  const describedBy =
+    [props.description && descriptionId, props.error && errorId].filter(Boolean).join(" ") ||
+    undefined;
   return (
     <label htmlFor={props.id} className="grid gap-1.5">
       <span className="text-xs font-medium text-foreground">{props.label}</span>
@@ -256,7 +259,7 @@ function GatewayTextField(props: {
           placeholder={props.placeholder}
           spellCheck={false}
           aria-invalid={props.error !== undefined}
-          aria-describedby={props.error ? `${descriptionId} ${errorId}` : descriptionId}
+          aria-describedby={describedBy}
         />
       ) : (
         <Input
@@ -266,12 +269,14 @@ function GatewayTextField(props: {
           placeholder={props.placeholder}
           spellCheck={false}
           aria-invalid={props.error !== undefined}
-          aria-describedby={props.error ? `${descriptionId} ${errorId}` : descriptionId}
+          aria-describedby={describedBy}
         />
       )}
-      <span id={descriptionId} className="text-2xs text-muted-foreground">
-        {props.description}
-      </span>
+      {props.description ? (
+        <span id={descriptionId} className="text-2xs text-muted-foreground">
+          {props.description}
+        </span>
+      ) : null}
       {props.error ? (
         <span id={errorId} role="alert" className="text-2xs text-destructive">
           {props.error}
@@ -287,10 +292,11 @@ export function CompatibleApiGatewaySection({
   idPrefix,
   variant,
   showCodexOptions = false,
-  showApiKey = true,
+  geminiApiKey,
   protocol = "openai-anthropic",
   onChange,
 }: CompatibleApiGatewaySectionProps) {
+  const showApiKey = protocol !== "gemini";
   const gt = useGT();
   const m = useMessages();
   const [gateway, setGateway] = useState(() => readApiGatewayDraft(value));
@@ -321,8 +327,17 @@ export function CompatibleApiGatewaySection({
   const publish = (patch: Partial<ApiGatewayDraft>) => {
     const next = { ...gateway, ...patch };
     setGateway(next);
-    if (variant === "dialog" || !hasApiGatewayValidationErrors(validateApiGatewayDraft(next, m))) {
-      onChange(configWithApiGateway(value, next), environment);
+    if (
+      variant === "dialog" ||
+      (protocol === "gemini" && patch.enabled !== undefined) ||
+      !hasApiGatewayValidationErrors(validateApiGatewayDraft(next, m))
+    ) {
+      const config = configWithApiGateway(value, next);
+      if (protocol === "gemini" && patch.enabled === true && config.gatewayApiKey === undefined) {
+        // A newly enabled gateway must not inherit a key entered for direct Gemini.
+        config.gatewayApiKey = "";
+      }
+      onChange(config, environment);
     }
   };
   const apiKeyVariable = apiGatewayApiKeyEnvironmentVariable(value);
@@ -356,9 +371,11 @@ export function CompatibleApiGatewaySection({
     <section className="grid gap-3 rounded-lg border border-border/70 bg-muted/15 p-3">
       <div className="flex items-center justify-between gap-3">
         <div className="min-w-0">
-          <div className="text-xs font-medium text-foreground">
-            <T>Compatible API gateway</T>
-          </div>
+          {protocol === "gemini" && variant === "card" ? null : (
+            <div className="text-xs font-medium text-foreground">
+              <T>Compatible API gateway</T>
+            </div>
+          )}
           <p className="mt-0.5 text-2xs leading-snug text-muted-foreground">
             {protocol === "gemini" ? (
               <T>
@@ -390,10 +407,7 @@ export function CompatibleApiGatewaySection({
             }
             description={
               protocol === "gemini"
-                ? gt("Used when {provider} uses the {api} key sign-in method.", {
-                    provider: "Antigravity",
-                    api: "Gemini API",
-                  })
+                ? undefined
                 : gt("The {openai} or {anthropic}-compatible inference endpoint.", {
                     openai: "OpenAI",
                     anthropic: "Anthropic",
@@ -518,6 +532,8 @@ export function CompatibleApiGatewaySection({
               </label>
             </div>
           )}
+
+          {geminiApiKey}
 
           {showApiKey ? (
             <div className="grid gap-1.5">

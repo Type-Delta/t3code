@@ -717,6 +717,44 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
     }).pipe(Effect.provide(layerServerSettings())),
   );
 
+  it.effect("merges Antigravity config edits saved from the same snapshot", () =>
+    Effect.gen(function* () {
+      const config = yield* ServerConfig.ServerConfig;
+      const fs = yield* FileSystem.FileSystem;
+      const settings = yield* ServerSettingsModule.ServerSettingsService;
+      const instanceId = ProviderInstanceId.make("antigravity");
+      const driver = ProviderDriverKind.make("antigravity");
+      const apiGateway = { enabled: true, baseUrl: "https://gateway.example" };
+      const gatewayApiKey = "test-gateway-secret";
+      yield* settings.updateProviderInstance({
+        operation: "upsert",
+        instanceId,
+        instance: { driver, config: { authMethod: "gemini-api-key", apiKey: "direct-secret" } },
+      });
+      yield* settings.updateProviderInstance({
+        operation: "upsert",
+        instanceId,
+        instance: { driver, config: { apiGateway } },
+        configPatch: { set: { apiGateway }, remove: [] },
+      });
+      const saved = yield* settings.updateProviderInstance({
+        operation: "upsert",
+        instanceId,
+        instance: { driver, config: { gatewayApiKey } },
+        configPatch: { set: { gatewayApiKey }, remove: [] },
+      });
+      assert.deepEqual(saved.providerInstances[instanceId]?.config, {
+        authMethod: "gemini-api-key",
+        apiKey: "direct-secret",
+        apiGateway,
+        gatewayApiKey,
+      });
+      const onDisk = yield* fs.readFileString(config.settingsPath);
+      assert.notInclude(onDisk, gatewayApiKey);
+      assert.notInclude(onDisk, "direct-secret");
+    }).pipe(Effect.provide(layerServerSettings())),
+  );
+
   it.effect("refuses to save over a settings file it cannot parse", () =>
     Effect.gen(function* () {
       const config = yield* ServerConfig.ServerConfig;

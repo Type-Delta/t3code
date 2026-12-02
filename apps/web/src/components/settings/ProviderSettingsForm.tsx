@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from "react";
+import { readApiGatewayDraft } from "./CompatibleApiGatewaySection";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import {
@@ -112,6 +113,7 @@ const PACKAGE_FIELD_TEXT: ReadonlyMap<string, string> = new Map([
   ["Compact idle threads", msg("Compact idle threads")],
   ["Sign-in method", msg("Sign-in method")],
   ["API key", msg("API key")],
+  ["Gateway API key", msg("Gateway API key")],
   ["GCP project", msg("GCP project")],
   ["GCP location", msg("GCP location")],
   ["ACP source", msg("ACP source")],
@@ -284,7 +286,10 @@ export function deriveProviderSettingsFields(
   definition: SettingsFormDefinition,
   value?: unknown,
   resolve: MessageResolver = m,
+  gatewayKeyOnly = false,
 ): ReadonlyArray<ProviderSettingsFieldModel> {
+  const antigravityGateway =
+    definition.driverKind === "antigravity" && readApiGatewayDraft(value).enabled;
   const isLocalAcp =
     definition.driverKind === "acpRegistry" &&
     readProviderConfigString(value, "source") === "local";
@@ -303,6 +308,13 @@ export function deriveProviderSettingsFields(
       );
     })
     .flatMap(({ key }) => {
+      if (gatewayKeyOnly ? key !== "gatewayApiKey" : key === "gatewayApiKey") return [];
+      if (
+        antigravityGateway &&
+        ["authMethod", "apiKey", "gcpProject", "gcpLocation"].includes(key)
+      ) {
+        return [];
+      }
       const fieldSchema = definition.settingsSchema.fields[key]!;
       const formAnnotation = readProviderSettingsFormAnnotation(fieldSchema);
       if (formAnnotation.hidden) return [];
@@ -551,6 +563,7 @@ interface ProviderSettingsFormProps {
   readonly value: unknown;
   readonly idPrefix: string;
   readonly variant: "card" | "dialog" | "settings";
+  readonly gatewayKeyOnly?: boolean;
   readonly onChange: (nextConfig: Record<string, unknown> | undefined) => void;
   /** Config keys an administrator's policy pins, shown inert with the reason. */
   readonly managed?: { readonly keys: ReadonlySet<string>; readonly reason: string } | undefined;
@@ -931,15 +944,21 @@ function ProviderSettingsFieldRow({
 
 export function ProviderSettingsForm({
   definition,
-  value,
+  value: savedValue,
   idPrefix,
   variant,
+  gatewayKeyOnly = false,
   onChange,
   managed,
   environmentId,
 }: ProviderSettingsFormProps) {
   const resolve = useMessages();
-  const fields = deriveProviderSettingsFields(definition, value ?? {}, resolve);
+  const config = savedValue as Record<string, unknown> | undefined;
+  const value =
+    gatewayKeyOnly && config?.authMethod === "gemini-api-key" && config.gatewayApiKey === undefined
+      ? { ...config, gatewayApiKey: config.apiKey }
+      : savedValue;
+  const fields = deriveProviderSettingsFields(definition, value ?? {}, resolve, gatewayKeyOnly);
   const isLocalAcp =
     definition.driverKind === "acpRegistry" &&
     readProviderConfigString(value, "source") === "local";

@@ -85,6 +85,19 @@ describe("ProviderSettingsForm helpers", () => {
       "binaryPath",
     ]);
     expect(keysFor()).toEqual(["authMethod", "apiKey", "gcpProject", "gcpLocation", "binaryPath"]);
+    const saved = {
+      authMethod: "agent-platform",
+      apiKey: "direct-key",
+      gcpProject: "my-project",
+      gcpLocation: "us-central1",
+      gatewayApiKey: "gateway-key",
+      apiGateway: { enabled: true },
+    };
+    expect(keysFor(saved)).toEqual(["binaryPath"]);
+    expect(
+      deriveProviderSettingsFields(antigravity!, saved, undefined, true).map((field) => field.key),
+    ).toEqual(["gatewayApiKey"]);
+    expect(keysFor({ ...saved, apiGateway: { enabled: false } })).toEqual(keysFor());
   });
 
   it("does not store a text value its field's schema rejects", () => {

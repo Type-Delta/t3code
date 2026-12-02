@@ -27,6 +27,7 @@ import {
   type ProjectId,
   type ProviderInstanceConfig,
   type ProviderInstanceId,
+  type ProviderInstanceMutation,
   type ServerProvider,
   resolveEnvironmentMachineKind,
   resolveProjectProviderInstanceEnabled,
@@ -39,6 +40,7 @@ import {
 } from "@t3tools/shared/backgroundActivitySettings";
 import * as Arr from "effect/Array";
 import * as Duration from "effect/Duration";
+import * as Predicate from "effect/Predicate";
 import * as Result from "effect/Result";
 import { PlusIcon } from "lucide-react";
 import { useRef, useState, type ReactNode } from "react";
@@ -825,6 +827,7 @@ export function EnvironmentProviderSettings({
     textGenerationModelSelection?: Parameters<
       typeof buildProviderInstanceUpdatePatch
     >[0]["textGenerationModelSelection"],
+    configPatch?: Extract<ProviderInstanceMutation, { operation: "upsert" }>["configPatch"],
   ) => {
     const { providerInstances: _providerInstances, ...patch } = buildProviderInstanceUpdatePatch({
       settings,
@@ -833,7 +836,7 @@ export function EnvironmentProviderSettings({
       textGenerationModelSelection,
     });
     const result = await persistProviderInstance(
-      { operation: "upsert", instanceId, instance: next },
+      { operation: "upsert", instanceId, instance: next, ...(configPatch && { configPatch }) },
       patch,
     );
     if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
@@ -861,10 +864,23 @@ export function EnvironmentProviderSettings({
         isDisabling &&
         resolveAppModelSelectionState(settings, serverProviders).instanceId === instanceId &&
         readEnvironmentScope(environmentId, AuthSettingsWriteScope);
+      const before = Predicate.isObject(previous.config) ? previous.config : {};
+      const after = Predicate.isObject(next.config) ? next.config : {};
+      // Blurring one field while editing another can enqueue two saves from the same snapshot.
+      const configPatch =
+        next.driver === "antigravity"
+          ? {
+              set: Object.fromEntries(
+                Object.entries(after).filter(([key, value]) => before[key] !== value),
+              ),
+              remove: Object.keys(before).filter((key) => !Object.hasOwn(after, key)),
+            }
+          : undefined;
       return persistInstance(
         instanceId,
         next,
         shouldClearTextGen ? DEFAULT_UNIFIED_SETTINGS.textGenerationModelSelection : undefined,
+        configPatch,
       );
     },
   );
@@ -1410,7 +1426,9 @@ function ProviderInstanceRow({
             authMethod={readAntigravityAuthMethod(instance.config)}
             enabled={resolveProviderInstanceEnabled(instance)}
             readOnly={readOnly}
-            onEnable={() => actions.enableInstance(instanceId, { ...instance, enabled: true })}
+            onEnable={() =>
+              actions.updateInstance(instanceId, instance, { ...instance, enabled: true })
+            }
           />
         ) : mode === "editor" && codexSetupMode === "managed" ? (
           <CodexSetupSection

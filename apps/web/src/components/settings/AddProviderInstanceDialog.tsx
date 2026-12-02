@@ -246,10 +246,11 @@ export function AddProviderInstanceDialog({
       existingIds,
     );
   const driverSettingsFields = deriveProviderSettingsFields(driverOption, undefined, m);
+  const isAntigravity = driver === ProviderDriverKind.make("antigravity");
   const supportsApiGateway =
     driver === ProviderDriverKind.make("codex") ||
     driver === ProviderDriverKind.make("claudeAgent") ||
-    driver === ProviderDriverKind.make("antigravity");
+    isAntigravity;
   const instanceIdError = validateInstanceId(instanceId, existingIds, m);
   const showInstanceIdError = hasAttemptedSubmit && instanceIdError !== null;
   const identityStep = 1;
@@ -487,6 +488,32 @@ export function AddProviderInstanceDialog({
       />
     );
   }
+
+  const gatewaySection = supportsApiGateway ? (
+    <CompatibleApiGatewaySection
+      value={configDraft}
+      environment={environmentDraft}
+      idPrefix={`add-provider-${driver}`}
+      variant="dialog"
+      showCodexOptions={driver === ProviderDriverKind.make("codex")}
+      protocol={isAntigravity ? "gemini" : "openai-anthropic"}
+      geminiApiKey={
+        isAntigravity ? (
+          <ProviderSettingsForm
+            definition={driverOption}
+            value={configDraft}
+            idPrefix={`add-provider-${driver}`}
+            variant="dialog"
+            gatewayKeyOnly
+            onChange={setConfigDraft}
+            managed={driverLocks && { keys: driverLocks.configKeys, reason: driverLocks.reason }}
+            environmentId={environmentId}
+          />
+        ) : undefined
+      }
+      onChange={setGatewayDraft}
+    />
+  ) : null;
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -773,6 +800,7 @@ export function AddProviderInstanceDialog({
               </SettingsGroup>
 
               <div className={cn("grid gap-4", wizardStep !== 2 && "hidden")}>
+                {isAntigravity && gatewaySection}
                 {driverSettingsFields.length > 0 ? (
                   <ProviderSettingsForm
                     definition={driverOption}
@@ -786,22 +814,7 @@ export function AddProviderInstanceDialog({
                     environmentId={environmentId}
                   />
                 ) : null}
-                {supportsApiGateway ? (
-                  <CompatibleApiGatewaySection
-                    value={configDraft}
-                    environment={environmentDraft}
-                    idPrefix={`add-provider-${driver}`}
-                    variant="dialog"
-                    showCodexOptions={driver === ProviderDriverKind.make("codex")}
-                    showApiKey={driver !== ProviderDriverKind.make("antigravity")}
-                    protocol={
-                      driver === ProviderDriverKind.make("antigravity")
-                        ? "gemini"
-                        : "openai-anthropic"
-                    }
-                    onChange={setGatewayDraft}
-                  />
-                ) : null}
+                {!isAntigravity && gatewaySection}
                 {driverSettingsFields.length === 0 && !supportsApiGateway ? (
                   <p className="text-sm text-muted-foreground">
                     <T>This driver has no required configuration. You can add the instance now.</T>

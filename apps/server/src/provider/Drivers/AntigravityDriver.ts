@@ -5,7 +5,6 @@ import {
   ProviderDriverKind,
   ProviderSetupError,
   RuntimeMode,
-  settingsSecretLiteral,
 } from "@t3tools/contracts";
 import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
 import * as HostProcess from "@t3tools/shared/HostProcess";
@@ -45,10 +44,10 @@ import {
   antigravityAuthLabel,
   antigravityAuthUsesBrowser,
   buildAntigravityAcpSpawnInput,
+  resolveAntigravityAuthConfig,
   isAntigravitySignInRequiredError,
   prepareAntigravityProfile,
   resolveAntigravityInstanceDirectories,
-  type AntigravityAuthConfig,
 } from "../antigravityAuthSupport.ts";
 import {
   antigravityModelOptions,
@@ -159,14 +158,8 @@ export const AntigravityDriver: ProviderDriver<
     const continuationRequests = yield* ProviderContinuationRequests.ProviderContinuationRequests;
     const makeNativeLogger = yield* makeAcpNativeLoggerFactory();
     const settings = { ...config, enabled } satisfies AntigravitySettings;
-    const auth: AntigravityAuthConfig = {
-      authMethod: settings.authMethod,
-      // The instance registry has already read a referenced key from its secret provider.
-      apiKey: settingsSecretLiteral(settings.apiKey),
-      gcpProject: settings.gcpProject,
-      gcpLocation: settings.gcpLocation,
-    };
-    const authConfigIssue = antigravityAuthConfigIssue(auth);
+    const auth = resolveAntigravityAuthConfig(settings);
+    const authConfigIssue = antigravityAuthConfigIssue(auth, settings.apiGateway);
     const processEnvironment = yield* mergeProviderInstanceEnvironment(environment);
     const userHome = resolveAntigravityUserHome(
       yield* HostProcess.Platform,

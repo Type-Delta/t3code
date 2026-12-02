@@ -1,10 +1,12 @@
 // @effect-diagnostics-next-line nodeBuiltinImport:off - Effect's symlink has no type argument, and Windows needs a junction to link without elevation.
 import * as NodeFSP from "node:fs/promises";
 
-import type {
-  AntigravityAuthMethod,
-  ApiGatewaySettings,
-  ProviderInstanceId,
+import {
+  type AntigravityAuthMethod,
+  type AntigravitySettings,
+  type ApiGatewaySettings,
+  type ProviderInstanceId,
+  settingsSecretLiteral,
 } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { resolveNodeExecutable, nodeRuntimeUnavailableMessage } from "@t3tools/shared/nodeRuntime";
@@ -103,6 +105,26 @@ export interface AntigravityAuthConfig {
   readonly gcpLocation: string;
 }
 
+export function resolveAntigravityAuthConfig(settings: AntigravitySettings): AntigravityAuthConfig {
+  if (settings.apiGateway?.enabled) {
+    return {
+      authMethod: "gemini-api-key",
+      apiKey: settingsSecretLiteral(
+        // Older gateway instances stored their key in the Gemini sign-in field.
+        settings.gatewayApiKey ?? (settings.authMethod === "gemini-api-key" ? settings.apiKey : ""),
+      ),
+      gcpProject: "",
+      gcpLocation: "",
+    };
+  }
+  return {
+    authMethod: settings.authMethod,
+    apiKey: settingsSecretLiteral(settings.apiKey),
+    gcpProject: settings.gcpProject,
+    gcpLocation: settings.gcpLocation,
+  };
+}
+
 const ANTIGRAVITY_PERSONAL_AUTH: AntigravityAuthConfig = {
   authMethod: "oauth-personal",
   apiKey: "",
@@ -127,7 +149,17 @@ export function antigravityAuthLabel(authMethod: AntigravityAuthMethod): string 
   }
 }
 
-export function antigravityAuthConfigIssue(auth: AntigravityAuthConfig): string | null {
+export function antigravityAuthConfigIssue(
+  auth: AntigravityAuthConfig,
+  gateway?: ApiGatewaySettings,
+): string | null {
+  if (gateway?.enabled) {
+    const url = URL.parse(gateway.baseUrl);
+    if (!url || !["http:", "https:"].includes(url.protocol) || url.username || url.password) {
+      return "Enter a valid gateway URL in the Antigravity provider settings.";
+    }
+    return auth.apiKey ? null : "Enter a gateway API key in the Antigravity provider settings.";
+  }
   switch (auth.authMethod) {
     case "oauth-personal":
       return null;

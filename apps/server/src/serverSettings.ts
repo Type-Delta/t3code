@@ -216,7 +216,18 @@ export function applyProviderInstanceMutation(
   mutation: ProviderInstanceMutation,
 ): ServerSettings {
   const providerInstances = { ...settings.providerInstances };
-  if (mutation.operation === "upsert" || mutation.operation === "create") {
+  if (mutation.operation === "upsert" && mutation.configPatch) {
+    const current = providerInstances[mutation.instanceId];
+    const base = current?.driver === mutation.instance.driver ? current.config : undefined;
+    const config = {
+      ...(Predicate.isObject(base) ? base : {}),
+      ...mutation.configPatch.set,
+    };
+    for (const key of mutation.configPatch.remove) delete config[key];
+    const { config: _config, ...instance } = mutation.instance;
+    providerInstances[mutation.instanceId] =
+      Object.keys(config).length > 0 ? { ...instance, config } : instance;
+  } else if (mutation.operation === "upsert" || mutation.operation === "create") {
     providerInstances[mutation.instanceId] = mutation.instance;
   } else {
     delete providerInstances[mutation.instanceId];

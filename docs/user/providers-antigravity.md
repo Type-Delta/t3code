@@ -27,9 +27,9 @@ API keys are stored outside `settings.json`, and ambient `GEMINI_API_KEY` / Goog
 
 ### Use a Gemini-compatible gateway
 
-When **Sign-in method** is **Gemini API key**, enable **Compatible API gateway** and enter the
-gateway URL. T3 passes that URL to Antigravity as `GOOGLE_GEMINI_BASE_URL` and keeps using the
-provider's API key. The gateway must accept Gemini `v1beta` model requests and expose the model
+Enable **Compatible API gateway** in your Antigravity instance settings. Enter the gateway URL
+and its API key, then use **Connect** to load models. Turn off the gateway to return to your
+previous sign-in method. The gateway must accept Gemini `v1beta` model requests and expose the model
 IDs Antigravity sends after it separates the thinking level from the model family.
 
 ## Models, planning, and goals

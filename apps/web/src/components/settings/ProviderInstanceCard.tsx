@@ -1078,11 +1078,12 @@ export function ProviderInstanceCard({
     onUpdate({ ...rest, config: nextConfig } as ProviderInstanceConfig);
   };
 
+  const isAntigravity = driverKind === ProviderDriverKind.make("antigravity");
   const supportsApiGateway =
     (driverKind === ProviderDriverKind.make("codex") &&
       readCodexSetupMode(instance.config) !== "managed") ||
     driverKind === ProviderDriverKind.make("claudeAgent") ||
-    driverKind === ProviderDriverKind.make("antigravity");
+    isAntigravity;
   const managedGatewayEnvironmentVariable = instance.environment?.find(
     (variable) =>
       driverKind !== ProviderDriverKind.make("antigravity") &&
@@ -1509,6 +1510,43 @@ export function ProviderInstanceCard({
     />
   );
 
+  const gatewaySection = supportsApiGateway ? (
+    <SettingsSection
+      title={gt("Compatible API gateway")}
+      inert={readOnly}
+      aria-disabled={readOnly || undefined}
+      className={readOnly ? "opacity-50 select-none" : undefined}
+    >
+      <div className="px-3 py-3 sm:px-4">
+        <CompatibleApiGatewaySection
+          value={instance.config}
+          environment={instance.environment ?? []}
+          idPrefix={`provider-instance-${instanceId}`}
+          variant="card"
+          showCodexOptions={driverKind === ProviderDriverKind.make("codex")}
+          protocol={isAntigravity ? "gemini" : "openai-anthropic"}
+          geminiApiKey={
+            isAntigravity && driverOption ? (
+              <ProviderSettingsForm
+                definition={driverOption}
+                value={instance.config}
+                idPrefix={`provider-instance-${instanceId}`}
+                variant="settings"
+                gatewayKeyOnly
+                onChange={updateConfig}
+                managed={
+                  instanceLocks && { keys: instanceLocks.configKeys, reason: instanceLocks.reason }
+                }
+                environmentId={environmentId}
+              />
+            ) : undefined
+          }
+          onChange={updateGateway}
+        />
+      </div>
+    </SettingsSection>
+  ) : null;
+
   return (
     <>
       <SettingsSection title={displayName} icon={titleIconNode} headerAction={editorHeaderAction}>
@@ -1557,6 +1595,8 @@ export function ProviderInstanceCard({
           />
         ) : null}
       </SettingsSection>
+
+      {isAntigravity && gatewaySection}
 
       {setup || environmentFields.length > 0 ? (
         <SettingsSection title={gt("Setup")}>
@@ -1617,31 +1657,7 @@ export function ProviderInstanceCard({
         </SettingsSection>
       ) : null}
 
-      {supportsApiGateway ? (
-        <SettingsSection
-          title={gt("Compatible API gateway")}
-          inert={readOnly}
-          aria-disabled={readOnly || undefined}
-          className={readOnly ? "opacity-50 select-none" : undefined}
-        >
-          <div className="px-3 py-3 sm:px-4">
-            <CompatibleApiGatewaySection
-              value={instance.config}
-              environment={instance.environment ?? []}
-              idPrefix={`provider-instance-${instanceId}`}
-              variant="card"
-              showCodexOptions={driverKind === ProviderDriverKind.make("codex")}
-              showApiKey={driverKind !== ProviderDriverKind.make("antigravity")}
-              protocol={
-                driverKind === ProviderDriverKind.make("antigravity")
-                  ? "gemini"
-                  : "openai-anthropic"
-              }
-              onChange={updateGateway}
-            />
-          </div>
-        </SettingsSection>
-      ) : null}
+      {!isAntigravity && gatewaySection}
 
       <SettingsSection
         title={gt("Environment")}

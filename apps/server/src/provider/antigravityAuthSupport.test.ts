@@ -6,7 +6,7 @@ import * as TestClock from "effect/testing/TestClock";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodePath from "@effect/platform-node/NodePath";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { ProviderInstanceId } from "@t3tools/contracts";
+import { AntigravitySettings, ProviderInstanceId } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
@@ -26,6 +26,7 @@ import {
   ANTIGRAVITY_SIGN_IN_REQUIRED_MESSAGE,
   type AntigravityAuthConfig,
   type AntigravityProfile,
+  antigravityAuthConfigIssue,
   buildAntigravityAcpSpawnInput,
   isAntigravitySignInRequiredError,
   makeAntigravityStderrHandler,
@@ -33,6 +34,7 @@ import {
   antigravityLoginResponse,
   parseAntigravityAuthorizationUrl,
   prepareAntigravityProfile,
+  resolveAntigravityAuthConfig,
   resolveAntigravityInstanceDirectories,
 } from "./antigravityAuthSupport.ts";
 
@@ -47,6 +49,57 @@ const encodeUnknownJson = Schema.encodeUnknownSync(Schema.fromJsonString(Schema.
 const decodeJson = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Unknown));
 
 describe("Antigravity process environment", () => {
+  const decodeSettings = Schema.decodeUnknownSync(AntigravitySettings);
+
+  it("uses only the selected connection's credentials and requires a gateway URL", () => {
+    const saved = {
+      authMethod: "agent-platform",
+      apiKey: "direct-key",
+      gcpProject: "my-project",
+      gcpLocation: "us-central1",
+      gatewayApiKey: "proxy-key",
+      apiGateway: { enabled: true, baseUrl: "https://proxy.example/v1beta" },
+    };
+    const gateway = decodeSettings(saved);
+    const auth = resolveAntigravityAuthConfig(gateway);
+    expect(auth).toEqual({
+      authMethod: "gemini-api-key",
+      apiKey: "proxy-key",
+      gcpProject: "",
+      gcpLocation: "",
+    });
+    expect(antigravityAuthConfigIssue(auth, gateway.apiGateway)).toBeNull();
+    expect(antigravityAuthConfigIssue(auth, { ...gateway.apiGateway!, baseUrl: "" })).toContain(
+      "gateway URL",
+    );
+    expect(
+      resolveAntigravityAuthConfig(
+        decodeSettings({ ...saved, apiGateway: { ...saved.apiGateway, enabled: false } }),
+      ),
+    ).toEqual({
+      authMethod: "agent-platform",
+      apiKey: "direct-key",
+      gcpProject: "my-project",
+      gcpLocation: "us-central1",
+    });
+  });
+
+  it("keeps the old gateway key until a dedicated key is set or cleared", () => {
+    const legacy = {
+      authMethod: "gemini-api-key",
+      apiKey: "legacy-key",
+      apiGateway: { enabled: true, baseUrl: "https://proxy.example/v1beta" },
+    };
+    expect(resolveAntigravityAuthConfig(decodeSettings(legacy)).apiKey).toBe("legacy-key");
+    expect(
+      resolveAntigravityAuthConfig(decodeSettings({ ...legacy, authMethod: "agent-platform" }))
+        .apiKey,
+    ).toBe("");
+    expect(
+      resolveAntigravityAuthConfig(decodeSettings({ ...legacy, gatewayApiKey: "" })).apiKey,
+    ).toBe("");
+  });
+
   const profile: AntigravityProfile = {
     platform: "linux",
     geminiHome: "/t3/userdata/providers/antigravity/profile",

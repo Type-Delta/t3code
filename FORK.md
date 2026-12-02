@@ -967,13 +967,13 @@ When a provider usage limit stops a thread before its reset time, the web client
 
 ### DL069 — Antigravity Gemini gateway configuration
 
-Antigravity provider instances can route Gemini API-key sessions through a configured Gemini-compatible gateway. The provider settings editor exposes the gateway URL, and the server passes it as `GOOGLE_GEMINI_BASE_URL` for the instance's ACP process while keeping ambient gateway values out. Antigravity's existing API key field remains the credential source. OAuth and Agent Platform sessions do not receive the Gemini gateway override because the Antigravity CLI only applies it to Gemini API-key authentication.
+Antigravity's **Compatible API gateway** switch selects gateway authentication. The add-instance wizard and instance editor put the gateway URL and key together and hide Google sign-in and GCP fields while the gateway is enabled. The runtime uses the dedicated gateway key and `GOOGLE_GEMINI_BASE_URL`. Older enabled gateways with Gemini API-key sign-in can still use their original key until a dedicated key is set. Switching the gateway off restores the saved direct sign-in settings. The editor sends per-field config patches so a key save cannot overwrite a URL entered immediately before it.
 
 **Implementation evidence:** `packages/contracts/src/settings.ts`, `apps/server/src/provider/antigravityAuthSupport.ts`, `apps/server/src/provider/Drivers/AntigravityDriver.ts`, and `apps/web/src/components/settings/{CompatibleApiGatewaySection,ProviderInstanceCard,AddProviderInstanceDialog}.tsx`.
 
-**Recorded validation:** Antigravity environment, contracts, and gateway UI tests, plus the integrated web provider-settings verification for the Antigravity gateway flow.
+**Recorded validation:** 251 focused tests passed. A paired web client verified creating a gateway instance, saving the URL and key in quick succession, reloading the editor, and switching back to direct sign-in with its saved settings.
 
-**Last updated:** 2026-11-24
+**Last updated:** 2026-12-02
 
 ### DL070 — Devices lent over a full-access peer link
 

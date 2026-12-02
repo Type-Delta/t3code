@@ -1013,6 +1013,14 @@ export const AntigravitySettings = makeProviderSettingsSchema(
         },
       }),
     ),
+    gatewayApiKey: SettingsSecretValue.pipe(
+      secretSetting,
+      Schema.optionalKey,
+      Schema.annotateKey({
+        title: "Gateway API key",
+        providerSettingsForm: { control: "password", clearWhenEmpty: "persist" },
+      }),
+    ),
     gcpProject: TrimmedString.pipe(
       Schema.withDecodingDefault(Effect.succeed("")),
       Schema.annotateKey({
