@@ -45,6 +45,13 @@ it.each([
     resources: "Fixture.app/Contents/Resources",
     executable: "Fixture.app/Contents/MacOS/Fixture",
   },
+  {
+    platform: "win32",
+    hostArch: "x64",
+    arch: 1,
+    resources: "resources",
+    executable: "Fixture.exe",
+  },
   { platform: "linux", hostArch: "x64", arch: 1, resources: "resources", executable: "fixture" },
   { platform: "linux", hostArch: "arm64", arch: 3, resources: "resources", executable: "fixture" },
 ])("prepares $platform/$hostArch cache", async ({ platform, hostArch, arch, ...layout }) => {
@@ -68,6 +75,12 @@ it.each([
     const hook = NodeURL.fileURLToPath(
       new URL("../prepare-server-compile-cache.cjs", import.meta.url),
     );
+    const executable = NodePath.join(root, layout.executable);
+    const runtimeFiles = ["icudtl.dat", "snapshot_blob.bin", "v8_context_snapshot.bin"];
+    if (platform === "win32") {
+      NodeFS.writeFileSync(executable, "staged Electron");
+      for (const file of runtimeFiles) NodeFS.writeFileSync(NodePath.join(root, file), file);
+    }
     // Node stands in for the packaged engine.
     const result = spawnSync(
       process.execPath,
@@ -75,9 +88,23 @@ it.each([
         "-e",
         `
       const childProcess = require("node:child_process");
+      const assert = require("node:assert/strict");
+      const fs = require("node:fs");
+      const path = require("node:path");
+      const stagedExecutable = ${JSON.stringify(executable)};
       const spawn = childProcess.spawnSync;
       childProcess.spawnSync = (executable, args, options) => {
-        require("node:assert/strict").equal(executable, ${JSON.stringify(NodePath.join(root, layout.executable))});
+        if (process.platform === "win32") {
+          assert.notEqual(executable, stagedExecutable);
+          assert.equal(path.dirname(executable), options.env.T3CODE_HOME);
+          assert.equal(fs.readFileSync(executable, "utf8"), "staged Electron");
+          for (const file of ${JSON.stringify(runtimeFiles)}) {
+            assert.equal(fs.readFileSync(path.join(path.dirname(executable), file), "utf8"), file);
+          }
+          process.on("exit", () => assert.equal(fs.existsSync(executable), false));
+        } else {
+          assert.equal(executable, stagedExecutable);
+        }
         return spawn(process.execPath, args, options);
       };
       Object.defineProperty(process, "platform", { value: ${JSON.stringify(platform)} });

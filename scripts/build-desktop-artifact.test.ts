@@ -1549,7 +1549,7 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
         const result = yield* validate(fileCount);
         assert.equal(result.fileCount, fileCount);
       }),
-    ),
+    ).pipe(Effect.provideService(HostProcess.Platform, "linux")),
   );
 
   it.effect("rejects a sidecar whose extracted server bundle cannot resolve", () =>

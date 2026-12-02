@@ -31,6 +31,7 @@ module.exports = async ({ appOutDir, electronPlatformName, arch, packager }) => 
     return;
   }
   const product = packager.appInfo.productFilename;
+  const isWindows = electronPlatformName === "win32";
   const resources =
     electronPlatformName === "darwin"
       ? path.join(appOutDir, `${product}.app`, "Contents", "Resources")
@@ -38,10 +39,7 @@ module.exports = async ({ appOutDir, electronPlatformName, arch, packager }) => 
   const executable =
     electronPlatformName === "darwin"
       ? path.join(appOutDir, `${product}.app`, "Contents", "MacOS", product)
-      : path.join(
-          appOutDir,
-          electronPlatformName === "win32" ? `${product}.exe` : packager.executableName,
-        );
+      : path.join(appOutDir, isWindows ? `${product}.exe` : packager.executableName);
   const helper = path.join(
     resources,
     "app.asar",
@@ -57,6 +55,15 @@ module.exports = async ({ appOutDir, electronPlatformName, arch, packager }) => 
   const timingPrefix = "[server-compile-cache] +";
   let result;
   try {
+    let launcher = executable;
+    if (isWindows) {
+      // Running the staged executable can leave it locked for electron-builder's resource edit.
+      launcher = path.join(state, path.basename(executable));
+      fs.copyFileSync(executable, launcher);
+      for (const file of ["icudtl.dat", "snapshot_blob.bin", "v8_context_snapshot.bin"]) {
+        fs.copyFileSync(path.join(appOutDir, file), path.join(state, file));
+      }
+    }
     // Run a script file, not -e: -e defines a global __filename of "[eval]", which
     // @effect/platform-node passes to createRequire and fails on.
     const runner = path.join(state, "prepare-server-compile-cache-runner.cjs");
@@ -76,9 +83,9 @@ require(${JSON.stringify(helper)})
     console.log(
       `[server-compile-cache] Launching packaged Electron with a ${timeout / 1000}s timeout`,
     );
-    result = spawnSync(executable, [runner], { env, encoding: "utf8", timeout });
+    result = spawnSync(launcher, [runner], { env, encoding: "utf8", timeout });
   } finally {
-    fs.rmSync(state, { recursive: true, force: true });
+    fs.rmSync(state, { recursive: true, force: true, maxRetries: 5 });
   }
   for (const line of result.stdout?.split(/\r?\n/) ?? []) {
     if (line.startsWith(timingPrefix)) console.log(line);
