@@ -131,6 +131,8 @@ export const ServerProviderSlashCommand = Schema.Struct({
   name: TrimmedNonEmptyString,
   description: Schema.optional(TrimmedNonEmptyString),
   input: Schema.optional(ServerProviderSlashCommandInput),
+  /** A skill the harness ships as a command (Claude Code); settings list it with built-in skills. */
+  builtInSkill: Schema.optional(Schema.Boolean),
 });
 export type ServerProviderSlashCommand = typeof ServerProviderSlashCommand.Type;
 
@@ -146,6 +148,8 @@ export const ServerProviderSkill = Schema.Struct({
   userInvocationOnly: Schema.optional(Schema.Boolean),
   /** Claude user-invocable:false: only agents can invoke; composers must hide the slash command. */
   userInvocable: Schema.optional(Schema.Boolean),
+  /** The harness ships it: present on a clean install without the user adding it. */
+  builtIn: Schema.optional(Schema.Boolean),
 });
 export type ServerProviderSkill = typeof ServerProviderSkill.Type;
 

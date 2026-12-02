@@ -1553,11 +1553,7 @@ export function ProviderInstanceCard({
       <SettingsSection title={displayName} icon={titleIconNode} headerAction={editorHeaderAction}>
         <SettingsRow title={gt("Status")} status={statusContent} />
         {environmentId !== undefined && liveProvider ? (
-          <ProviderToolsStatusRow
-            environmentId={environmentId}
-            instanceId={instanceId}
-            skills={liveProvider.skills}
-          />
+          <ProviderToolsStatusRow environmentId={environmentId} provider={liveProvider} />
         ) : null}
         <SettingsRow
           title={gt("Display name")}

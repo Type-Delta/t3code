@@ -5,6 +5,7 @@ import {
   type ModelCapabilities,
   type ServerProvider,
   type ServerProviderModel,
+  type ServerProviderSkill,
   type ServerProviderSlashCommand,
   type ServerProviderResetCredits,
 } from "@t3tools/contracts";
@@ -437,6 +438,8 @@ export type ClaudeCapabilitiesProbe = {
   /** OAuth applies only to firstParty; Bedrock uses external AWS credentials and omits subscription/token fields. */
   readonly apiProvider: string | undefined;
   readonly slashCommands: ReadonlyArray<ServerProviderSlashCommand>;
+  /** Bundled skills without a slash command, which only the model can start. */
+  readonly agentOnlySkills?: ReadonlyArray<ServerProviderSkill>;
   readonly models?: ReadonlyArray<ClaudeModelInfo>;
   /** Undefined means get_usage failed; absent windows on success mean no subscription windows, as with API keys. */
   readonly usage?: Pick<SDKControlGetUsageResponse, "rate_limits_available" | "rate_limits">;
@@ -510,6 +513,8 @@ function parseClaudeEffortCapSources(
 
 function parseClaudeInitializationCommands(
   commands: ReadonlyArray<ClaudeSlashCommand> | undefined,
+  /** Lowercased names of the skills Claude Code ships. */
+  builtInSkills: ReadonlySet<string> = new Set(),
 ): ReadonlyArray<ServerProviderSlashCommand> {
   return dedupeSlashCommands(
     (commands ?? []).flatMap((command) => {
@@ -526,6 +531,7 @@ function parseClaudeInitializationCommands(
           name,
           ...(description ? { description } : {}),
           ...(argumentHint ? { input: { hint: argumentHint } } : {}),
+          ...(builtInSkills.has(name.toLowerCase()) ? { builtInSkill: true } : {}),
         } satisfies ServerProviderSlashCommand,
       ];
     }),
@@ -596,7 +602,10 @@ function claudeGatewayDiscoveryGraceMs(environment: Readonly<Record<string, unkn
 
 class ClaudeCapabilitiesProbeSdkError extends Schema.TaggedError<ClaudeCapabilitiesProbeSdkError>()(
   "ClaudeCapabilitiesProbeSdkError",
-  { operation: Schema.Literals(["initialize", "usage", "settings"]), cause: Schema.Defect() },
+  {
+    operation: Schema.Literals(["initialize", "usage", "settings", "skills"]),
+    cause: Schema.Defect(),
+  },
 ) {
   override get message(): string {
     return `Claude capability probe ${this.operation} failed.`;
@@ -670,7 +679,7 @@ const probeClaudeCapabilities = (
         // The effort caps are read in parallel under the same deadline; workspace probes skip both.
         const usageCheckedAt = DateTime.formatIso(yield* DateTime.now);
         const { getSettings } = q as ClaudeSettingsQuery;
-        const [usageResult, settingsResult] = yield* Effect.all(
+        const [usageResult, settingsResult, skillsResult] = yield* Effect.all(
           [
             includeUsage
               ? Effect.tryPromise({
@@ -689,6 +698,15 @@ const probeClaudeCapabilities = (
                     new ClaudeCapabilitiesProbeSdkError({ operation: "settings", cause }),
                 }).pipe(Effect.timeout(DEFAULT_TIMEOUT_MS), Effect.result)
               : Effect.undefined,
+            // Init commands mark Claude Code's own but not which are skills; this list marks both.
+            // Only workspace probes ask, as only workspace snapshots back the skill settings.
+            includeStatus === false
+              ? Effect.tryPromise({
+                  try: () => q.reloadSkills(),
+                  catch: (cause) =>
+                    new ClaudeCapabilitiesProbeSdkError({ operation: "skills", cause }),
+                }).pipe(Effect.timeout(DEFAULT_TIMEOUT_MS), Effect.result)
+              : Effect.undefined,
           ],
           { concurrency: "unbounded" },
         );
@@ -702,6 +720,15 @@ const probeClaudeCapabilities = (
         const effortCapSources = parseClaudeEffortCapSources(
           settingsResult && Result.isSuccess(settingsResult) ? settingsResult.success : undefined,
         );
+        const bundledSkills =
+          skillsResult && Result.isSuccess(skillsResult)
+            ? skillsResult.success.skills.filter((skill) => skill.builtin === true)
+            : [];
+        const slashCommands = parseClaudeInitializationCommands(
+          init.commands,
+          new Set(bundledSkills.map((skill) => skill.name.trim().toLowerCase())),
+        );
+        const commandNames = new Set(slashCommands.map((command) => command.name.toLowerCase()));
         const account = init.account as
           | {
               readonly email?: string;
@@ -717,7 +744,22 @@ const probeClaudeCapabilities = (
           tokenSource: account?.tokenSource,
           apiKeySource: account?.apiKeySource,
           apiProvider: account?.apiProvider,
-          slashCommands: parseClaudeInitializationCommands(init.commands),
+          slashCommands,
+          agentOnlySkills: bundledSkills.flatMap((skill) => {
+            const name = nonEmptyProbeString(skill.name);
+            if (!name || commandNames.has(name.toLowerCase())) return [];
+            const description = nonEmptyProbeString(skill.description);
+            return [
+              {
+                name,
+                path: `bundled:${name}`,
+                enabled: true,
+                userInvocable: false,
+                builtIn: true,
+                ...(description ? { description } : {}),
+              } satisfies ServerProviderSkill,
+            ];
+          }),
           ...(init.models?.length ? { models: init.models } : {}),
           ...(usage ? { usage, usageCheckedAt } : {}),
           ...(effortCapSources ? { effortCapSources } : {}),
@@ -777,9 +819,15 @@ export const probeClaudeWorkspaceSnapshot = Effect.fn("probeClaudeWorkspaceSnaps
     : undefined;
   const capabilities =
     probeResult && Result.isSuccess(probeResult) ? probeResult.success : undefined;
+  const names = new Set(skills.map((skill) => skill.name.toLowerCase()));
   return {
     ...machineSnapshot,
-    skills,
+    skills: [
+      ...skills,
+      ...(capabilities?.agentOnlySkills ?? []).filter(
+        (skill) => !names.has(skill.name.toLowerCase()),
+      ),
+    ],
     slashCommands: dedupeSlashCommands([
       COMPACT_SLASH_COMMAND,
       ...(capabilities?.slashCommands ?? []),

@@ -6,31 +6,45 @@ import {
   type EnvironmentId,
   type ProjectId,
   type ProviderInstanceId,
+  type ServerProvider,
   type ServerProviderSkill,
 } from "@t3tools/contracts";
 import { Atom } from "effect/reactivity";
 import { T, useGT, Var } from "gt-react";
-import type { ReactNode } from "react";
+import { findSearchTokenRanges } from "@t3tools/shared/paletteSearch";
+import { ChevronRightIcon, SearchIcon } from "lucide-react";
+import { useState, type ReactNode } from "react";
 
 import { useEnvironmentSettings, useUpdateEnvironmentSettings } from "../../hooks/useSettings";
 import { cn } from "../../lib/utils";
 import { deriveProviderInstanceEntries, type ProviderInstanceEntry } from "../../providerInstances";
+import { useProjects } from "../../state/entities";
 import { serverEnvironment } from "../../state/server";
 import { environmentSession, sessionHasScope } from "../../state/session";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
+import { HighlightedSearchText } from "../ThreadSearchMatch";
+import { useProviderWorkspaceSnapshotRefresh } from "../chat/useProviderWorkspaceSnapshotRefresh";
 import { Badge } from "../ui/badge";
+import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../ui/collapsible";
+import { InputGroup, InputGroupAddon, InputGroupInput } from "../ui/input-group";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { Switch } from "../ui/switch";
 import { ITEM_ROW_CLASSNAME, ITEM_ROW_INNER_CLASSNAME } from "./itemRows";
 import { ProviderFilterSelect } from "./ProviderFilterSelect";
+import { SettingsGroup } from "./SettingsGroup";
 import { SettingsPageContainer, SettingsSection } from "./settingsLayout";
 import { useSearchableSetting } from "./settingsSearch";
 import {
   countSkillNameProviders,
-  machineSkills,
+  isBuiltInSkill,
+  type MachineSkillsSource,
+  machineSkillsSource,
   missingSettingsScope,
   normalizeProviderFilter,
+  resolveMachineSkills,
   resolveSkillSwitch,
+  searchSettingsItems,
+  skillSearchTerms,
   withSkillEnabled,
 } from "./skillsSettings.logic";
 
@@ -43,12 +57,37 @@ export function useSkillsInventory(environmentId: EnvironmentId, projectId?: Pro
     }),
   );
   const inventory = result._tag === "Success" ? result.value : null;
+  const find = (instanceId: ProviderInstanceId) =>
+    inventory?.providers.find((provider) => provider.instanceId === instanceId);
   return {
     appliesDisabledSkills: (instanceId: ProviderInstanceId) =>
-      inventory?.providers.find((provider) => provider.instanceId === instanceId)
-        ?.appliesDisabledSkills,
+      find(instanceId)?.appliesDisabledSkills,
+    scansProjectFolders: (instanceId: ProviderInstanceId) => find(instanceId)?.scansProjectFolders,
     failed: result._tag === "Failure",
   };
+}
+
+/** Where each provider's machine skills come from on this environment; see `machineSkillsSource`. */
+export function useMachineSkillsSource(environmentId: EnvironmentId) {
+  const inventory = useSkillsInventory(environmentId);
+  const projectRoots = useProjects()
+    .filter((project) => project.environmentId === environmentId)
+    .map((project) => project.workspaceRoot);
+  return (provider: ServerProvider) =>
+    machineSkillsSource(provider, inventory.scansProjectFolders(provider.instanceId), projectRoots);
+}
+
+/** Runs the project scan a provider's machine skills come from; true while it is in flight. */
+export function useMachineSkillsScan(
+  environmentId: EnvironmentId,
+  instanceId: ProviderInstanceId,
+  source: MachineSkillsSource,
+) {
+  return useProviderWorkspaceSnapshotRefresh({
+    environmentId,
+    gitCwd: source.kind === "scan" ? source.cwd : null,
+    instanceId,
+  }).scanning;
 }
 
 /** Whether this connection holds each scope on the environment, for gating a control by its patch. */
@@ -102,6 +141,7 @@ export function SkillsSettings(props: {
 }) {
   const { environmentId } = props;
   const gt = useGT();
+  const [query, setQuery] = useState("");
   const providers = useAtomValue(serverEnvironment.providersValueAtom(environmentId));
   const disabledSkills = useEnvironmentSettings(
     environmentId,
@@ -111,19 +151,30 @@ export function SkillsSettings(props: {
   const granted = useScopeGrants(environmentId);
   const lock = useSaveLock(environmentId);
   const inventory = useSkillsInventory(environmentId);
-  const entries = deriveProviderInstanceEntries(providers ?? []);
+  const sourceOf = useMachineSkillsSource(environmentId);
+  const entries = deriveProviderInstanceEntries(providers ?? []).filter((entry) => entry.enabled);
   const providerFilter = normalizeProviderFilter(
     props.providerFilter,
     entries.map((entry) => entry.instanceId),
   );
-  const skillsByInstance = new Map(
-    entries.map((entry) => [entry.instanceId, machineSkills(entry.snapshot.skills)] as const),
+  const listings = entries.map((entry) => {
+    const source = sourceOf(entry.snapshot);
+    return { entry, source, skills: resolveMachineSkills(entry.snapshot, source) };
+  });
+  const nameCounts = countSkillNameProviders(
+    listings.flatMap(({ skills }) => (skills === null ? [] : [skills])),
   );
-  const nameCounts = countSkillNameProviders([...skillsByInstance.values()]);
-  const visible =
-    providerFilter === null
-      ? entries
-      : entries.filter((entry) => entry.instanceId === providerFilter);
+  const searching = query.trim() !== "";
+  const visible = listings
+    .filter(({ entry }) => providerFilter === null || entry.instanceId === providerFilter)
+    .map((listing) => ({
+      ...listing,
+      matches:
+        listing.skills === null
+          ? null
+          : searchSettingsItems(listing.skills, query, skillSearchTerms),
+    }))
+    .filter(({ matches }) => !searching || (matches !== null && matches.length > 0));
 
   const setting = useSearchableSetting();
   // Every switch sends only `disabledSkills`, so one check covers the page.
@@ -135,23 +186,23 @@ export function SkillsSettings(props: {
 
   return (
     <SettingsPageContainer>
-      <div
-        {...setting("skills")}
-        className="flex flex-wrap items-center justify-between gap-3 px-3 sm:px-4"
-      >
-        <p className="min-w-0 flex-1 basis-64 text-xs text-muted-foreground">
-          <T>
-            Skills each provider finds on this machine. Switching one off hides it from every
-            provider that has a skill with that name.
-          </T>
-        </p>
-        <div className="w-full sm:w-56">
-          <ProviderFilterSelect
-            environmentId={environmentId}
-            value={providerFilter}
-            onChange={props.onProviderFilterChange}
-          />
+      <div {...setting("skills")} className="space-y-3 px-3 sm:px-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <p className="min-w-0 flex-1 basis-64 text-xs text-muted-foreground">
+            <T>
+              Skills each provider finds on this machine. Switching one off hides it from every
+              provider that has a skill with that name.
+            </T>
+          </p>
+          <div className="w-full sm:w-56">
+            <ProviderFilterSelect
+              environmentId={environmentId}
+              value={providerFilter}
+              onChange={props.onProviderFilterChange}
+            />
+          </div>
         </div>
+        <ToolsSearchInput value={query} onChange={setQuery} label={gt("Search skills")} />
       </div>
       {missingScope !== null && providers !== null ? (
         <MissingScopeNote scope={missingScope} />
@@ -172,16 +223,61 @@ export function SkillsSettings(props: {
       ) : visible.length === 0 ? (
         <SettingsSection title={gt("Skills")} hideTitle>
           <EmptyRow>
-            <T>No providers on this environment.</T>
+            {searching ? (
+              <T>
+                No skills match <Var>{query.trim()}</Var>.
+              </T>
+            ) : (
+              <T>No enabled providers on this environment.</T>
+            )}
           </EmptyRow>
         </SettingsSection>
       ) : (
-        visible.map((entry) => {
-          const skills = skillsByInstance.get(entry.instanceId) ?? [];
+        visible.map(({ entry, source, skills, matches }) => {
           const applies = inventory.appliesDisabledSkills(entry.instanceId);
+          const row = (skill: ServerProviderSkill) => {
+            // Until the inventory loads, show the setting with its switch locked.
+            const state = resolveSkillSwitch(skill, disabledSkills, applies ?? true);
+            const shared = (nameCounts.get(skill.name.toLowerCase()) ?? 1) - 1;
+            return (
+              <SkillRow
+                key={skill.path}
+                skill={skill}
+                query={query}
+                note={
+                  state.kind === "switch" && shared > 0
+                    ? gt(
+                        "{count, plural, one {Also switches it for {count} other provider} other {Also switches it for {count} other providers}}",
+                        { count: shared },
+                      )
+                    : null
+                }
+                control={
+                  state.kind === "config-off" ? (
+                    <ConfigOffLabel provider={entry.displayName} />
+                  ) : state.kind === "switch" ? (
+                    <Switch
+                      checked={state.on}
+                      disabled={missingScope !== null || lock.saving || applies === undefined}
+                      onCheckedChange={(checked) => setSkillOn(skill.name, Boolean(checked))}
+                      aria-label={gt("Enable skill {name}", { name: skill.name })}
+                    />
+                  ) : null
+                }
+              />
+            );
+          };
+          const builtIn = matches?.filter(isBuiltInSkill) ?? [];
           return (
-            <ProviderSkillsGroup key={entry.instanceId} entry={entry} count={skills.length}>
-              {applies === false && skills.length > 0 ? (
+            <ProviderSkillsGroup
+              key={entry.instanceId}
+              entry={entry}
+              count={skills?.length ?? null}
+            >
+              {skills === null || source.kind === "no-project" ? (
+                <MachineSkillsStatus environmentId={environmentId} entry={entry} source={source} />
+              ) : null}
+              {matches !== null && applies === false && matches.length > 0 ? (
                 <EmptyRow>
                   <T>
                     <Var>{entry.displayName}</Var> can't hide skills, so they all stay available to
@@ -189,43 +285,17 @@ export function SkillsSettings(props: {
                   </T>
                 </EmptyRow>
               ) : null}
-              {skills.length === 0 ? (
+              {matches !== null && matches.length === 0 && source.kind !== "no-project" ? (
                 <EmptyRow>
                   <T>No skills found.</T>
                 </EmptyRow>
-              ) : (
-                skills.map((skill) => {
-                  // Until the inventory loads, show the setting with its switch locked.
-                  const state = resolveSkillSwitch(skill, disabledSkills, applies ?? true);
-                  const shared = (nameCounts.get(skill.name.toLowerCase()) ?? 1) - 1;
-                  return (
-                    <SkillRow
-                      key={skill.path}
-                      skill={skill}
-                      note={
-                        state.kind === "switch" && shared > 0
-                          ? gt(
-                              "{count, plural, one {Also switches it for {count} other provider} other {Also switches it for {count} other providers}}",
-                              { count: shared },
-                            )
-                          : null
-                      }
-                      control={
-                        state.kind === "config-off" ? (
-                          <ConfigOffLabel provider={entry.displayName} />
-                        ) : state.kind === "switch" ? (
-                          <Switch
-                            checked={state.on}
-                            disabled={missingScope !== null || lock.saving || applies === undefined}
-                            onCheckedChange={(checked) => setSkillOn(skill.name, Boolean(checked))}
-                            aria-label={gt("Enable skill {name}", { name: skill.name })}
-                          />
-                        ) : null
-                      }
-                    />
-                  );
-                })
-              )}
+              ) : null}
+              {matches?.filter((skill) => !isBuiltInSkill(skill)).map(row)}
+              {builtIn.length > 0 ? (
+                <BuiltInSkills count={builtIn.length} searching={searching}>
+                  {builtIn.map(row)}
+                </BuiltInSkills>
+              ) : null}
             </ProviderSkillsGroup>
           );
         })
@@ -234,6 +304,104 @@ export function SkillsSettings(props: {
   );
 }
 
+/** The skills a provider ships with, folded away unless a search matches them or the user opens it. */
+function BuiltInSkills(props: { count: number; searching: boolean; children: ReactNode }) {
+  const [choice, setChoice] = useState<boolean | null>(null);
+  const open = choice ?? props.searching;
+  return (
+    <Collapsible open={open} onOpenChange={setChoice}>
+      <CollapsibleTrigger className="flex min-h-10 w-full items-center gap-2 rounded-md px-3 text-left text-xs font-medium text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring sm:px-4">
+        <ChevronRightIcon
+          aria-hidden
+          className={cn(
+            "size-3.5 shrink-0 transition-transform duration-150 motion-reduce:transition-none",
+            open && "rotate-90",
+          )}
+        />
+        <T>Built-in skills</T>
+        <span className="tabular-nums text-muted-foreground/70">{props.count}</span>
+      </CollapsibleTrigger>
+      <CollapsiblePanel>
+        <div className="border-t border-border/50 *:not-first:border-t *:not-first:border-border/50">
+          {props.children}
+        </div>
+      </CollapsiblePanel>
+    </Collapsible>
+  );
+}
+
+/** Narrows a Skills or MCP list by name and description; Escape clears it. */
+export function ToolsSearchInput(props: {
+  value: string;
+  onChange: (next: string) => void;
+  label: string;
+}) {
+  return (
+    <InputGroup className="**:[input]:h-9 sm:**:[input]:h-8">
+      <InputGroupAddon>
+        <SearchIcon aria-hidden className="size-3.5" />
+      </InputGroupAddon>
+      <InputGroupInput
+        type="text"
+        role="searchbox"
+        enterKeyHint="search"
+        value={props.value}
+        onChange={(event) => props.onChange(event.currentTarget.value)}
+        onKeyDown={(event) => {
+          if (event.key !== "Escape" || event.nativeEvent.isComposing || props.value === "") return;
+          if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+          // Clearing the search must not also close the settings dialog.
+          event.preventDefault();
+          event.stopPropagation();
+          props.onChange("");
+        }}
+        placeholder={props.label}
+        aria-label={props.label}
+        size="sm"
+      />
+    </InputGroup>
+  );
+}
+
+/** `text` with the words of a settings search tinted, so they show on names that are already bold. */
+export function HighlightedText(props: { text: string; query: string }) {
+  return (
+    <HighlightedSearchText
+      markClassName="rounded-xs bg-primary/15 text-foreground"
+      text={props.text}
+      ranges={props.query.trim() === "" ? [] : findSearchTokenRanges(props.text, props.query)}
+    />
+  );
+}
+
+/** Why a provider's machine skills aren't listed yet: a project scan in flight, failed, or impossible. */
+function MachineSkillsStatus(props: {
+  environmentId: EnvironmentId;
+  entry: ProviderInstanceEntry;
+  source: MachineSkillsSource;
+}) {
+  const { entry, source } = props;
+  const scanning = useMachineSkillsScan(props.environmentId, entry.instanceId, source);
+  return (
+    <EmptyRow>
+      {source.kind === "no-project" ? (
+        <T>
+          <Var>{entry.displayName}</Var> lists skills per project. Add a project to see them here.
+        </T>
+      ) : scanning && source.kind === "scan" ? (
+        <T>
+          Listing <Var>{entry.displayName}</Var> skills from <Var>{source.cwd}</Var>…
+        </T>
+      ) : (
+        <T>
+          Can't list skills for <Var>{entry.displayName}</Var>.
+        </T>
+      )}
+    </EmptyRow>
+  );
+}
+
+/** One provider's skills under its name, which folds them away. */
 export function ProviderSkillsGroup(props: {
   entry: ProviderInstanceEntry;
   count: number | null;
@@ -241,35 +409,48 @@ export function ProviderSkillsGroup(props: {
 }) {
   const gt = useGT();
   const { entry } = props;
+  const [open, setOpen] = useState(true);
   return (
-    <SettingsSection
-      title={entry.displayName}
-      icon={
-        <ProviderInstanceIcon
-          driverKind={entry.driverKind}
-          displayName={entry.displayName}
-          accentColor={entry.accentColor}
-          acpRegistryIconUrl={entry.acpRegistryIconUrl}
-          badgeContent="none"
-        />
-      }
-      headerAction={
-        props.count === null ? null : (
+    <Collapsible open={open} onOpenChange={setOpen} render={<section className="space-y-2.5" />}>
+      <div className="flex min-h-7 items-center justify-between gap-4 px-3 sm:px-4">
+        <h2 className="min-w-0">
+          <CollapsibleTrigger className="flex min-h-7 min-w-0 items-center gap-2 rounded-md text-base font-semibold text-foreground outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
+            <ProviderInstanceIcon
+              driverKind={entry.driverKind}
+              displayName={entry.displayName}
+              accentColor={entry.accentColor}
+              acpRegistryIconUrl={entry.acpRegistryIconUrl}
+              badgeContent="none"
+            />
+            <span className="truncate">{entry.displayName}</span>
+            <ChevronRightIcon
+              aria-hidden
+              className={cn(
+                "size-4 shrink-0 text-muted-foreground transition-transform duration-150 motion-reduce:transition-none",
+                open && "rotate-90",
+              )}
+            />
+          </CollapsibleTrigger>
+        </h2>
+        {props.count === null ? null : (
           <span className="text-xs text-muted-foreground tabular-nums">
             {gt("{count, plural, one {{count} skill} other {{count} skills}}", {
               count: props.count,
             })}
           </span>
-        )
-      }
-    >
-      {props.children}
-    </SettingsSection>
+        )}
+      </div>
+      <CollapsiblePanel>
+        <SettingsGroup>{props.children}</SettingsGroup>
+      </CollapsiblePanel>
+    </Collapsible>
   );
 }
 
 export function SkillRow(props: {
   skill: ServerProviderSkill;
+  /** A search whose words the name and description highlight. */
+  query?: string;
   note?: ReactNode;
   status?: ReactNode;
   control: ReactNode;
@@ -282,7 +463,7 @@ export function SkillRow(props: {
         <div className="min-w-0 flex-1 space-y-0.5">
           <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
             <span className="min-w-0 text-sm font-medium wrap-anywhere text-foreground">
-              {skill.displayName ?? skill.name}
+              <HighlightedText text={skill.displayName ?? skill.name} query={props.query ?? ""} />
             </span>
             {skill.scope ? (
               <Badge variant="outline" size="sm">
@@ -292,7 +473,9 @@ export function SkillRow(props: {
             {props.status}
           </div>
           {description ? (
-            <p className="line-clamp-2 text-xs text-muted-foreground">{description}</p>
+            <p className="line-clamp-2 text-xs text-muted-foreground">
+              <HighlightedText text={description} query={props.query ?? ""} />
+            </p>
           ) : null}
           <SharedTooltipTrigger
             render={<p className="truncate font-mono text-2xs text-muted-foreground/70" />}

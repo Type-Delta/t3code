@@ -7,12 +7,19 @@ import {
   type SearchRange,
 } from "@t3tools/shared/paletteSearch";
 
-/** `text` with each range in semibold foreground. */
-function HighlightedSearchText(props: { text: string; ranges: ReadonlyArray<SearchRange> }) {
+/** `text` with each range in semibold foreground, or in `markClassName`. */
+export function HighlightedSearchText(props: {
+  text: string;
+  ranges: ReadonlyArray<SearchRange>;
+  markClassName?: string;
+}) {
   if (props.ranges.length === 0) return props.text;
   return splitSearchText(props.text, props.ranges).map((part) =>
     part.highlighted ? (
-      <mark className="bg-transparent font-semibold text-foreground" key={part.start}>
+      <mark
+        className={props.markClassName ?? "bg-transparent font-semibold text-foreground"}
+        key={part.start}
+      >
         {part.text}
       </mark>
     ) : (

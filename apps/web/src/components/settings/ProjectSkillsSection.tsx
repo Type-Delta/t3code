@@ -27,6 +27,7 @@ import {
   MissingScopeNote,
   ProviderSkillsGroup,
   SkillRow,
+  ToolsSearchInput,
   useSaveLock,
   useScopeGrants,
   useSkillsInventory,
@@ -37,6 +38,8 @@ import {
   projectSkillOverride,
   projectSkills,
   resolveSkillSwitch,
+  searchSettingsItems,
+  skillSearchTerms,
   withProjectSkillOverride,
   workspaceSnapshotSkills,
 } from "./skillsSettings.logic";
@@ -80,9 +83,14 @@ export function ProjectSkillsSection(props: {
   );
   const visible =
     filter === null ? entries : entries.filter((entry) => entry.instanceId === filter);
+  const [query, setQuery] = useState("");
+  const searching = query.trim() !== "";
   const listed = visible.flatMap((entry) => {
     const snapshot = workspaceSnapshotSkills(entry.snapshot, workspaceRoot);
-    return snapshot === null ? [] : [{ entry, skills: projectSkills(snapshot, workspaceRoot) }];
+    if (snapshot === null) return [];
+    const skills = projectSkills(snapshot, workspaceRoot);
+    const matches = searchSettingsItems(skills, query, skillSearchTerms);
+    return searching && matches.length === 0 ? [] : [{ entry, skills, matches }];
   });
   const unlisted = visible.filter(
     (entry) => workspaceSnapshotSkills(entry.snapshot, workspaceRoot) === null,
@@ -117,6 +125,9 @@ export function ProjectSkillsSection(props: {
             instanceIds={entries.map((entry) => entry.instanceId)}
           />
         </div>
+        <div className="basis-full">
+          <ToolsSearchInput value={query} onChange={setQuery} label={gt("Search skills")} />
+        </div>
       </div>
       {missingScope !== null && listed.length > 0 ? (
         <MissingScopeNote scope={missingScope} />
@@ -131,7 +142,14 @@ export function ProjectSkillsSection(props: {
         </EmptyRow>
       ) : (
         <>
-          {listed.map(({ entry, skills }) => {
+          {searching && listed.length === 0 ? (
+            <EmptyRow>
+              <T>
+                No skills match <Var>{query.trim()}</Var>.
+              </T>
+            </EmptyRow>
+          ) : null}
+          {listed.map(({ entry, skills, matches }) => {
             const applies = inventory.appliesDisabledSkills(entry.instanceId);
             return (
               <ProjectProviderSkills
@@ -140,6 +158,8 @@ export function ProjectSkillsSection(props: {
                 workspaceRoot={workspaceRoot}
                 entry={entry}
                 skills={skills}
+                matches={matches}
+                query={query}
                 applies={applies}
                 disabledSkills={disabledSkills}
                 overrides={overrides}
@@ -181,6 +201,9 @@ function ProjectProviderSkills(props: {
   workspaceRoot: string;
   entry: ProviderInstanceEntry;
   skills: ReadonlyArray<ServerProviderSkill>;
+  /** The skills a search matches, best first; all of them without one. */
+  matches: ReadonlyArray<ServerProviderSkill>;
+  query: string;
   applies: boolean | undefined;
   disabledSkills: ReadonlyArray<string>;
   overrides: ProjectSettingsOverrides | undefined;
@@ -211,13 +234,14 @@ function ProjectProviderSkills(props: {
               </T>
             </EmptyRow>
           ) : null}
-          {skills.map((skill) => {
+          {props.matches.map((skill) => {
             const state = resolveSkillSwitch(skill, props.disabledSkills, applies ?? true);
             if (state.kind !== "switch") {
               return (
                 <SkillRow
                   key={skill.path}
                   skill={skill}
+                  query={props.query}
                   control={
                     state.kind === "config-off" ? (
                       <ConfigOffLabel provider={entry.displayName} />
@@ -232,6 +256,7 @@ function ProjectProviderSkills(props: {
               <SkillRow
                 key={skill.path}
                 skill={skill}
+                query={props.query}
                 status={
                   <span className="text-2xs text-muted-foreground">
                     {override === undefined

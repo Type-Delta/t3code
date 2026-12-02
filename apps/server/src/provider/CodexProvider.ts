@@ -472,7 +472,15 @@ function applyConfiguredCodexCyberAccess(
 function parseCodexSkillsListResponse(
   response: CodexSchema.V2SkillsListResponse,
   cwd: string,
+  plugins?: CodexSchema.V2PluginListResponse,
 ): ReadonlyArray<ServerProviderSkill> {
+  const defaultPluginIds = new Set(
+    plugins?.marketplaces.flatMap((marketplace) =>
+      marketplace.plugins
+        .filter((plugin) => plugin.installPolicy === "INSTALLED_BY_DEFAULT")
+        .map((plugin) => plugin.id),
+    ),
+  );
   const matchingEntry = response.data.find((entry) => entry.cwd === cwd);
   const skills = matchingEntry
     ? matchingEntry.skills
@@ -500,10 +508,34 @@ function parseCodexSkillsListResponse(
     if (shortDescription) {
       parsedSkill.shortDescription = shortDescription;
     }
+    if (skill.scope === "system" || (skill.pluginId && defaultPluginIds.has(skill.pluginId))) {
+      parsedSkill.builtIn = true;
+    }
 
     return parsedSkill;
   });
 }
+
+/** Lists `cwd`'s skills, marking those Codex ships or installs by default as built in. */
+const readCodexSkills = Effect.fnUntraced(function* (
+  client: CodexClient.CodexAppServerClient["Service"],
+  cwd: string,
+  forceReload = false,
+) {
+  const [skills, plugins] = yield* Effect.all(
+    [
+      client.request("skills/list", { cwds: [cwd], ...(forceReload ? { forceReload } : {}) }),
+      // Only marks built-ins, so a slow or failed catalog read must not cost the skill list.
+      client.request("plugin/list", { cwds: [cwd] }).pipe(
+        Effect.timeoutOption(Duration.seconds(5)),
+        Effect.map(Option.getOrUndefined),
+        Effect.orElseSucceed(() => undefined),
+      ),
+    ],
+    { concurrency: "unbounded" },
+  );
+  return parseCodexSkillsListResponse(skills, cwd, plugins);
+});
 
 const requestAllCodexModels = Effect.fn("requestAllCodexModels")(function* (
   client: CodexClient.CodexAppServerClient["Service"],
@@ -775,14 +807,11 @@ const probeCodexAppServerProvider = Effect.fn("probeCodexAppServerProvider")(fun
 
   // Optional discovery must finish before the outer timeout can discard the account result.
   const deadlineMs = spawnedAtMs + input.probeTimeoutMs - CODEX_DISCOVERY_MARGIN_MS;
-  const [skillsResponse, models, { config, nativeUsage, rateLimits }] = yield* Effect.all(
+  const [skills, models, { config, nativeUsage, rateLimits }] = yield* Effect.all(
     [
       optionalCodexDiscovery(
         "skills",
-        withCodexDiscoveryDeadline(
-          client.request("skills/list", { cwds: [input.cwd] }),
-          deadlineMs,
-        ),
+        withCodexDiscoveryDeadline(readCodexSkills(client, input.cwd), deadlineMs),
       ),
       optionalCodexDiscovery(
         "model",
@@ -838,7 +867,7 @@ const probeCodexAppServerProvider = Effect.fn("probeCodexAppServerProvider")(fun
     cyberAccessProgramsUnavailable:
       accountResponse.account?.type === "apiKey" &&
       (config === undefined || cyberAccess?.features?.api_key_cyber_access_programs === false),
-    skills: skillsResponse ? parseCodexSkillsListResponse(skillsResponse, input.cwd) : [],
+    skills: skills ?? [],
   } satisfies CodexAppServerProviderSnapshot;
 });
 
@@ -907,8 +936,7 @@ export const probeCodexSkillsForCwd = Effect.fn("probeCodexSkillsForCwd")(functi
     ...input,
     environment: providerProbeEnvironment(input.environment ?? process.env),
   });
-  const skillsResponse = yield* client.request("skills/list", { cwds: [input.cwd] });
-  return parseCodexSkillsListResponse(skillsResponse, input.cwd);
+  return yield* readCodexSkills(client, input.cwd);
 });
 
 // Long enough for a burst of workspace switches; short because the helper holds the user's
@@ -977,10 +1005,7 @@ export const makeCodexSkillsProbe = Effect.fn("makeCodexSkillsProbe")(function* 
     readonly environment?: NodeJS.ProcessEnv;
   }) {
     const { cwd, ...rest } = input;
-    const skillsResponse = yield* helper.withClient(rest, (client) =>
-      client.request("skills/list", { cwds: [cwd], forceReload: true }),
-    );
-    return parseCodexSkillsListResponse(skillsResponse, cwd);
+    return yield* helper.withClient(rest, (client) => readCodexSkills(client, cwd, true));
   });
 });
 

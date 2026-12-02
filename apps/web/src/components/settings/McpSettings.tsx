@@ -8,11 +8,12 @@ import {
   type ProviderInstanceId,
   type ServerSettingsPatch,
 } from "@t3tools/contracts";
-import { PlusIcon } from "lucide-react";
+import { ChevronRightIcon, PlusIcon } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { T, useGT, Var } from "gt-react";
 
 import { useEnvironmentSettings, useUpdateEnvironmentSettings } from "../../hooks/useSettings";
+import { cn } from "../../lib/utils";
 import { deriveProviderInstanceEntries, type ProviderInstanceEntry } from "../../providerInstances";
 import { useEnvironmentQuery } from "../../state/query";
 import { serverEnvironment } from "../../state/server";
@@ -29,6 +30,7 @@ import {
 } from "../ui/alert-dialog";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
+import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../ui/collapsible";
 import { Switch } from "../ui/switch";
 import { ITEM_ROW_CLASSNAME, ITEM_ROW_INNER_CLASSNAME } from "./itemRows";
 import { McpServerEditorDialog } from "./McpServerEditorDialog";
@@ -42,8 +44,8 @@ import {
 import { ProviderFilterSelect } from "./ProviderFilterSelect";
 import { SettingsPageContainer, SettingsSection } from "./settingsLayout";
 import { useSearchableSetting } from "./settingsSearch";
-import { EmptyRow, useSaveLock } from "./SkillsSettings";
-import { normalizeProviderFilter } from "./skillsSettings.logic";
+import { EmptyRow, HighlightedText, ToolsSearchInput, useSaveLock } from "./SkillsSettings";
+import { normalizeProviderFilter, searchSettingsItems } from "./skillsSettings.logic";
 
 const USER_SCOPE = ["user"] as const;
 
@@ -91,40 +93,44 @@ export function McpSettings(props: {
   const { saving, allows, save } = useMcpSettingsSave(environmentId);
   const canAdd = allows({ mcpServers: {} });
   const providers = useAtomValue(serverEnvironment.providersValueAtom(environmentId));
-  const entries = deriveProviderInstanceEntries(providers ?? []);
+  const entries = deriveProviderInstanceEntries(providers ?? []).filter((entry) => entry.enabled);
   const inventory = useEnvironmentQuery(
     serverEnvironment.toolsInventory({ environmentId, input: {} }),
   );
-  const providerFilter = normalizeProviderFilter(
-    props.providerFilter,
-    entries.map((entry) => entry.instanceId),
-  );
+  const enabledIds = entries.map((entry) => entry.instanceId);
+  const providerFilter = normalizeProviderFilter(props.providerFilter, enabledIds);
+  const shown = providerFilter === null ? enabledIds : [providerFilter];
+  const [query, setQuery] = useState("");
   const [editing, setEditing] = useState<
     null | { readonly mode: "add" } | { readonly mode: "edit"; readonly name: string }
   >(null);
   const rows = t3McpServerRows(servers);
-  const reach = t3McpServerReach(inventory.data, providerFilter);
+  const matchedRows = searchSettingsItems(rows, query, (row) => [row.name, row.summary]);
+  const reach = t3McpServerReach(inventory.data, providerFilter, shown);
   const providerName = (instanceId: ProviderInstanceId) =>
     entries.find((entry) => entry.instanceId === instanceId)?.displayName ?? instanceId;
   const editingConfig = editing?.mode === "edit" ? servers[editing.name] : undefined;
 
   return (
     <SettingsPageContainer>
-      <div className="flex flex-wrap items-center justify-between gap-3 px-3 sm:px-4">
-        <p className="min-w-0 flex-1 basis-64 text-xs text-muted-foreground">
-          <T>
-            MCP servers give agents extra tools. Add servers here to hand them to every provider
-            that supports it; servers in a provider's own config are listed below and stay as they
-            are.
-          </T>
-        </p>
-        <div className="w-full sm:w-56">
-          <ProviderFilterSelect
-            environmentId={environmentId}
-            value={providerFilter}
-            onChange={props.onProviderFilterChange}
-          />
+      <div className="space-y-3 px-3 sm:px-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <p className="min-w-0 flex-1 basis-64 text-xs text-muted-foreground">
+            <T>
+              MCP servers give agents extra tools. Add servers here to hand them to every provider
+              that supports it; servers in a provider's own config are listed below and stay as they
+              are.
+            </T>
+          </p>
+          <div className="w-full sm:w-56">
+            <ProviderFilterSelect
+              environmentId={environmentId}
+              value={providerFilter}
+              onChange={props.onProviderFilterChange}
+            />
+          </div>
         </div>
+        <ToolsSearchInput value={query} onChange={setQuery} label={gt("Search MCP servers")} />
       </div>
       <SettingsSection
         {...setting("mcp-servers")}
@@ -164,12 +170,12 @@ export function McpSettings(props: {
             <T>Every session of every provider gets the servers that are on.</T>
           )}
         </EmptyRow>
-        {rows.length === 0 ? (
+        {matchedRows.length === 0 ? (
           <EmptyRow>
-            <T>No servers yet.</T>
+            {rows.length === 0 ? <T>No servers yet.</T> : <T>No servers match.</T>}
           </EmptyRow>
         ) : (
-          rows.map((row) => {
+          matchedRows.map((row) => {
             const switchPatch = {
               mcpServers: { [row.name]: { ...row.config, enabled: !row.config.enabled } },
             };
@@ -180,6 +186,7 @@ export function McpSettings(props: {
                 key={row.name}
                 name={row.name}
                 summary={row.summary}
+                query={query}
                 transport={row.config.transport.type}
                 control={
                   <>
@@ -225,8 +232,9 @@ export function McpSettings(props: {
         }
       >
         <NativeMcpServerGroups
-          {...nativeMcpProviderGroups(inventory.data, providerFilter, USER_SCOPE)}
+          {...nativeMcpProviderGroups(inventory.data, shown, USER_SCOPE)}
           entries={entries}
+          query={query}
           error={inventory.error}
           loading={inventory.data === null && inventory.error === null}
           projectScoped={false}
@@ -266,6 +274,8 @@ export function McpSettings(props: {
 export function McpServerRow(props: {
   name: string;
   summary: string;
+  /** A search whose words the name and command line or URL highlight. */
+  query?: string;
   transport: NativeMcpServer["transport"];
   badges?: ReactNode;
   detail?: ReactNode;
@@ -277,14 +287,16 @@ export function McpServerRow(props: {
         <div className="min-w-0 flex-1 space-y-0.5">
           <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
             <span className="min-w-0 font-mono text-sm font-medium wrap-anywhere text-foreground">
-              {props.name}
+              <HighlightedText text={props.name} query={props.query ?? ""} />
             </span>
             <Badge variant="outline" size="sm">
               {props.transport}
             </Badge>
             {props.badges}
           </div>
-          <p className="font-mono text-xs wrap-anywhere text-muted-foreground">{props.summary}</p>
+          <p className="font-mono text-xs wrap-anywhere text-muted-foreground">
+            <HighlightedText text={props.summary} query={props.query ?? ""} />
+          </p>
           {props.detail}
         </div>
         {props.control ? (
@@ -307,6 +319,8 @@ export function NativeMcpServerGroups(props: {
   loading: boolean;
   /** Lists project and local servers, so an empty list says the project has none. */
   projectScoped: boolean;
+  /** A search: providers with no matching server drop out. */
+  query: string;
 }) {
   const gt = useGT();
   if (props.error !== null) {
@@ -334,28 +348,21 @@ export function NativeMcpServerGroups(props: {
   }
   const providerName = (instanceId: ProviderInstanceId) =>
     props.entries.find((entry) => entry.instanceId === instanceId)?.displayName ?? instanceId;
-  const groups = props.groups.map(({ provider, servers }) => {
+  const searching = props.query.trim() !== "";
+  const groups = props.groups.flatMap(({ provider, servers }) => {
+    const matched = searchSettingsItems(servers, props.query, (server) => [
+      server.name,
+      server.summary,
+    ]);
+    if (searching && matched.length === 0) return [];
     const entry = props.entries.find((candidate) => candidate.instanceId === provider.instanceId);
     const name = entry?.displayName ?? provider.instanceId;
-    return (
-      <div key={provider.instanceId}>
-        <div className="flex min-w-0 items-center gap-2 px-3 pt-3 pb-1 sm:px-4">
-          {entry ? (
-            <ProviderInstanceIcon
-              driverKind={entry.driverKind}
-              displayName={entry.displayName}
-              accentColor={entry.accentColor}
-              acpRegistryIconUrl={entry.acpRegistryIconUrl}
-              badgeContent="none"
-              size="compact"
-            />
-          ) : null}
-          <h3 className="min-w-0 truncate text-sm font-semibold text-foreground">{name}</h3>
-        </div>
+    return [
+      <NativeMcpProviderGroup key={provider.instanceId} entry={entry} name={name}>
         {provider.error !== undefined ? (
           <EmptyRow className="text-destructive-foreground">{provider.error}</EmptyRow>
         ) : null}
-        {servers.length === 0 ? (
+        {matched.length === 0 ? (
           <EmptyRow>
             {props.projectScoped ? (
               <T>
@@ -368,11 +375,12 @@ export function NativeMcpServerGroups(props: {
             )}
           </EmptyRow>
         ) : (
-          servers.map((server) => (
+          matched.map((server) => (
             <McpServerRow
               key={`${server.scope}:${server.source}:${server.name}`}
               name={server.name}
               summary={server.summary}
+              query={props.query}
               transport={server.transport}
               badges={
                 <>
@@ -398,11 +406,16 @@ export function NativeMcpServerGroups(props: {
             />
           ))
         )}
-      </div>
-    );
+      </NativeMcpProviderGroup>,
+    ];
   });
   return (
     <>
+      {searching && groups.length === 0 ? (
+        <EmptyRow>
+          <T>No servers match.</T>
+        </EmptyRow>
+      ) : null}
       {groups}
       {props.unreadable.length > 0 ? (
         <EmptyRow className="pt-3">
@@ -413,6 +426,43 @@ export function NativeMcpServerGroups(props: {
         </EmptyRow>
       ) : null}
     </>
+  );
+}
+
+/** One provider's servers under its name, which folds them away. */
+function NativeMcpProviderGroup(props: {
+  entry: ProviderInstanceEntry | undefined;
+  name: string;
+  children: ReactNode;
+}) {
+  const { entry } = props;
+  const [open, setOpen] = useState(true);
+  return (
+    <Collapsible open={open} onOpenChange={setOpen}>
+      <h3 className="px-3 pt-3 pb-1 sm:px-4">
+        <CollapsibleTrigger className="flex min-h-7 min-w-0 items-center gap-2 rounded-md text-sm font-semibold text-foreground outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
+          {entry ? (
+            <ProviderInstanceIcon
+              driverKind={entry.driverKind}
+              displayName={entry.displayName}
+              accentColor={entry.accentColor}
+              acpRegistryIconUrl={entry.acpRegistryIconUrl}
+              badgeContent="none"
+              size="compact"
+            />
+          ) : null}
+          <span className="truncate">{props.name}</span>
+          <ChevronRightIcon
+            aria-hidden
+            className={cn(
+              "size-3.5 shrink-0 text-muted-foreground transition-transform duration-150 motion-reduce:transition-none",
+              open && "rotate-90",
+            )}
+          />
+        </CollapsibleTrigger>
+      </h3>
+      <CollapsiblePanel>{props.children}</CollapsiblePanel>
+    </Collapsible>
   );
 }
 

@@ -62,6 +62,7 @@ const inventory: ToolsInventory = {
       ],
       receivesT3McpServers: true,
       appliesDisabledSkills: true,
+      scansProjectFolders: false,
     },
     {
       instanceId: claude,
@@ -69,6 +70,7 @@ const inventory: ToolsInventory = {
       nativeMcpServers: [],
       receivesT3McpServers: false,
       appliesDisabledSkills: false,
+      scansProjectFolders: false,
     },
   ],
 };
@@ -187,7 +189,7 @@ describe("canSendSettingsPatch", () => {
 
 describe("nativeMcpProviderGroups", () => {
   it("filters by provider and scope, sorts by name, and sets unreadable providers apart", () => {
-    const all = nativeMcpProviderGroups(inventory, null, ["user"]);
+    const all = nativeMcpProviderGroups(inventory, [codex, claude], ["user"]);
     expect(
       all.groups.map((group) => [
         group.provider.instanceId,
@@ -196,23 +198,35 @@ describe("nativeMcpProviderGroups", () => {
     ).toEqual([[codex, ["zeta"]]]);
     expect(all.unreadable).toEqual([claude]);
     expect(
-      nativeMcpProviderGroups(inventory, codex, ["project", "local"]).groups.map((group) =>
+      nativeMcpProviderGroups(inventory, [codex], ["project", "local"]).groups.map((group) =>
         group.servers.map((server) => server.name),
       ),
     ).toEqual([["alpha"]]);
-    expect(nativeMcpProviderGroups(inventory, claude, ["user"])).toEqual({
+    expect(nativeMcpProviderGroups(inventory, [claude], ["user"])).toEqual({
       groups: [],
       unreadable: [claude],
     });
-    expect(nativeMcpProviderGroups(null, null, ["user"])).toEqual({ groups: [], unreadable: [] });
+    expect(nativeMcpProviderGroups(null, [codex], ["user"])).toEqual({
+      groups: [],
+      unreadable: [],
+    });
+    expect(nativeMcpProviderGroups(inventory, [], ["user"])).toEqual({
+      groups: [],
+      unreadable: [],
+    });
   });
 });
 
 describe("t3McpServerReach", () => {
   it("answers for the filtered provider or lists the providers that skip T3 servers", () => {
-    expect(t3McpServerReach(inventory, claude)).toEqual({ kind: "filtered", receives: false });
-    expect(t3McpServerReach(inventory, null)).toEqual({ kind: "all", skipped: [claude] });
-    expect(t3McpServerReach(null, null)).toEqual({ kind: "unknown" });
+    const shown = [codex, claude];
+    expect(t3McpServerReach(inventory, claude, shown)).toEqual({
+      kind: "filtered",
+      receives: false,
+    });
+    expect(t3McpServerReach(inventory, null, shown)).toEqual({ kind: "all", skipped: [claude] });
+    expect(t3McpServerReach(inventory, null, [codex])).toEqual({ kind: "all", skipped: [] });
+    expect(t3McpServerReach(null, null, shown)).toEqual({ kind: "unknown" });
   });
 });
 

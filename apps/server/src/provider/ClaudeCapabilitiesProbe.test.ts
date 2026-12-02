@@ -122,3 +122,49 @@ it.effect("keeps the probe subprocess alive while gateway model discovery can fi
     assert.equal(abortSignal?.aborted, true);
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
+
+it.effect("lists Claude Code's bundled skills in a folder's snapshot", () =>
+  Effect.gen(function* () {
+    const command = (name: string, builtin?: boolean) => ({
+      name,
+      description: name,
+      argumentHint: "",
+      ...(builtin ? { builtin } : {}),
+    });
+    const query = vi.spyOn(ClaudeSdk, "query").mockImplementation(
+      () =>
+        ({
+          initializationResult: async () => ({
+            commands: [command("usage", true), command("simplify", true), command("tdd")],
+          }),
+          reloadSkills: async () => ({
+            skills: [command("simplify", true), command("keybindings-help", true), command("tdd")],
+          }),
+        }) as unknown as ReturnType<typeof ClaudeSdk.query>,
+    );
+    yield* Effect.addFinalizer(() => Effect.sync(() => query.mockRestore()));
+    const fileSystem = yield* FileSystem.FileSystem;
+    const configDir = yield* fileSystem.makeTempDirectoryScoped();
+    const cwd = yield* fileSystem.makeTempDirectoryScoped();
+    const snapshot = yield* probeClaudeWorkspaceSnapshot(
+      yield* decodeClaudeSettings({ binaryPath: "claude" }),
+      { skills: [], slashCommands: [] } as unknown as ServerProvider,
+      cwd,
+      { PATH: (yield* HostProcess.Environment).PATH, CLAUDE_CONFIG_DIR: configDir },
+    );
+    assert.deepEqual(
+      snapshot.slashCommands
+        .filter((entry) => entry.name !== "compact")
+        .map((entry) => [entry.name, entry.builtInSkill === true]),
+      [
+        ["usage", false],
+        ["simplify", true],
+        ["tdd", false],
+      ],
+    );
+    assert.deepEqual(
+      snapshot.skills.map((skill) => [skill.name, skill.builtIn, skill.userInvocable]),
+      [["keybindings-help", true, false]],
+    );
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);

@@ -5,6 +5,7 @@ import {
   type McpServers,
   type ProjectSettingsOverrides,
   ProviderInstanceId,
+  type ServerProvider,
   type ServerProviderSkill,
   type ToolsInventoryProvider,
 } from "@t3tools/contracts";
@@ -13,11 +14,16 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   countProviderTools,
   countSkillNameProviders,
+  isBuiltInSkill,
   isProjectSkill,
   machineSkills,
+  machineSkillsSource,
   missingSettingsScope,
   normalizeProviderFilter,
   projectSkillOverride,
+  resolveMachineSkills,
+  searchSettingsItems,
+  skillSearchTerms,
   projectSkills,
   resolveSkillSwitch,
   withProjectSkillOverride,
@@ -38,6 +44,7 @@ const inventory = (overrides: Partial<ToolsInventoryProvider> = {}): ToolsInvent
   nativeMcpServers: [],
   receivesT3McpServers: true,
   appliesDisabledSkills: true,
+  scansProjectFolders: false,
   ...overrides,
 });
 
@@ -137,7 +144,6 @@ describe("countProviderTools", () => {
     skill({ name: "on" }),
     skill({ name: "hidden" }),
     skill({ name: "config-off", enabled: false }),
-    skill({ name: "proj", scope: "project" }),
   ];
   const mcpServers = {
     t3: { enabled: true, transport: { type: "http", url: "https://x" } },
@@ -199,6 +205,13 @@ describe("countProviderTools", () => {
     ).toEqual({ kind: "unknown", error: "bad toml" });
   });
 
+  it("leaves the skill counts unknown while a scan lists them", () => {
+    expect(
+      countProviderTools({ skills: null, disabledSkills: [], mcpServers, inventory: inventory() })
+        .skills,
+    ).toEqual({ available: null, on: null });
+  });
+
   it("counts only T3 servers for providers whose own config T3 cannot read", () => {
     expect(
       countProviderTools({
@@ -208,6 +221,113 @@ describe("countProviderTools", () => {
         inventory: inventory({ nativeMcpSupported: false }),
       }).mcpServers,
     ).toEqual({ kind: "known", available: 2, on: 1, t3Only: true });
+  });
+});
+
+describe("machine skills from a project scan", () => {
+  const user = skill({ name: "mine", scope: "user" });
+  const local = skill({ name: "repo-only", scope: "project", path: "/repo/.claude/skills/x" });
+  type Provider = Pick<
+    ServerProvider,
+    "enabled" | "skills" | "slashCommands" | "workspaceSnapshots"
+  >;
+  const claude = (overrides: Partial<Provider> = {}): Provider => ({
+    enabled: true,
+    skills: [],
+    slashCommands: [],
+    ...overrides,
+  });
+  const scannedIn = (
+    cwd: string,
+    skills: ServerProviderSkill[],
+    slashCommands: ServerProvider["slashCommands"] = [],
+  ) =>
+    claude({
+      workspaceSnapshots: [{ cwd, checkedAt: "2026-12-02T00:00:00.000Z", slashCommands, skills }],
+    });
+
+  it("keeps the machine list for providers that report one or cannot scan", () => {
+    expect(machineSkillsSource(claude({ skills: [user] }), true, ["/repo"])).toEqual({
+      kind: "machine",
+    });
+    expect(machineSkillsSource(claude(), false, ["/repo"])).toEqual({ kind: "machine" });
+    expect(machineSkillsSource(claude(), undefined, ["/repo"])).toEqual({ kind: "machine" });
+    expect(machineSkillsSource(claude({ enabled: false }), true, ["/repo"])).toEqual({
+      kind: "machine",
+    });
+  });
+
+  it("reuses a folder the provider already scanned before the first project", () => {
+    expect(machineSkillsSource(scannedIn("/other", []), true, ["/repo"])).toEqual({
+      kind: "scan",
+      cwd: "/other",
+    });
+    expect(machineSkillsSource(claude(), true, ["/repo"])).toEqual({ kind: "scan", cwd: "/repo" });
+    expect(machineSkillsSource(claude(), true, [])).toEqual({ kind: "no-project" });
+  });
+
+  it("lists only the user skills from the scan, and nothing until it lands", () => {
+    const source = { kind: "scan", cwd: "/repo" } as const;
+    expect(resolveMachineSkills(claude(), source)).toBeNull();
+    expect(resolveMachineSkills(scannedIn("/repo", [user, local]), source)).toEqual([user]);
+  });
+
+  it("lists the skills Claude Code ships as commands as built-in skills", () => {
+    const commands = [
+      { name: "usage", description: "Show usage" },
+      { name: "simplify", description: "Clean up code", builtInSkill: true },
+      { name: "mine", builtInSkill: true },
+    ];
+    const skills = resolveMachineSkills(scannedIn("/repo", [user], commands), {
+      kind: "scan",
+      cwd: "/repo",
+    });
+    expect(skills?.map((entry) => [entry.name, isBuiltInSkill(entry)])).toEqual([
+      ["mine", false],
+      ["simplify", true],
+    ]);
+  });
+});
+
+describe("skill search", () => {
+  const skills = [
+    skill({ name: "tdd", description: "Test-driven development, red green refactor" }),
+    skill({ name: "imagegen", displayName: "Image Gen", description: "Generate images" }),
+    skill({ name: "syncfork", description: "Update a fork from upstream" }),
+  ];
+  const names = (query: string) =>
+    searchSettingsItems(skills, query, skillSearchTerms).map((item) => item.name);
+
+  it("keeps every skill, in order, for an empty query", () => {
+    expect(names("  ")).toEqual(["tdd", "imagegen", "syncfork"]);
+  });
+
+  it("matches the name, the display name and the description", () => {
+    expect(names("sync")).toEqual(["syncfork"]);
+    expect(names("image gen")).toEqual(["imagegen"]);
+    expect(names("upstream")).toEqual(["syncfork"]);
+    expect(names("zzz")).toEqual([]);
+  });
+
+  it("tolerates a typo when nothing matches exactly", () => {
+    expect(names("syncfrok")).toEqual(["syncfork"]);
+  });
+});
+
+describe("isBuiltInSkill", () => {
+  it("sets the harness's system skills apart from installed ones", () => {
+    expect(isBuiltInSkill(skill({ name: "imagegen", scope: "system" }))).toBe(true);
+    expect(isBuiltInSkill(skill({ name: "tdd", scope: "user" }))).toBe(false);
+    expect(isBuiltInSkill(skill({ name: "repo", scope: "project" }))).toBe(false);
+  });
+
+  it("trusts the server's mark for skills a harness installs by default", () => {
+    const template = skill({
+      name: "artifact-template-business-review",
+      path: "/home/me/.codex/plugins/cache/openai-curated-remote/openai-templates/SKILL.md",
+    });
+    expect(isBuiltInSkill(template)).toBe(false);
+    expect(isBuiltInSkill({ ...template, builtIn: true })).toBe(true);
   });
 });
 

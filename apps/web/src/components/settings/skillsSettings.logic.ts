@@ -5,10 +5,12 @@ import {
   requiredScopesForServerSettingsPatch,
   type ServerProvider,
   type ServerProviderSkill,
+  type ServerProviderSlashCommand,
   type ServerSettingsPatch,
   type ToolsInventoryProvider,
 } from "@t3tools/contracts";
 import { resolveProviderSkillSourceKind } from "@t3tools/client-runtime/providerSkills";
+import { foldSearchQuery, rankSearchItems, scoreSearchTerms } from "@t3tools/shared/paletteSearch";
 import { isSkillDisabled } from "@t3tools/shared/agentTools";
 import { workspaceRelativeFilePath } from "@t3tools/shared/path";
 
@@ -45,6 +47,64 @@ export function workspaceSnapshotSkills(
   cwd: string,
 ): ReadonlyArray<ServerProviderSkill> | null {
   return provider.workspaceSnapshots?.find((snapshot) => snapshot.cwd === cwd)?.skills ?? null;
+}
+
+/**
+ * Where a provider's machine skills come from. A provider that lists skills
+ * only per folder (Claude) reports none machine-wide, so its user skills come
+ * from a project scan: one it already has, else the environment's first project.
+ */
+export type MachineSkillsSource =
+  | { readonly kind: "machine" }
+  | { readonly kind: "scan"; readonly cwd: string }
+  | { readonly kind: "no-project" };
+
+export function machineSkillsSource(
+  provider: Pick<ServerProvider, "enabled" | "skills" | "workspaceSnapshots">,
+  scansProjectFolders: boolean | undefined,
+  projectRoots: ReadonlyArray<string>,
+): MachineSkillsSource {
+  if (!provider.enabled || scansProjectFolders !== true || provider.skills.length > 0) {
+    return { kind: "machine" };
+  }
+  const cwd = provider.workspaceSnapshots?.[0]?.cwd ?? projectRoots[0];
+  return cwd === undefined ? { kind: "no-project" } : { kind: "scan", cwd };
+}
+
+/** Adds the skills a harness ships as commands, which have no SKILL.md, after its listed skills. */
+function withBuiltInSkillCommands(
+  skills: ReadonlyArray<ServerProviderSkill>,
+  commands: ReadonlyArray<ServerProviderSlashCommand>,
+): ReadonlyArray<ServerProviderSkill> {
+  const names = new Set(skills.map((skill) => skill.name.toLowerCase()));
+  const shipped = commands.flatMap((command) =>
+    command.builtInSkill === true && !names.has(command.name.toLowerCase())
+      ? [
+          {
+            name: command.name,
+            path: `bundled:${command.name}`,
+            enabled: true,
+            builtIn: true,
+            ...(command.description ? { description: command.description } : {}),
+          } satisfies ServerProviderSkill,
+        ]
+      : [],
+  );
+  return shipped.length === 0 ? skills : [...skills, ...shipped];
+}
+
+/** The provider's machine skills, or null until the folder it is listed from has been scanned. */
+export function resolveMachineSkills(
+  provider: Pick<ServerProvider, "skills" | "slashCommands" | "workspaceSnapshots">,
+  source: MachineSkillsSource,
+): ReadonlyArray<ServerProviderSkill> | null {
+  if (source.kind !== "scan") {
+    return withBuiltInSkillCommands(machineSkills(provider.skills), provider.slashCommands);
+  }
+  const snapshot = provider.workspaceSnapshots?.find((entry) => entry.cwd === source.cwd);
+  return snapshot === undefined
+    ? null
+    : withBuiltInSkillCommands(machineSkills(snapshot.skills), snapshot.slashCommands);
 }
 
 /** How many of these providers list a skill by each lowercased name. */
@@ -124,6 +184,36 @@ export function withProjectSkillOverride(
 }
 
 /** A provider filter naming an instance that no longer exists reads as "all providers". */
+/** A skill the harness ships, such as Codex's system skills, rather than one the user installed. */
+/** Servers before `builtIn` only marked built-ins with the `system` scope. */
+export function isBuiltInSkill(
+  skill: Pick<ServerProviderSkill, "path" | "scope" | "builtIn">,
+): boolean {
+  return skill.builtIn === true || resolveProviderSkillSourceKind(skill) === "system";
+}
+
+/** A skill's searchable text: the shown name first, so its matches rank highest. */
+export function skillSearchTerms(skill: ServerProviderSkill): ReadonlyArray<string | undefined> {
+  return [skill.displayName ?? skill.name, skill.name, skill.shortDescription, skill.description];
+}
+
+/** The items a settings search matches, best first; all of them, in order, for an empty query. */
+export function searchSettingsItems<T>(
+  items: ReadonlyArray<T>,
+  query: string,
+  terms: (item: T) => ReadonlyArray<string | undefined>,
+): ReadonlyArray<T> {
+  const normalized = foldSearchQuery(query);
+  if (normalized === "") return items;
+  return rankSearchItems(items, (item, options) =>
+    scoreSearchTerms(
+      normalized,
+      terms(item).filter((term): term is string => term !== undefined && term !== ""),
+      options,
+    ),
+  ).map(({ item }) => item);
+}
+
 export function normalizeProviderFilter<Id extends string>(
   filter: Id | null,
   instanceIds: ReadonlyArray<Id>,
@@ -140,8 +230,8 @@ export function missingSettingsScope(
 }
 
 export interface ProviderToolCounts {
-  /** `on` is null until the inventory says whether the provider applies `disabledSkills`. */
-  readonly skills: { readonly available: number; readonly on: number | null };
+  /** `available` is null while a scan lists them; `on` until the inventory says whether the provider applies `disabledSkills`. */
+  readonly skills: { readonly available: number | null; readonly on: number | null };
   /** `t3Only`: the provider's own config is unreadable, so only T3 Code's servers count. */
   readonly mcpServers:
     | { readonly kind: "unknown"; readonly error?: string }
@@ -155,16 +245,17 @@ export interface ProviderToolCounts {
 
 /** The quick status for one provider card: machine skills and the MCP servers its sessions get. */
 export function countProviderTools(input: {
-  readonly skills: ReadonlyArray<ServerProviderSkill>;
+  /** Machine skills, from `resolveMachineSkills`. */
+  readonly skills: ReadonlyArray<ServerProviderSkill> | null;
   readonly disabledSkills: ReadonlyArray<string>;
   readonly mcpServers: McpServers;
   /** Undefined while the inventory loads or after it failed. */
   readonly inventory: ToolsInventoryProvider | undefined;
 }): ProviderToolCounts {
   const { inventory } = input;
-  const skills = machineSkills(input.skills);
+  const { skills } = input;
   const skillsOn =
-    inventory === undefined
+    inventory === undefined || skills === null
       ? null
       : skills.filter((skill) => {
           const state = resolveSkillSwitch(
@@ -174,7 +265,7 @@ export function countProviderTools(input: {
           );
           return state.kind === "unsupported" || (state.kind === "switch" && state.on);
         }).length;
-  const skillCounts = { available: skills.length, on: skillsOn };
+  const skillCounts = { available: skills?.length ?? null, on: skillsOn };
   if (inventory === undefined) return { skills: skillCounts, mcpServers: { kind: "unknown" } };
   if (inventory.error !== undefined) {
     return { skills: skillCounts, mcpServers: { kind: "unknown", error: inventory.error } };

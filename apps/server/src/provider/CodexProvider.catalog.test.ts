@@ -38,7 +38,18 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
   } else if (method === "account/read") {
     write({ id, result: { account: { type: "chatgpt", email: "test@example.com", planType: "promax" }, requiresOpenaiAuth: false } });
   } else if (method === "skills/list") {
-    write({ id, result: { data: [] } });
+    const skill = (name, scope, pluginId) => ({ name, description: name, enabled: true, path: "/skills/" + name + "/SKILL.md", scope, pluginId });
+    write({ id, result: { data: [{ cwd: process.cwd(), errors: [], skills: [
+      skill("imagegen", "system", null),
+      skill("business-review", "user", "openai-templates@openai-curated"),
+      skill("gmail-triage", "user", "gmail@openai-curated"),
+    ] }] } });
+  } else if (method === "plugin/list") {
+    const plugin = (name, installPolicy) => ({ id: name + "@openai-curated", name, installed: true, enabled: true, installPolicy, authPolicy: "ON_INSTALL", source: { type: "local", path: "/plugins/" + name } });
+    write({ id, result: { marketplaces: [{ name: "openai-curated", plugins: [
+      plugin("openai-templates", "INSTALLED_BY_DEFAULT"),
+      plugin("gmail", "AVAILABLE"),
+    ] }] } });
   } else if (method === "model/list") {
     write({ id, result: { data: JSON.parse(fs.readFileSync(cachePath, "utf8")).models, nextCursor: null } });
   } else {
@@ -127,6 +138,20 @@ it.layer(NodeServices.layer, { excludeTestServices: true })("Codex catalog disco
     }).pipe(Effect.scoped),
   );
 
+  it.effect("marks system skills and skills from default-installed plugins as built in", () =>
+    Effect.gen(function* () {
+      const provider = yield* probeFakeCodex(true);
+      assert.deepStrictEqual(
+        provider.skills.map((skill) => [skill.name, skill.builtIn === true]),
+        [
+          ["imagegen", true],
+          ["business-review", true],
+          ["gmail-triage", false],
+        ],
+      );
+    }).pipe(Effect.scoped),
+  );
+
   it.effect("keeps a signed-in Codex when skills or model discovery fails", () =>
     Effect.gen(function* () {
       const skillsFailed = yield* probeFakeCodex(true, 300, "skills/list");
@@ -134,6 +159,16 @@ it.layer(NodeServices.layer, { excludeTestServices: true })("Codex catalog disco
       assert.strictEqual(skillsFailed.auth.status, "authenticated");
       assert.deepStrictEqual(skillsFailed.skills, []);
       assert.isTrue(skillsFailed.models.some((model) => model.slug === "gpt-6.1-sol"));
+
+      const pluginsFailed = yield* probeFakeCodex(true, 300, "plugin/list");
+      assert.deepStrictEqual(
+        pluginsFailed.skills.map((skill) => [skill.name, skill.builtIn === true]),
+        [
+          ["imagegen", true],
+          ["business-review", false],
+          ["gmail-triage", false],
+        ],
+      );
 
       const modelsFailed = yield* probeFakeCodex(true, 300, "model/list");
       assert.strictEqual(modelsFailed.status, "warning");

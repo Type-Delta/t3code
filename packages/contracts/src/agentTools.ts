@@ -238,6 +238,8 @@ export const ToolsInventoryProvider = Schema.Struct({
   receivesT3McpServers: Schema.Boolean,
   /** The provider applies `disabledSkills`; elsewhere a skill stays usable. */
   appliesDisabledSkills: Schema.Boolean,
+  /** The provider can list skills for a project folder, so a provider with no machine skills may find some there. */
+  scansProjectFolders: Schema.Boolean,
   /** Set when reading this provider's config failed; the servers read before it still show. */
   error: Schema.optionalKey(Schema.String),
 });

@@ -1,5 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
-import type { EnvironmentId, ProviderInstanceId, ServerProviderSkill } from "@t3tools/contracts";
+import type { EnvironmentId, ServerProvider } from "@t3tools/contracts";
 import { Link } from "@tanstack/react-router";
 import { T, useGT } from "gt-react";
 
@@ -8,15 +8,16 @@ import { serverEnvironment } from "../../state/server";
 import { Button } from "../ui/button";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { SettingsRow } from "./settingsLayout";
-import { countProviderTools } from "./skillsSettings.logic";
+import { countProviderTools, resolveMachineSkills } from "./skillsSettings.logic";
+import { useMachineSkillsScan, useMachineSkillsSource } from "./SkillsSettings";
 
 /** A provider card's quick count of its skills and MCP servers, linking to their pages. */
 export function ProviderToolsStatusRow(props: {
   environmentId: EnvironmentId;
-  instanceId: ProviderInstanceId;
-  skills: ReadonlyArray<ServerProviderSkill>;
+  provider: ServerProvider;
 }) {
-  const { environmentId, instanceId } = props;
+  const { environmentId, provider } = props;
+  const { instanceId } = provider;
   const gt = useGT();
   const disabledSkills = useEnvironmentSettings(
     environmentId,
@@ -25,8 +26,10 @@ export function ProviderToolsStatusRow(props: {
   const mcpServers = useEnvironmentSettings(environmentId, (settings) => settings.mcpServers);
   // One query per environment, shared with the Skills and MCP pages.
   const result = useAtomValue(serverEnvironment.toolsInventory({ environmentId, input: {} }));
+  const source = useMachineSkillsSource(environmentId)(provider);
+  const scanning = useMachineSkillsScan(environmentId, instanceId, source);
   const counts = countProviderTools({
-    skills: props.skills,
+    skills: resolveMachineSkills(provider, source),
     disabledSkills,
     mcpServers,
     inventory:
@@ -40,12 +43,16 @@ export function ProviderToolsStatusRow(props: {
       title={gt("Skills and MCP servers")}
       description={
         <span className="tabular-nums">
-          {counts.skills.on === null
-            ? gt("Skills: {available} (… on)", { available: counts.skills.available })
-            : gt("Skills: {available} ({on} on)", {
-                available: counts.skills.available,
-                on: counts.skills.on,
-              })}
+          {counts.skills.available === null
+            ? scanning
+              ? gt("Skills: …")
+              : gt("Skills: ?")
+            : counts.skills.on === null
+              ? gt("Skills: {available} (… on)", { available: counts.skills.available })
+              : gt("Skills: {available} ({on} on)", {
+                  available: counts.skills.available,
+                  on: counts.skills.on,
+                })}
           {" · "}
           {counts.mcpServers.kind === "known" ? (
             counts.mcpServers.t3Only ? (

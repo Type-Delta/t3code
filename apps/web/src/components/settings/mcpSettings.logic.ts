@@ -106,14 +106,15 @@ export interface NativeMcpProviderGroup {
  */
 export function nativeMcpProviderGroups(
   inventory: ToolsInventory | null,
-  providerFilter: ProviderInstanceId | null,
+  /** The providers on screen: enabled, and the filtered one when a filter is set. */
+  shown: ReadonlyArray<ProviderInstanceId>,
   scopes: ReadonlyArray<NativeMcpServerScope>,
 ): {
   readonly groups: ReadonlyArray<NativeMcpProviderGroup>;
   readonly unreadable: ReadonlyArray<ProviderInstanceId>;
 } {
-  const providers = (inventory?.providers ?? []).filter(
-    (provider) => providerFilter === null || provider.instanceId === providerFilter,
+  const providers = (inventory?.providers ?? []).filter((provider) =>
+    shown.includes(provider.instanceId),
   );
   return {
     groups: providers
@@ -134,6 +135,7 @@ export function nativeMcpProviderGroups(
 export function t3McpServerReach(
   inventory: ToolsInventory | null,
   providerFilter: ProviderInstanceId | null,
+  shown: ReadonlyArray<ProviderInstanceId>,
 ):
   | { readonly kind: "unknown" }
   | { readonly kind: "filtered"; readonly receives: boolean }
@@ -150,7 +152,7 @@ export function t3McpServerReach(
   return {
     kind: "all",
     skipped: inventory.providers
-      .filter((provider) => !provider.receivesT3McpServers)
+      .filter((provider) => shown.includes(provider.instanceId) && !provider.receivesT3McpServers)
       .map((provider) => provider.instanceId),
   };
 }

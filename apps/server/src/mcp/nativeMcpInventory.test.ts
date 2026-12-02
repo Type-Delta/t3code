@@ -50,7 +50,7 @@ describe("native MCP inventory", () => {
       withFixture(({ home, project, write }) =>
         Effect.gen(function* () {
           const path = yield* Path.Path;
-          const claude = provider("claudeAgent", "claude-work");
+          const claude = { ...provider("claudeAgent", "claude-work"), scansProjectFolders: true };
           const userFile = path.join(home, "work-claude", ".claude.json");
           const projectFile = path.join(project, ".mcp.json");
           yield* write(
@@ -91,6 +91,7 @@ describe("native MCP inventory", () => {
                 nativeMcpSupported: true,
                 receivesT3McpServers: true,
                 appliesDisabledSkills: true,
+                scansProjectFolders: true,
                 nativeMcpServers: [
                   {
                     name: "script",

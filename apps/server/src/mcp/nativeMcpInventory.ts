@@ -20,6 +20,7 @@ import { parse as parseToml } from "smol-toml";
 
 import * as ProjectService from "../project/ProjectService.ts";
 import { resolveClaudeHomePath } from "../provider/Drivers/ClaudeHome.ts";
+import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ServerSettingsService from "../serverSettings.ts";
 
@@ -135,7 +136,9 @@ function rows(
   return servers;
 }
 
-type InventoryProviderInput = Pick<ServerProvider, "instanceId" | "driver" | "runtimePaths">;
+type InventoryProviderInput = Pick<ServerProvider, "instanceId" | "driver" | "runtimePaths"> & {
+  readonly scansProjectFolders?: boolean;
+};
 
 export const readNativeMcpInventory = Effect.fn("NativeMcpInventory.read")(function* (
   providers: ReadonlyArray<InventoryProviderInput>,
@@ -157,6 +160,7 @@ export const readNativeMcpInventory = Effect.fn("NativeMcpInventory.read")(funct
     const result = {
       instanceId,
       ...flags,
+      scansProjectFolders: provider.scansProjectFolders === true,
       nativeMcpSupported: reader !== undefined,
       nativeMcpServers,
     };
@@ -313,6 +317,7 @@ export const toolsInventory = Effect.fn("NativeMcpInventory.list")(function* ({
 }: ToolsInventoryInput) {
   const projects = yield* ProjectService.ProjectService;
   const providers = yield* ProviderRegistry.ProviderRegistry;
+  const instances = yield* ProviderInstanceRegistry.ProviderInstanceRegistry;
   const settings = yield* ServerSettingsService.ServerSettingsService;
   let projectRoot: string | undefined;
   if (projectId !== undefined) {
@@ -335,8 +340,16 @@ export const toolsInventory = Effect.fn("NativeMcpInventory.list")(function* ({
       (cause) => new ToolsInventoryError({ message: "Could not read provider settings.", cause }),
     ),
   );
+  const scanning = new Set(
+    (yield* instances.listInstances)
+      .filter((instance) => instance.snapshotForCwd !== undefined)
+      .map((instance) => instance.instanceId),
+  );
   return yield* readNativeMcpInventory(
-    yield* providers.getProviders,
+    (yield* providers.getProviders).map((provider) => ({
+      ...provider,
+      scansProjectFolders: scanning.has(provider.instanceId),
+    })),
     current.providerInstances,
     projectRoot,
   );

@@ -10,7 +10,10 @@ import { useState } from "react";
 import { T, useGT, Var } from "gt-react";
 
 import { useEnvironmentSettings } from "../../hooks/useSettings";
-import { deriveProviderInstanceEntries } from "../../providerInstances";
+import {
+  applyProviderInstanceSettings,
+  deriveProviderInstanceEntries,
+} from "../../providerInstances";
 import { useEnvironmentQuery } from "../../state/query";
 import { serverEnvironment } from "../../state/server";
 import { Badge } from "../ui/badge";
@@ -32,10 +35,10 @@ import {
   withProjectMcpServer,
 } from "./mcpSettings.logic";
 import { ProviderFilterSelect } from "./ProviderFilterSelect";
-import { normalizeProviderFilter } from "./skillsSettings.logic";
+import { normalizeProviderFilter, searchSettingsItems } from "./skillsSettings.logic";
 import { SettingResetButton } from "./settingsLayout";
 import { SettingsGroup } from "./SettingsGroup";
-import { EmptyRow } from "./SkillsSettings";
+import { EmptyRow, ToolsSearchInput } from "./SkillsSettings";
 
 const PROJECT_SCOPES = ["project", "local"] as const;
 
@@ -58,11 +61,22 @@ export function ProjectMcpSection(props: {
   );
   const { saving, allows, save } = useMcpSettingsSave(environmentId);
   const providers = useAtomValue(serverEnvironment.providersValueAtom(environmentId));
-  const entries = deriveProviderInstanceEntries(providers ?? []);
-  const filter = normalizeProviderFilter(
-    selectedFilter,
-    entries.map((entry) => entry.instanceId),
+  const providerInstances = useEnvironmentSettings(
+    environmentId,
+    (settings) => settings.providerInstances,
   );
+  const projectSettingsOverrides = useEnvironmentSettings(
+    environmentId,
+    (settings) => settings.projectSettingsOverrides,
+  );
+  const entries = applyProviderInstanceSettings(
+    deriveProviderInstanceEntries(providers ?? []),
+    { providerInstances, projectSettingsOverrides },
+    projectId,
+  ).filter((entry) => entry.enabled);
+  const enabledIds = entries.map((entry) => entry.instanceId);
+  const filter = normalizeProviderFilter(selectedFilter, enabledIds);
+  const [query, setQuery] = useState("");
   const inventory = useEnvironmentQuery(
     serverEnvironment.toolsInventory({ environmentId, input: { projectId } }),
   );
@@ -71,6 +85,7 @@ export function ProjectMcpSection(props: {
   >(null);
   const overrides = projectEntry?.mcpServers;
   const rows = projectMcpServerRows(environmentServers, overrides);
+  const matchedRows = searchSettingsItems(rows, query, (row) => [row.name, row.summary]);
   const projectOwnNames = new Set(
     rows.flatMap((row) => (row.kind === "project" ? [row.name] : [])),
   );
@@ -106,10 +121,11 @@ export function ProjectMcpSection(props: {
             environmentId={environmentId}
             value={filter}
             onChange={setFilter}
-            {...(inventory.data
-              ? { instanceIds: inventory.data.providers.map((provider) => provider.instanceId) }
-              : {})}
+            instanceIds={enabledIds}
           />
+        </div>
+        <div className="basis-full">
+          <ToolsSearchInput value={query} onChange={setQuery} label={gt("Search MCP servers")} />
         </div>
       </div>
       <SettingsGroup>
@@ -136,14 +152,19 @@ export function ProjectMcpSection(props: {
             </T>
           </EmptyRow>
         ) : null}
-        {rows.length === 0 ? (
+        {matchedRows.length === 0 ? (
           <EmptyRow>
-            <T>
-              No servers. Add one here for this project only, or in MCP settings for every project.
-            </T>
+            {rows.length === 0 ? (
+              <T>
+                No servers. Add one here for this project only, or in MCP settings for every
+                project.
+              </T>
+            ) : (
+              <T>No servers match.</T>
+            )}
           </EmptyRow>
         ) : (
-          rows.map((row) => {
+          matchedRows.map((row) => {
             const removePatch = patchFor(withProjectMcpServer(overrides, row.name, null));
             if (row.kind === "inherited") {
               const switchPatch = patchFor(
@@ -159,6 +180,7 @@ export function ProjectMcpSection(props: {
                   key={row.name}
                   name={row.name}
                   summary={row.summary}
+                  query={query}
                   transport={environmentServers[row.name]!.transport.type}
                   badges={
                     row.overridden ? (
@@ -201,6 +223,7 @@ export function ProjectMcpSection(props: {
                 key={row.name}
                 name={row.name}
                 summary={row.summary}
+                query={query}
                 transport={row.config.transport.type}
                 badges={
                   <Badge variant="secondary" size="sm">
@@ -249,8 +272,13 @@ export function ProjectMcpSection(props: {
           <T>From provider config</T>
         </h3>
         <NativeMcpServerGroups
-          {...nativeMcpProviderGroups(inventory.data, filter, PROJECT_SCOPES)}
+          {...nativeMcpProviderGroups(
+            inventory.data,
+            filter === null ? enabledIds : [filter],
+            PROJECT_SCOPES,
+          )}
           entries={entries}
+          query={query}
           error={inventory.error}
           loading={inventory.data === null && inventory.error === null}
           projectScoped

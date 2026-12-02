@@ -9776,6 +9776,7 @@
   "dd482e161b4271a9": "One argument per line.",
   "dc634d8a4725cea7": "URL",
   "a64cd4ce499fb678": "Aktiviert",
+  "e2af28e714ee00ae": "Search MCP servers",
   "40caa20c3d94c8c2": "Enable MCP server {name}",
   "2f7576261a7ebfb4": "project",
   "6f38380cf5e86787": "local",
@@ -9811,6 +9812,7 @@
   ],
   "9fed54b00abdd243": "Every session of every provider gets the servers that are on.",
   "0fa1b6a20d72aeb9": "No servers yet.",
+  "5230541fa5face10": "No servers match.",
   "abd348315abced8d": "Saved on this environment and handed to every provider that supports it.",
   "dc5537de0a1c4595": [
     "Could not read the providers' MCP config: ",
@@ -10110,6 +10112,7 @@
     },
     ". Pick another checkout above to see its own."
   ],
+  "bdf6c42581fca429": "Search skills",
   "db3e6f7adf88b62b": "Inherited",
   "2f414b33f2e295f5": "Project override",
   "38b39a7cb86b8aac": "Reset {name} to the environment setting",
@@ -10118,6 +10121,15 @@
   "879011a831821772": "Skills in this project. A switch here applies to this project only.",
   "4a83824746da9bf5": "Loading providers…",
   "99ac772b56c8369e": "No enabled providers on this environment.",
+  "6052d8cd57fde615": [
+    "No skills match ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    "."
+  ],
   "5a38d6f0563a03a2": "No project skills found.",
   "44197aecf31cd47f": [
     {
@@ -10484,6 +10496,8 @@
   "5970e844f127f37f": "Heruntergeladene Laufzeit entfernen",
   "b539d9ac22f1d10e": "Einrichtungsstatus erneut abrufen",
   "1351665f9d8a9f28": "Skills and MCP servers",
+  "c011eab10dbe31d9": "Skills: …",
+  "cd38071ac0445bf2": "Skills: ?",
   "f0d74dc5284d51f6": "Skills: {available} (… on)",
   "fdda9b9879a9ddfe": "Skills: {available} ({on} on)",
   "99adaf5caeb90924": "MCP servers: {available} from T3 Code ({on} on)",
@@ -11537,6 +11551,39 @@
   "8dc27ac2334d3ee4": "Skills each provider finds on this machine. Switching one off hides it from every provider that has a skill with that name.",
   "8f184419cc3f2f99": "Could not read which providers can hide skills. Switches stay locked until it loads.",
   "28033b3d8562fb2a": "No skills found.",
+  "dcef6a8e646183a4": "Built-in skills",
+  "e4cd473c0bfd0a70": [
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " lists skills per project. Add a project to see them here."
+  ],
+  "7fc18a6446c22839": [
+    "Listing ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " skills from ",
+    {
+      "i": 2,
+      "k": "_gt_value_2",
+      "v": "v"
+    },
+    "…"
+  ],
+  "85b98e11725cc63b": [
+    "Can't list skills for ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    "."
+  ],
   "232fbca30238e16c": [
     "Off in ",
     {
