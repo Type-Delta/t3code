@@ -18,6 +18,7 @@ import { PlusIcon, XIcon } from "lucide-react";
 
 import { m, type MessageResolver } from "../../i18n/messages";
 import { cn } from "../../lib/utils";
+import { ManagedNotice } from "../ManagedPolicy";
 import { Button } from "../ui/button";
 import { DraftInput } from "../ui/draft-input";
 import { Input } from "../ui/input";
@@ -594,13 +595,19 @@ function SecretSettingsControl({
       : undefined;
   const reference = isSecretReference(saved) ? saved : undefined;
   const configured = reference !== undefined || (typeof saved === "string" && saved.length > 0);
+  const gateway = field.key === "gatewayApiKey";
   return (
-    <div className="flex w-full min-w-0 items-start gap-2 @min-[32rem]/settings-row:w-80">
+    <div
+      className={cn(
+        "flex w-full min-w-0 gap-2",
+        gateway ? "items-center" : "items-start @min-[32rem]/settings-row:w-80",
+      )}
+    >
       <SecretSourceInput
         id={inputId}
         aria-describedby={descriptionId}
         aria-label={field.label}
-        size="sm"
+        size={gateway ? "default" : "sm"}
         className="min-w-0 flex-1"
         value={reference ?? ""}
         configured={reference === undefined && configured}
@@ -754,6 +761,7 @@ function ProviderSettingsFieldRow({
   ) : null;
 
   if (variant === "settings") {
+    const gateway = field.key === "gatewayApiKey";
     const descriptionId = field.description ? `${inputId}-description` : undefined;
     const secretConfigured =
       field.secret === true && readProviderConfigString(value, field.key).length > 0;
@@ -802,7 +810,7 @@ function ProviderSettingsFieldRow({
           <SecretInput
             id={inputId}
             aria-describedby={descriptionId}
-            size="sm"
+            size={gateway ? "default" : "sm"}
             className="min-w-0 flex-1"
             configured={secretConfigured}
             value=""
@@ -829,6 +837,20 @@ function ProviderSettingsFieldRow({
           onChange={onChange}
         />
       );
+
+    if (gateway) {
+      return (
+        <div className="grid gap-1.5">
+          <label htmlFor={inputId} className="text-xs font-medium text-foreground">
+            {field.label}
+          </label>
+          <div inert={managedReason !== undefined} className={managedReason && "opacity-50"}>
+            {control}
+          </div>
+          {managedReason ? <ManagedNotice>{managedReason}</ManagedNotice> : null}
+        </div>
+      );
+    }
 
     return (
       <SettingsRow

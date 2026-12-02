@@ -967,7 +967,7 @@ When a provider usage limit stops a thread before its reset time, the web client
 
 ### DL069 — Antigravity Gemini gateway configuration
 
-Antigravity's **Compatible API gateway** switch selects gateway authentication. The add-instance wizard and instance editor put the gateway URL and key together and hide Google sign-in and GCP fields while the gateway is enabled. The runtime uses the dedicated gateway key and `GOOGLE_GEMINI_BASE_URL`. Older enabled gateways with Gemini API-key sign-in can still use their original key until a dedicated key is set. Switching the gateway off restores the saved direct sign-in settings. The editor sends per-field config patches so a key save cannot overwrite a URL entered immediately before it.
+Antigravity's **Compatible API gateway** switch selects gateway authentication. The add-instance wizard and instance editor put the gateway URL and key together and hide Google sign-in and GCP fields while the gateway is enabled. The runtime uses the dedicated gateway key and `GOOGLE_GEMINI_BASE_URL`. Older enabled gateways with Gemini API-key sign-in can still use their original key until a dedicated key is set. Switching the gateway off restores the saved direct sign-in settings. The editor sends per-field config patches so a key save cannot overwrite a URL entered immediately before it. The URL and key use the same field spacing and input size as other providers’ gateway settings.
 
 **Implementation evidence:** `packages/contracts/src/settings.ts`, `apps/server/src/provider/antigravityAuthSupport.ts`, `apps/server/src/provider/Drivers/AntigravityDriver.ts`, and `apps/web/src/components/settings/{CompatibleApiGatewaySection,ProviderInstanceCard,AddProviderInstanceDialog}.tsx`.
 
