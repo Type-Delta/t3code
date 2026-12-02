@@ -11123,7 +11123,7 @@
   "6728143505a9e599": "Use a previsão integrada do Claude. Cada sugestão faz uma solicitação em cache adicional no seu plano. As alterações valem a partir da próxima mensagem. Servidores mais antigos continuam usando sugestões de resposta.",
   "09dd4e6cf7142191": "Redefinir as sugestões nativas do Claude para o padrão",
   "c5e8706cffa4cf10": "Usar sugestões nativas do Claude",
-  "04408caf5952cccd": "Orientações opcionais para sugestões de resposta do Codex e do Claude quando as sugestões nativas estão desativadas. Aplicadas a partir da próxima mensagem.",
+  "907092e6486cad6f": "Orientações opcionais para sugestões nas respostas do Codex e do Antigravity, e do Claude quando as sugestões nativas estiverem desativadas. Valem a partir da sua próxima mensagem.",
   "4bbc33c543242b7a": "Redefinir as instruções de sugestão para o padrão",
   "21d57f2f818ac2a2": "Prefira a próxima etapa de verificação a iniciar um novo trabalho.",
   "7a51562c1a31a2a4": "Instruções de sugestão",

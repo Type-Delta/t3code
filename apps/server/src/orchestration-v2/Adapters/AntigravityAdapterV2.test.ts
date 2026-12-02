@@ -1647,6 +1647,8 @@ const openSessionWithRunningCommand = Effect.fn("openSessionWithRunningCommand")
   options?: {
     readonly profileDirectory?: string;
     readonly initialToolCalls?: ReadonlyArray<EffectAcpSchema.SessionUpdate>;
+    readonly replyChunks?: ReadonlyArray<string>;
+    readonly promptSuggestion?: ProviderAdapter.ProviderAdapterV2TurnInput["promptSuggestion"];
     /** Finalization pauses here between marking the turn finalized and clearing it. */
     readonly finalizeGate?: {
       readonly reached: Deferred.Deferred<void>;
@@ -1750,10 +1752,12 @@ const openSessionWithRunningCommand = Effect.fn("openSessionWithRunningCommand")
                       },
                 );
               }
-              yield* send({
-                sessionUpdate: "agent_message_chunk",
-                content: { type: "text", text: "I'll render once the fetch finishes." },
-              });
+              for (const text of options?.replyChunks ?? ["I'll render once the fetch finishes."]) {
+                yield* send({
+                  sessionUpdate: "agent_message_chunk",
+                  content: { type: "text", text },
+                });
+              }
               yield* send(usage);
               if (steering?.holdsFirstPrompt === true) yield* Deferred.await(steered);
               return { stopReason: "end_turn" as const };
@@ -1871,6 +1875,9 @@ const openSessionWithRunningCommand = Effect.fn("openSessionWithRunningCommand")
       },
       modelSelection,
       runtimePolicy,
+      ...(options?.promptSuggestion === undefined
+        ? {}
+        : { promptSuggestion: options.promptSuggestion }),
     });
 
   return {
@@ -1905,6 +1912,54 @@ const openSessionWithRunningCommand = Effect.fn("openSessionWithRunningCommand")
         ) ?? Effect.die("the adapter must watch its runtime"),
     ),
   };
+});
+
+describe("AntigravityAdapterV2 prompt suggestions", () => {
+  it.effect.each([true, false])("extracts reply suggestions with preference %s", (enabled) =>
+    Effect.gen(function* () {
+      const { startTurn, throughTerminal, prompts } = yield* openSessionWithRunningCommand(
+        {},
+        undefined,
+        undefined,
+        {
+          initialToolCalls: [],
+          replyChunks: [
+            "The chart is ready.\n<t3_prompt_sug",
+            "gestion>Compare it with last week.</t3_prompt_suggestion>",
+          ],
+          promptSuggestion: { enabled, claudeNative: true, instructions: "Suggest a comparison." },
+        },
+      );
+      yield* startTurn(1, false);
+      const events = yield* throughTerminal;
+      assert.lengthOf(prompts, 1);
+      const promptText = prompts[0]!.prompt.flatMap((block) =>
+        block.type === "text" ? [block.text] : [],
+      );
+      assert.equal(
+        promptText.some((text) => text.includes("Suggest a comparison.")),
+        enabled,
+      );
+      const messages = events.flatMap((event) =>
+        event.type === "message.updated" && event.message.role === "assistant"
+          ? [event.message]
+          : [],
+      );
+      assert.isTrue(messages.every(({ text }) => !text.includes("<t3_prompt")));
+      assert.equal(messages.at(-1)?.text, "The chart is ready.");
+      assert.equal(messages.at(-1)?.suggestion, enabled ? "Compare it with last week." : undefined);
+      const reply = events.findLast(
+        (event) =>
+          event.type === "turn_item.updated" && event.turnItem.type === "assistant_message",
+      );
+      assert.equal(
+        reply?.type === "turn_item.updated" &&
+          reply.turnItem.type === "assistant_message" &&
+          reply.turnItem.suggestion,
+        enabled ? "Compare it with last week." : undefined,
+      );
+    }).pipe(Effect.provide(layerSession)),
+  );
 });
 
 describe("AntigravityAdapterV2 work after the prompt ends", () => {

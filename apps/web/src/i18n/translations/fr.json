@@ -11123,7 +11123,7 @@
   "6728143505a9e599": "Utilise la prédiction intégrée de Claude. Chaque suggestion ajoute une requête mise en cache à ton forfait. Les changements s’appliquent dès ton prochain message. Les anciens serveurs conservent les suggestions de réponse.",
   "09dd4e6cf7142191": "Rétablir les suggestions natives de Claude par défaut",
   "c5e8706cffa4cf10": "Utiliser les suggestions natives de Claude",
-  "04408caf5952cccd": "Consignes facultatives pour les suggestions de réponse de Codex et de Claude lorsque les suggestions natives sont désactivées. Elles s’appliquent dès ton prochain message.",
+  "907092e6486cad6f": "Consignes facultatives pour les suggestions dans les réponses de Codex et d’Antigravity, ainsi que de Claude si ses suggestions natives sont désactivées. Elles s’appliquent dès votre prochain message.",
   "4bbc33c543242b7a": "Rétablir les consignes de suggestion par défaut",
   "21d57f2f818ac2a2": "Privilégie la prochaine étape de vérification plutôt qu’un nouveau travail.",
   "7a51562c1a31a2a4": "Consignes de suggestion",

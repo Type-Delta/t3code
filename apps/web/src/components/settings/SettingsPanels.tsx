@@ -1624,7 +1624,7 @@ export function ChatSettingsPanel() {
         <SettingsRow
           {...setting("prompt-suggestion-instructions")}
           description={gt(
-            "Optional guidance for reply suggestions from Codex, and from Claude when native suggestions are off. Applied from your next message.",
+            "Optional guidance for reply suggestions from Codex, Antigravity, and Claude when native suggestions are off. Applied from your next message.",
           )}
           resetAction={
             clientSettings.promptSuggestionInstructions !==

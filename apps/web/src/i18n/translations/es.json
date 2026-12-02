@@ -11121,7 +11121,7 @@
   "6728143505a9e599": "Usa la predicción integrada de Claude. Cada sugerencia genera una solicitud adicional en caché de tu plan. Los cambios se aplican a partir de tu próximo mensaje. Los servidores antiguos mantienen las sugerencias de respuesta.",
   "09dd4e6cf7142191": "Restablecer las sugerencias nativas de Claude a los valores predeterminados",
   "c5e8706cffa4cf10": "Usar las sugerencias nativas de Claude",
-  "04408caf5952cccd": "Instrucciones opcionales para las sugerencias de respuesta de Codex y de Claude cuando las sugerencias nativas están desactivadas. Se aplican a partir de tu próximo mensaje.",
+  "907092e6486cad6f": "Indicaciones opcionales para las sugerencias en las respuestas de Codex y Antigravity, y de Claude cuando sus sugerencias nativas están desactivadas. Se aplican a partir de tu próximo mensaje.",
   "4bbc33c543242b7a": "Restablecer las instrucciones de sugerencias a los valores predeterminados",
   "21d57f2f818ac2a2": "Prioriza el siguiente paso de verificación frente a trabajo nuevo.",
   "7a51562c1a31a2a4": "Instrucciones para las sugerencias",

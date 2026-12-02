@@ -11123,7 +11123,7 @@
   "6728143505a9e599": "Verwende die integrierte Vorhersage von Claude. Jeder Vorschlag erzeugt eine zusätzliche zwischengespeicherte Anfrage in deinem Tarif. Änderungen gelten ab deiner nächsten Nachricht. Ältere Server behalten Antwortvorschläge bei.",
   "09dd4e6cf7142191": "Native Vorschläge von Claude auf Standard zurücksetzen",
   "c5e8706cffa4cf10": "Native Vorschläge von Claude verwenden",
-  "04408caf5952cccd": "Optionale Hinweise für Antwortvorschläge von Codex und von Claude, wenn native Vorschläge deaktiviert sind. Gelten ab deiner nächsten Nachricht.",
+  "907092e6486cad6f": "Optionale Hinweise für Vorschläge in Antworten von Codex und Antigravity sowie von Claude bei deaktivierten nativen Vorschlägen. Gilt ab der nächsten Nachricht.",
   "4bbc33c543242b7a": "Hinweise für Vorschläge auf Standard zurücksetzen",
   "21d57f2f818ac2a2": "Bevorzuge den nächsten Verifizierungsschritt statt neuer Arbeit.",
   "7a51562c1a31a2a4": "Hinweise für Vorschläge",

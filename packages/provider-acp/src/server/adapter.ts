@@ -34,6 +34,7 @@ import {
   type ThreadTokenUsageSnapshot,
   type ThreadId,
   isRuntimeModeAbove,
+  isDelegatedAppThread,
   parseGoalCommand,
   type TurnTokenUsage,
 } from "@t3tools/contracts";
@@ -44,6 +45,11 @@ import * as HostProcess from "@t3tools/shared/HostProcess";
 import { HTML_RENDER_TOOL_NAME } from "@t3tools/shared/htmlRender";
 import { modelSelectionsEqual } from "@t3tools/shared/model";
 import { type SelfInvocation, selfInvocationArgs } from "@t3tools/shared/nodeRuntime";
+import {
+  buildPromptSuggestionInstructions,
+  extractPromptSuggestion,
+  promptSuggestionHoldbackLength,
+} from "@t3tools/shared/promptSuggestion";
 import { resolveT3McpToolId } from "@t3tools/shared/t3McpToolPresentation";
 import {
   compactDynamicToolOutput,
@@ -447,6 +453,7 @@ interface AcpPromptOutcomeFailure {
 }
 
 export interface AcpAdapterV2Flavor {
+  readonly taggedPromptSuggestions?: boolean;
   readonly buildAttachmentPrompt?: (input: {
     readonly text: string;
     readonly attachments: ReadonlyArray<ChatAttachment>;
@@ -1934,6 +1941,7 @@ interface AcpNativeBuildConfiguration {
 
 interface ActiveAcpTurn {
   readonly input: ProviderAdapter.ProviderAdapterV2TurnInput;
+  readonly requestedPromptSuggestion: boolean;
   readonly providerTurnId: OrchestrationV2ProviderTurn["id"];
   readonly nativeThreadId: string;
   readonly nativeTurnId: string;
@@ -3936,7 +3944,15 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
           // Read the text in the same step that clears `dirty`. Chunks keep
           // appending while this emission yields; each one marks the segment
           // dirty again and reaches the next flush or the close.
-          const text = segment.text;
+          const taggedReply = flavor.taggedPromptSuggestions && kind === "assistant";
+          const extracted = taggedReply && completed ? extractPromptSuggestion(segment.text) : null;
+          const visibleLength =
+            taggedReply && !completed
+              ? segment.text.length - promptSuggestionHoldbackLength(segment.text)
+              : segment.text.length;
+          const text = extracted?.text ?? segment.text.slice(0, visibleLength);
+          const suggestion = context.requestedPromptSuggestion ? extracted?.suggestion : undefined;
+          const suggestionFields = suggestion === undefined ? {} : { suggestion };
           const now = yield* DateTime.now;
           const ordinal = yield* resolveItemOrdinal(context, segment.nativeItemId);
           const nodeId = providerNodeId(segment.nativeItemId);
@@ -3983,6 +3999,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
               text,
               attachments: [],
               streaming: !completed,
+              ...suggestionFields,
               createdAt: segment.startedAt,
               updatedAt: now,
             };
@@ -4036,6 +4053,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
                       updatedAt: now,
                       type: "assistant_message",
                       ...(segment.finalAnswer === true ? { phase: "final_answer" as const } : {}),
+                      ...suggestionFields,
                       messageId,
                       text,
                       streaming: !completed,
@@ -4233,7 +4251,9 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
           const previous = subagent.assistantMessages.get(nativeItemId);
           const messageText = mode === "replace" ? text : `${previous ?? ""}${text}`;
           subagent.assistantMessages.set(nativeItemId, messageText);
-          subagent.assistantText = messageText;
+          subagent.assistantText = flavor.taggedPromptSuggestions
+            ? extractPromptSuggestion(messageText).text
+            : messageText;
           if (mode === "append" && previous !== undefined) {
             if (subagent.pendingAssistantMessages.has(nativeItemId)) return;
             subagent.pendingAssistantMessages.add(nativeItemId);
@@ -4288,7 +4308,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
             providerTurnId: null,
             nativeItemRef: { driver, nativeId: nativeItemId, strength: "weak" },
             role: "assistant",
-            text,
+            text: flavor.taggedPromptSuggestions ? extractPromptSuggestion(text).text : text,
             ordinal,
             now,
           });
@@ -4492,6 +4512,9 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
               return true;
             }
             case "assistant_message": {
+              const text = flavor.taggedPromptSuggestions
+                ? extractPromptSuggestion(entry.text).text
+                : entry.text;
               const artifacts = makeSubagentConversationArtifacts({
                 messageId: providerMessageId(nativeItemId),
                 turnItemId: providerTurnItemId(nativeItemId),
@@ -4501,12 +4524,12 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
                 providerTurnId: null,
                 nativeItemRef: { driver, nativeId: nativeItemId, strength: "weak" },
                 role: "assistant",
-                text: entry.text,
+                text,
                 ordinal,
                 now: entry.createdAt ?? now,
               });
               subagent.assistantMessages.set(nativeItemId, entry.text);
-              subagent.assistantText = entry.text;
+              subagent.assistantText = text;
               yield* emitProviderEvent({
                 type: "message.updated",
                 driver,
@@ -10465,8 +10488,21 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
           if (sendRuntimeInstructions) {
             prompt.push({ type: "text", text: runtimeInstructions });
           }
+          const requestedPromptSuggestion =
+            flavor.taggedPromptSuggestions === true &&
+            turnInput.promptSuggestion?.enabled === true &&
+            turnInput.message.createdBy === "user" &&
+            !isNativeSlashCommand &&
+            !isDelegatedAppThread(turnInput.appThread);
+          if (requestedPromptSuggestion) {
+            prompt.push({
+              type: "text",
+              text: buildPromptSuggestionInstructions(turnInput.promptSuggestion?.instructions),
+            });
+          }
           return {
             prompt,
+            requestedPromptSuggestion,
             instructionState: text === messageText ? undefined : instructionState,
             runtimeInstructions: sendRuntimeInstructions ? runtimeInstructions : undefined,
             appContextEntries,
@@ -10951,6 +10987,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
             }
             const context: ActiveAcpTurn = {
               input: turnInput,
+              requestedPromptSuggestion: promptParts?.requestedPromptSuggestion ?? false,
               providerTurnId,
               nativeThreadId: requestedSessionId,
               nativeTurnId,

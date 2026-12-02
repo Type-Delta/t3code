@@ -11131,7 +11131,7 @@
   "6728143505a9e599": "Använd Claudes inbyggda förutsägelse. Varje förslag gör en extra cachad begäran i din plan. Ändringarna börjar gälla vid nästa meddelande. Äldre servrar behåller svarsförslag.",
   "09dd4e6cf7142191": "Återställ Claudes inbyggda förslag till standard",
   "c5e8706cffa4cf10": "Använd Claudes inbyggda förslag",
-  "04408caf5952cccd": "Valfria instruktioner för svarsförslag från Codex och från Claude när inbyggda förslag är avstängda. Börjar gälla från nästa meddelande.",
+  "907092e6486cad6f": "Valfria instruktioner för förslag i svar från Codex och Antigravity samt från Claude när dess inbyggda förslag är avstängda. Gäller från och med nästa meddelande.",
   "4bbc33c543242b7a": "Återställ instruktioner för förslag till standard",
   "21d57f2f818ac2a2": "Prioritera nästa verifieringssteg framför nytt arbete.",
   "7a51562c1a31a2a4": "Instruktioner för förslag",

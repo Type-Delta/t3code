@@ -11132,7 +11132,7 @@
   "6728143505a9e599": "Use Claude's built-in prediction. Each suggestion makes an extra cached request on your plan. Changes apply on your next message. Older servers keep reply suggestions.",
   "09dd4e6cf7142191": "Reset Claude native suggestions to default",
   "c5e8706cffa4cf10": "Use Claude native suggestions",
-  "04408caf5952cccd": "Optional guidance for reply suggestions from Codex, and from Claude when native suggestions are off. Applied from your next message.",
+  "907092e6486cad6f": "Optional guidance for reply suggestions from Codex, Antigravity, and Claude when native suggestions are off. Applied from your next message.",
   "4bbc33c543242b7a": "Reset suggestion instructions to default",
   "21d57f2f818ac2a2": "Favor the next verification step over new work.",
   "7a51562c1a31a2a4": "Suggestion instructions",
