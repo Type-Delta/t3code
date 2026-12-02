@@ -229,7 +229,10 @@ export const ComposerCodeExtension = Code.extend({
     return { ...this.parent!(), HTMLAttributes: { dir: "ltr" } };
   },
   addProseMirrorPlugins() {
-    return [...(this.parent?.() ?? []), codePairCaretPlugin(this.type)];
+    const plugins = this.parent?.() ?? [];
+    return this.editor.options.enableInputRules === false
+      ? plugins
+      : [...plugins, codePairCaretPlugin(this.type)];
   },
   // Tiptap's rule reads back from the caret, so after a literal `enabled` the
   // next typed backtick would reuse its closing backtick and wrap ` and ` in

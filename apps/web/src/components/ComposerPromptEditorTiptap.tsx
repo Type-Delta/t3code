@@ -185,6 +185,7 @@ export interface ComposerPromptEditorProps {
   value: string;
   cursor: number;
   richTextEnabled?: boolean;
+  markdownCompletionEnabled?: boolean;
   literalText?: boolean;
   contextRecords: ComposerDraftContextRecords;
   buildContextClipboardFragment?:
@@ -873,6 +874,8 @@ function replaceSkillChips(
 export function ComposerPromptEditorTiptap(props: ComposerPromptEditorProps) {
   const restoreFocusRef = useRef(false);
   const { onChange: onPromptChange } = props;
+  const richText = !props.literalText && (props.richTextEnabled ?? false);
+  const markdownCompletion = !props.literalText && (props.markdownCompletionEnabled ?? richText);
   const [selection, setSelection] = useState<{
     value: string;
     cursor: number;
@@ -892,8 +895,10 @@ export function ComposerPromptEditorTiptap(props: ComposerPromptEditorProps) {
   // the exact Markdown offset here.
   return (
     <ComposerPromptEditorTiptapInner
-      key={props.literalText ? "literal" : props.richTextEnabled ? "rich" : "plain"}
+      key={props.literalText ? "literal" : `${richText}:${markdownCompletion}`}
       {...props}
+      richText={richText}
+      markdownCompletion={markdownCompletion}
       restoreFocusRef={restoreFocusRef}
       initialExpandedCursor={
         selection?.value === props.value && selection.cursor === props.cursor
@@ -921,7 +926,7 @@ const ComposerUndoGroupingExtension = Extension.create<
 });
 
 // Module scope keeps extension identity stable; Tiptap hooks read config through this.
-function createComposerExtensions(richText: boolean) {
+function createComposerExtensions(formattedMarkdown: boolean) {
   return [
     StarterKit.configure({
       blockquote: false,
@@ -954,7 +959,7 @@ function createComposerExtensions(richText: boolean) {
     ComposerCitationExtension,
     ComposerContextReferenceExtension,
     ComposerChipSelectionExtension,
-    ...(richText
+    ...(formattedMarkdown
       ? [
           ComposerMarkdownSourceExtension,
           ComposerItalicExtension,
@@ -1030,19 +1035,22 @@ function createComposerExtensions(richText: boolean) {
   ];
 }
 
-const RICH_TEXT_EXTENSIONS = createComposerExtensions(true);
+const FORMATTED_MARKDOWN_EXTENSIONS = createComposerExtensions(true);
 const PLAIN_TEXT_EXTENSIONS = createComposerExtensions(false);
 
 function ComposerPromptEditorTiptapInner(
   props: ComposerPromptEditorProps & {
     initialExpandedCursor: number;
     restoreFocusRef: RefObject<boolean>;
+    richText: boolean;
+    markdownCompletion: boolean;
   },
 ) {
   const {
     value,
     cursor,
-    richTextEnabled,
+    richText,
+    markdownCompletion,
     literalText = false,
     contextRecords,
     buildContextClipboardFragment,
@@ -1070,7 +1078,7 @@ function ComposerPromptEditorTiptapInner(
     editorRef,
     restoreFocusRef,
   } = props;
-  const richText = !literalText && (richTextEnabled ?? false);
+  const formattedMarkdown = richText || markdownCompletion;
   const clampEditorCursor = (text: string, position: number) =>
     literalText
       ? Math.max(
@@ -1301,7 +1309,7 @@ function ComposerPromptEditorTiptapInner(
       insertMarkdownParagraphs(
         text,
         skillLabelFor,
-        { styling: richText, blocks: !nested, literalText, literalLength, isKnownModel },
+        { styling: formattedMarkdown, blocks: !nested, literalText, literalLength, isKnownModel },
         (content) => {
           editorInstance
             .chain()
@@ -1352,13 +1360,14 @@ function ComposerPromptEditorTiptapInner(
 
   const editor = useEditor(
     {
-      extensions: richText ? RICH_TEXT_EXTENSIONS : PLAIN_TEXT_EXTENSIONS,
+      extensions: formattedMarkdown ? FORMATTED_MARKDOWN_EXTENSIONS : PLAIN_TEXT_EXTENSIONS,
       content: buildDocJson(value, (name) => composerSkillMeta(skills, name), {
-        styling: richText,
+        styling: formattedMarkdown,
         literalText,
         isKnownModel: (instanceId, model) => modelKeys.has(modelMentionKey(instanceId, model)),
       }),
       editable: !disabled,
+      enableInputRules: markdownCompletion,
       // The composer parses pasted and dropped text itself; paste rules would restyle literal `*`.
       enablePasteRules: false,
       editorProps: {
@@ -1373,7 +1382,12 @@ function ComposerPromptEditorTiptapInner(
               event.stopPropagation();
               return true;
             }
-            return hasCommandForKeyDown(event);
+            if (hasCommandForKeyDown(event)) return true;
+            if (!richText && markdownCompletion) {
+              event.preventDefault();
+              return true;
+            }
+            return false;
           },
         },
         handleKeyDown: (view, event) => {
@@ -1427,7 +1441,7 @@ function ComposerPromptEditorTiptapInner(
                 );
                 // A marker has two caret stops at one document position. Keep
                 // the outer stop when native navigation reaches a boundary.
-                if (richText && tr.selection.empty) {
+                if (formattedMarkdown && tr.selection.empty) {
                   const { $head } = tr.selection;
                   tr.setStoredMarks((backward ? $head.nodeBefore : $head.nodeAfter)?.marks ?? []);
                 }
@@ -1527,7 +1541,7 @@ function ComposerPromptEditorTiptapInner(
           }
           if (
             event.key === "Enter" &&
-            richText &&
+            formattedMarkdown &&
             !event.metaKey &&
             !event.ctrlKey &&
             !event.isComposing
@@ -1543,7 +1557,10 @@ function ComposerPromptEditorTiptapInner(
                 newlineInCode(view.state, dispatch)
               );
             }
-            if (convertCodeFenceOnEnter(view.state, (tr) => view.dispatch(tr))) {
+            if (
+              markdownCompletion &&
+              convertCodeFenceOnEnter(view.state, (tr) => view.dispatch(tr))
+            ) {
               event.preventDefault();
               event.stopPropagation();
               return true;
@@ -1552,8 +1569,8 @@ function ComposerPromptEditorTiptapInner(
           const handler = readCallbacks().onCommandKeyDown;
           if (event.key === "Enter") {
             const instance = (view.dom as TiptapEditorHTMLElement).editor;
-            const isTaskItem = richText && (instance?.isActive("taskItem") ?? false);
-            const isListItem = richText && (instance?.isActive("listItem") ?? false);
+            const isTaskItem = instance?.isActive("taskItem") ?? false;
+            const isListItem = instance?.isActive("listItem") ?? false;
             const handled = handler?.("Enter", event, isTaskItem || isListItem) ?? false;
             if (handled) {
               event.preventDefault();
@@ -1569,7 +1586,6 @@ function ComposerPromptEditorTiptapInner(
               return true;
             }
             if (
-              richText &&
               instance &&
               hasAncestor(view.state.selection.$from, "blockquote") &&
               view.state.selection.$from.parent.content.size === 0 &&
@@ -1599,7 +1615,7 @@ function ComposerPromptEditorTiptapInner(
           return handled;
         },
         handleTextInput: (view, from, to, text) => {
-          if (!richText || view.composing || text.length !== 1) return false;
+          if (!markdownCompletion || view.composing || text.length !== 1) return false;
           const closer = SURROUND_CLOSE[text];
           const { selection } = view.state;
           // Compose preedit updates replace a range even without a user selection.
@@ -1861,7 +1877,11 @@ function ComposerPromptEditorTiptapInner(
       editor.view.updateState(
         EditorState.create({
           doc: editor.schema.nodeFromJSON(
-            buildDocJson(value, skillLabelFor, { styling: richText, literalText, isKnownModel }),
+            buildDocJson(value, skillLabelFor, {
+              styling: formattedMarkdown,
+              literalText,
+              isKnownModel,
+            }),
           ),
           plugins: editor.state.plugins,
         }),
@@ -1869,7 +1889,11 @@ function ComposerPromptEditorTiptapInner(
     } else if (previousSnapshot.value !== value) {
       saveCitationDraft(editor, previousSnapshot.value);
       editor.commands.setContent(
-        buildDocJson(value, skillLabelFor, { styling: richText, literalText, isKnownModel }),
+        buildDocJson(value, skillLabelFor, {
+          styling: formattedMarkdown,
+          literalText,
+          isKnownModel,
+        }),
         {
           emitUpdate: false,
         },
@@ -1915,7 +1939,7 @@ function ComposerPromptEditorTiptapInner(
     expandEditorCursor,
     initialExpandedCursor,
     literalText,
-    richText,
+    formattedMarkdown,
     skillLabelFor,
     isKnownModel,
     value,

@@ -881,7 +881,13 @@ export const SETTINGS_SEARCH_ITEMS = [
     id: "composer-rich-text",
     title: msg("Rich text composer"),
     to: "/settings/chat",
-    searchTerms: [msg("composer rich text tiptap bold italic markdown styled wysiwyg")],
+    searchTerms: [msg("composer rich text bold italic keyboard shortcuts")],
+  },
+  {
+    id: "composer-markdown-completion",
+    title: msg("Markdown completion"),
+    to: "/settings/chat",
+    searchTerms: [msg("composer markdown autocomplete autoformat live rendering list wrap")],
   },
   {
     id: "send-shortcut",

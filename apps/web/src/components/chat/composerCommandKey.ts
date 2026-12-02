@@ -43,7 +43,7 @@ export function composerCommandKeyHandler(input: {
   readonly keybindings: ChatComposerProps["keybindings"];
   readonly getShortcutContext: ChatComposerProps["getShortcutContext"];
   readonly sendShortcut: ChatComposerProps["settings"]["sendShortcut"];
-  readonly composerRichTextEnabled: ChatComposerProps["settings"]["composerRichTextEnabled"];
+  readonly composerMarkdownCompletionEnabled: ChatComposerProps["settings"]["composerMarkdownCompletionEnabled"];
   readonly routeKind: ChatComposerProps["routeKind"];
   readonly phase: ChatComposerProps["phase"];
   readonly canSteer: boolean;
@@ -105,7 +105,7 @@ export function composerCommandKeyHandler(input: {
     keybindings,
     getShortcutContext,
     sendShortcut,
-    composerRichTextEnabled,
+    composerMarkdownCompletionEnabled,
     routeKind,
     phase,
     canSteer,
@@ -207,7 +207,9 @@ export function composerCommandKeyHandler(input: {
     event: KeyboardEvent,
     listEdit: (value: string, start: number, end: number) => ComposerListEdit | null,
   ): boolean => {
-    if (!composerRichTextEnabled || isLiteralPendingAnswer || event.isComposing) return false;
+    if (!composerMarkdownCompletionEnabled || isLiteralPendingAnswer || event.isComposing) {
+      return false;
+    }
     const selection = composerEditorRef.current?.readSelectionRange();
     const snapshot = readComposerSnapshot();
     if (!selection || selection.start !== selection.end || snapshot.value !== promptRef.current) {

@@ -600,6 +600,10 @@ export function useSettingsRestore(onRestored?: () => void) {
     ...(settings.composerRichTextEnabled !== DEFAULT_UNIFIED_SETTINGS.composerRichTextEnabled
       ? [gt("Rich text composer")]
       : []),
+    ...(settings.composerMarkdownCompletionEnabled !==
+    DEFAULT_UNIFIED_SETTINGS.composerMarkdownCompletionEnabled
+      ? [gt("Markdown completion")]
+      : []),
     ...(settings.sendShortcut !== DEFAULT_UNIFIED_SETTINGS.sendShortcut
       ? [gt("Send shortcut")]
       : []),
@@ -753,6 +757,7 @@ export function useSettingsRestore(onRestored?: () => void) {
       proactivePanelsEnabled: DEFAULT_UNIFIED_SETTINGS.proactivePanelsEnabled,
       showSkillsInSlashMenu: DEFAULT_UNIFIED_SETTINGS.showSkillsInSlashMenu,
       composerRichTextEnabled: DEFAULT_UNIFIED_SETTINGS.composerRichTextEnabled,
+      composerMarkdownCompletionEnabled: DEFAULT_UNIFIED_SETTINGS.composerMarkdownCompletionEnabled,
       sendShortcut: DEFAULT_UNIFIED_SETTINGS.sendShortcut,
       followUpBehavior: DEFAULT_UNIFIED_SETTINGS.followUpBehavior,
       contextWindowMeterEnabled: DEFAULT_UNIFIED_SETTINGS.contextWindowMeterEnabled,
@@ -1364,7 +1369,9 @@ export function ChatSettingsPanel() {
       <SettingsSection id="composer" title={gt("Composer")}>
         <SettingsRow
           {...setting("composer-rich-text")}
-          description={gt("Show formatted Markdown as you type.")}
+          description={gt("Enable formatting shortcuts like {modifierLabel}+B for bold.", {
+            modifierLabel,
+          })}
           resetAction={
             settings.composerRichTextEnabled !==
             DEFAULT_UNIFIED_SETTINGS.composerRichTextEnabled ? (
@@ -1385,6 +1392,33 @@ export function ChatSettingsPanel() {
                 updateSettings({ composerRichTextEnabled: Boolean(checked) })
               }
               aria-label={gt("Rich text composer")}
+            />
+          }
+        />
+        <SettingsRow
+          {...setting("composer-markdown-completion")}
+          description={gt("Format Markdown as you type, continue lists, and wrap selected text.")}
+          resetAction={
+            settings.composerMarkdownCompletionEnabled !==
+            DEFAULT_UNIFIED_SETTINGS.composerMarkdownCompletionEnabled ? (
+              <SettingResetButton
+                ariaLabel={gt("Reset Markdown completion to default")}
+                onClick={() =>
+                  updateSettings({
+                    composerMarkdownCompletionEnabled:
+                      DEFAULT_UNIFIED_SETTINGS.composerMarkdownCompletionEnabled,
+                  })
+                }
+              />
+            ) : null
+          }
+          control={
+            <Switch
+              checked={settings.composerMarkdownCompletionEnabled}
+              onCheckedChange={(checked) =>
+                updateSettings({ composerMarkdownCompletionEnabled: Boolean(checked) })
+              }
+              aria-label={gt("Markdown completion")}
             />
           }
         />

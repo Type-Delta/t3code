@@ -62,6 +62,7 @@ const babysit: ServerProviderSkill = {
 function Composer({
   value,
   richTextEnabled,
+  markdownCompletionEnabled,
   skills,
   onChange,
   onCommandKeyDown = () => false,
@@ -74,6 +75,7 @@ function Composer({
 }: {
   value: string;
   richTextEnabled: boolean;
+  markdownCompletionEnabled?: boolean;
   skills: ReadonlyArray<ServerProviderSkill>;
   onChange?: ComposerPromptEditorProps["onChange"] | undefined;
   onCommandKeyDown?: ComposerPromptEditorProps["onCommandKeyDown"] | undefined;
@@ -91,6 +93,7 @@ function Composer({
       value={prompt.value}
       cursor={prompt.cursor}
       richTextEnabled={richTextEnabled}
+      {...(markdownCompletionEnabled === undefined ? {} : { markdownCompletionEnabled })}
       contextRecords={new Map()}
       skills={skills}
       disabled={disabled}
@@ -187,6 +190,18 @@ function textWithMark(editor: Editor, name: string) {
   });
   return text;
 }
+
+it.each([
+  { richTextEnabled: false, markdownCompletionEnabled: true, renders: true },
+  { richTextEnabled: true, markdownCompletionEnabled: false, renders: false },
+])("controls typed Markdown independently of rich text: %j", async ({ renders, ...settings }) => {
+  await using screen = await render(<Composer value="" skills={[]} {...settings} />);
+  const editor = editorIn(screen.container);
+  await userEvent.click(screen.getByRole("textbox"));
+  await userEvent.keyboard("**bold** text");
+  expect(textWithMark(editor, "bold")).toEqual(renders ? ["bold"] : []);
+  expect(serializeEditorDoc(editor.state.doc).value).toBe("**bold** text");
+});
 
 it.each([
   { value: "clean _build and node", code: [] },

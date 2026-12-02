@@ -2708,7 +2708,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       keybindings,
       getShortcutContext,
       sendShortcut: settings.sendShortcut,
-      composerRichTextEnabled: settings.composerRichTextEnabled,
+      composerMarkdownCompletionEnabled: settings.composerMarkdownCompletionEnabled,
       routeKind,
       phase,
       canSteer,
@@ -4161,6 +4161,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                     }
                     editorRef={composerEditorRef}
                     richTextEnabled={settings.composerRichTextEnabled}
+                    markdownCompletionEnabled={settings.composerMarkdownCompletionEnabled}
                     literalText={isLiteralPendingAnswer}
                     isPathQueryActive={isPathQueryActiveStable}
                     value={activePendingProgress ? activePendingProgress.customAnswer : prompt}
