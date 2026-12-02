@@ -1472,6 +1472,50 @@ export function createServerEnvironmentAtoms<R, E>(
       get(providersValueAtom(environmentId)),
     ]),
   );
+  const toolsInventoryInputs = Atom.family((environmentId: EnvironmentId) =>
+    Atom.make((get) => {
+      const instances = get(settingsValueAtom(environmentId))?.providerInstances;
+      const providers = get(providersValueAtom(environmentId)) ?? [];
+      return JSON.stringify(
+        [...providers]
+          .sort((a, b) => a.instanceId.localeCompare(b.instanceId))
+          .map(({ instanceId, driver, runtimePaths }) => {
+            const instance = instances?.[instanceId];
+            const config = instance?.config;
+            const homePath =
+              (driver === "codex" || driver === "claudeAgent") &&
+              typeof config === "object" &&
+              config !== null &&
+              "homePath" in config &&
+              typeof config.homePath === "string"
+                ? config.homePath.trim()
+                : undefined;
+            const pathVariables =
+              driver === "codex"
+                ? ["CODEX_HOME"]
+                : driver === "claudeAgent"
+                  ? ["CLAUDE_CONFIG_DIR"]
+                  : driver === "opencode"
+                    ? ["OPENCODE_CONFIG_DIR", "OPENCODE_CONFIG", "XDG_CONFIG_HOME"]
+                    : [];
+            const paths = (instance?.environment ?? [])
+              .filter(
+                ({ name, value }) =>
+                  pathVariables.includes(name.toUpperCase()) && typeof value === "string",
+              )
+              .sort((a, b) => a.name.toUpperCase().localeCompare(b.name.toUpperCase()))
+              .map(({ name, value }) => [name, value]);
+            return [
+              instanceId,
+              driver,
+              driver === "codex" ? runtimePaths?.homePath : undefined,
+              homePath,
+              paths,
+            ];
+          }),
+      );
+    }),
+  );
   const welcomeStateFamily = Atom.family((environmentId: EnvironmentId) =>
     runtime
       .atom(serverWelcomeStateChanges(environmentId), { initialValue: null })
@@ -1606,6 +1650,11 @@ export function createServerEnvironmentAtoms<R, E>(
       label: "environment-data:server:tools-list",
       tag: WS_METHODS.toolsList,
       refreshTrigger: ({ environmentId }) => toolsListInputs(environmentId),
+    }),
+    toolsInventory: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:server:tools-inventory",
+      tag: WS_METHODS.toolsInventory,
+      refreshTrigger: ({ environmentId }) => toolsInventoryInputs(environmentId),
     }),
     providerAuthState: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
       label: "environment-data:provider:auth-state",

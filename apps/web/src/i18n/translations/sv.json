@@ -3195,8 +3195,32 @@
   "a1c2e064ead9e88d": "Kunde inte starta en ny tråd",
   "c9f0735ef91f895b": "Projektet är fortfarande tillgängligt. Försök öppna utkastet igen.",
   "b3036052b23a9f21": "Kunde inte öppna länken",
+  "0a26f6a4bd6400ef": "Reconnect {label} to see its MCP servers.",
+  "05edb8636f2c14ee": "Connect an environment to see its MCP servers.",
+  "3f4767f4fd91d163": [
+    "Showing servers for ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    ". Choose All projects to manage machine-wide servers."
+  ],
+  "8a32a6dd12b45702": [
+    "Changes apply to the checkout at ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    ". Choose a checkout to edit another."
+  ],
   "d504f8f37caf6483": "Återanslut {label} för att konfigurera dess leverantörer.",
   "c8380bf9638c2156": "Anslut en miljö för att konfigurera dess leverantörer.",
+  "4ee04ee866aa1057": "Reconnect {label} to see its skills.",
+  "e1b7b247ac535828": "Connect an environment to see its skills.",
+  "bdaca966f3a33156": "Showing skills for {project}. Choose All projects to manage machine-wide skills.",
+  "63851d82d3f044e0": "Changes apply to the checkout at {path}. Choose a checkout to edit another.",
   "8c1bb7953bdeb59b": "{title} kräver en miljö som stöder det. Välj en för att fortsätta.",
   "c83f08486162e679": "{title} kräver en miljö som stöder det. Anslut eller uppdatera en miljö för att fortsätta.",
   "93723f58bafe1568": "{title} är inte tillgängligt för det valda målet. Välj dess ägande omfång för att fortsätta.",
@@ -3966,6 +3990,7 @@
   "690690bf818d6f66": "Urklipps-API:t är inte tillgängligt.",
   "4967584e8d0fb1c2": "Förhandsvisa media",
   "67589dd912eacb7c": "Öppna i den integrerade webbläsaren",
+  "4bd2f44a35e591ca": "Öppna i systemets webbläsare",
   "5807c08e225c6b3d": "Ladda ned",
   "a3c98d4c4b24cecb": "Filalternativ för {label}",
   "3a04583c8500e23d": "Visa diagram",
@@ -5048,7 +5073,6 @@
   "cdfced17f0576311": "Ett annat godkännande kom in, så ditt meddelande skickades inte.",
   "08a5b53649784fe8": "{count, plural, one {Prompten är {excess} tecken över gränsen på {limit} tecken. Korta ned eller dela upp den innan du skickar.} other {Prompten är {excess} tecken över gränsen på {limit} tecken. Korta ned eller dela upp den innan du skickar.}}",
   "507265b36dfc57fd": "Kopiering av ögonblicksbilder kräver en säker webbläsaranslutning.",
-  "4bd2f44a35e591ca": "Öppna i systemets webbläsare",
   "202e13f15a3dcd30": "Kopiera länk",
   "43a6b223ae5160ed": "Länka till tråd",
   "986951276ab5723d": "Ta bort länk från tråd",
@@ -9727,6 +9751,123 @@
   ],
   "e4ce6083eb687827": "Ersätt nyckel",
   "ce55ec7b8fe8210c": "Återkalla nyckel",
+  "6855de06fd5c0e7f": "Ange ett namn.",
+  "1002fa325e0b1195": "Use up to 48 lowercase letters, digits, - or _, starting with a letter. t3-code and t3-code-direct are reserved.",
+  "2bb5d9c2d7c664d6": "Another server already uses this name.",
+  "991e801362842b57": "Enter the command that starts the server.",
+  "c36ede68e9234977": "Enter the server's URL.",
+  "c08f38c7b90784bd": "Enter a full URL, such as https://example.com/mcp.",
+  "4c8673b974aff74c": "Add MCP server",
+  "720e8dc5ce0bae64": "Agents see its tools under this name.",
+  "616d1728f8de2a26": "Local command (stdio)",
+  "a0666e054b8e9424": "Remote URL (HTTP)",
+  "36996e84011eec18": "Environment variables",
+  "986fcd365e71040f": "Rubriker",
+  "7bad08db36f4ddc0": "Add variable",
+  "30470edfa7b01663": "Add header",
+  "d1dc074d97d95a4c": "Variable name {number}",
+  "9eea04ae28905a94": "Header name {number}",
+  "71e0c049155f4a90": "Stored secret",
+  "9614fee76d9cae78": "Value of {name}",
+  "408874d82161c2c2": "värde",
+  "6216467f7bd575cb": "Mark {name} as sensitive",
+  "7227b3a7adec0134": "Känslig, lagras separat",
+  "2b780310e8d6d3ee": "This name is already used above.",
+  "1162e05aea117ee7": "Sensitive values are stored separately and never returned to the app. Enter a new value to replace a saved one.",
+  "1d05138f674931f1": "Känsliga värden lagras separat och skickas aldrig tillbaka till appen.",
+  "bc714daca44e1826": "Spara ändringar",
+  "2f130a0cfd0a6c69": "Add server",
+  "92e6ede7404ee21c": "Local command (stdio)",
+  "b495644ed0b5f2de": "Remote URL (HTTP)",
+  "5772a96c29d1b1e0": "Arguments",
+  "dd482e161b4271a9": "One argument per line.",
+  "dc634d8a4725cea7": "URL",
+  "a64cd4ce499fb678": "Aktiverad",
+  "40caa20c3d94c8c2": "Enable MCP server {name}",
+  "2f7576261a7ebfb4": "project",
+  "6f38380cf5e86787": "local",
+  "002bfe4785918ebb": "Off",
+  "2e470bf7ea109e5a": "MCP servers give agents extra tools. Add servers here to hand them to every provider that supports it; servers in a provider's own config are listed below and stay as they are.",
+  "27b44316eab62b46": "Add server",
+  "55c9030e856da376": [
+    "Every ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " session gets the servers that are on."
+  ],
+  "5c5cae5e7d09dd41": [
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " doesn't take T3 Code's servers, so none of these reach it."
+  ],
+  "3c5275dd8b173042": [
+    "Every session gets the servers that are on, except on",
+    " ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    ", which can't take them."
+  ],
+  "9fed54b00abdd243": "Every session of every provider gets the servers that are on.",
+  "0fa1b6a20d72aeb9": "No servers yet.",
+  "abd348315abced8d": "Saved on this environment and handed to every provider that supports it.",
+  "dc5537de0a1c4595": [
+    "Could not read the providers' MCP config: ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    }
+  ],
+  "22e364a669ecaf44": "Reading provider config…",
+  "2ed19d07fdca39d0": "No providers on this environment.",
+  "baf05e49a488bc49": [
+    "No project MCP servers in ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    "'s config."
+  ],
+  "3ad02309a7fb4e15": [
+    "No MCP servers in ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    "'s config."
+  ],
+  "ce277a8c8180fff7": [
+    "T3 Code can't read MCP config for",
+    " ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    "."
+  ],
+  "a3538ba5ca802bd7": [
+    "Ta bort ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    "?"
+  ],
+  "4d4624ba9502bd1b": "New sessions stop getting its tools. Its stored secrets are deleted.",
+  "a32fc6c5a36b6a95": "Remove server",
   "b8c82ba62b34f0e4": "Mikrofoner, föredragen först",
   "9fe08946d6dbd618": "Sparad mikrofon",
   "8101bb8e3c7427bf": "Flytta upp {name}",
@@ -9888,6 +10029,18 @@
   "cd2acbace965052d": "En eller två bokstäver eller siffror.",
   "fc10b8da35c8560e": "Eller klistra in valfri emoji",
   "4051af9bdf152942": "Spara ikon",
+  "724baefb1716842b": "MCP servers",
+  "520ee991c21e5fea": "This project",
+  "90cf137b589a95b1": "Follow the environment for {name}",
+  "21a440a3cf8b9e8d": "Återställ till ärvt värde",
+  "a543e93381a27083": "Enable MCP server {name} in this project",
+  "fafe64a3113e3f87": "Replaces environment server",
+  "637c967123259916": "T3 Code's servers as new threads in this project get them, and servers the project's provider config adds.",
+  "c3c9c52621aaf44b": "T3 Code servers",
+  "22463194a8ae51a8": "Add project server",
+  "188530196ef9fdc0": "No servers. Add one here for this project only, or in MCP settings for every project.",
+  "ef81172f9d05596e": "From provider config",
+  "b7664308b45f9eb4": "Only threads in this project get it. A server named like one from MCP settings replaces it here.",
   "6b35c88472cde70a": "Git-repo",
   "3dfe25dfe70c88e9": "Mapp",
   "2eef8f0c67ab3cdd": "Saknas",
@@ -9948,6 +10101,58 @@
   "d2ad2df4c015f417": "Grupperingsregeln avgör hur varje utcheckning ansluter till projektgrupper i sidofältet. Om du ändrar den kan en utcheckning flyttas till ett annat projekt.",
   "0bdf6ae2117b6c23": "Hittar du inte en inställning? Behåll projektet valt ovan och gå till valfri annan inställningssida.",
   "3310e10f1efdc9bd": "Välj ikon",
+  "99bb5c2c9455d383": [
+    "MCP servers and skills below are for",
+    " ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " ·",
+    " ",
+    {
+      "i": 2,
+      "k": "_gt_value_2",
+      "v": "v"
+    },
+    ". Pick another checkout above to see its own."
+  ],
+  "db3e6f7adf88b62b": "Inherited",
+  "2f414b33f2e295f5": "Project override",
+  "38b39a7cb86b8aac": "Reset {name} to the environment setting",
+  "122917dbb2973de1": "Reset to the environment setting",
+  "f641d6405c63d1c1": "Enable skill {name} in this project",
+  "879011a831821772": "Skills in this project. A switch here applies to this project only.",
+  "4a83824746da9bf5": "Loading providers…",
+  "99ac772b56c8369e": "No enabled providers on this environment.",
+  "5a38d6f0563a03a2": "No project skills found.",
+  "44197aecf31cd47f": [
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " can't hide skills, so they all stay available to it."
+  ],
+  "fa3606a41be1d342": [
+    "Scanning this project with ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    "…"
+  ],
+  "ee944ed7adbc7b61": [
+    "Can't list project skills for ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    "."
+  ],
   "a9cb97fca6a6576b": "Kommando för att skapa",
   "90f45a354884ccdd": "Kommando för att ta bort",
   "0cdc8cdbed3e5eae": "Worktree-layout",
@@ -10041,6 +10246,8 @@
   ],
   "a11d2816a2b3106c": "Läser in inloggningsterminalen…",
   "b2f7638eb3def111": "Om den sista localhost-sidan inte laddas klistrar du in dess fullständiga URL här.",
+  "9b0277205d8a9b04": "Alla leverantörer",
+  "cf5409d12fc3f53b": "Alla leverantörer",
   "6be86a17d8d0a4d7": "Uppdaterar",
   "a9e6030663c96f18": "Installera {version}",
   "a25ef497af7e6835": "Installera om",
@@ -10051,11 +10258,8 @@
   "62ad8c327190bfac": "Namn på miljövariabel {number}",
   "2dd3d423f65eafa9": "Ta bort miljövariabeln {name}",
   "1e4ace2e970af2e7": "Markera miljövariabeln {name} som känslig",
-  "7227b3a7adec0134": "Känslig, lagras separat",
-  "408874d82161c2c2": "värde",
   "49b6197b574e7531": "Värde för miljövariabel {number}",
   "82a90493beec7c75": "Känsliga värden lagras separat och skickas aldrig tillbaka till appen. Ange ett nytt värde för att byta namn på ett sparat värde eller göra det till klartext.",
-  "1d05138f674931f1": "Känsliga värden lagras separat och skickas aldrig tillbaka till appen.",
   "eba9e46770eb7fb4": "Projekt",
   "d992cab5a05435cd": "Enhet",
   "e8bc5b1efc024dab": "Åsidosatt för det här projektet. Visa var värdet kommer ifrån",
@@ -10079,13 +10283,13 @@
   "aea940c95ef946b1": "Aktivera {provider}",
   "74abd6f7968e9fe0": "Ta bort instansen {instanceId}",
   "eee76b40711fd902": "Drivrutin",
+  "c86ec4e91e80d4c6": "Kompatibel API-gateway",
   "21d0ef064eefa159": "Status",
   "c45028de5c2f6cbb": "Instansetikett",
   "ffbe05f2f405850a": "Användningsåtkomst",
   "40b7d767de71d529": "Användningsåtkomst för {provider}",
   "cf69675106e4bf46": "Konfiguration",
   "22078dd501ba3102": "Körmiljö",
-  "c86ec4e91e80d4c6": "Kompatibel API-gateway",
   "288c2d92df27a68c": "Modeller",
   "68a76cecbc1e0b6d": "Lägg till variabel",
   "e141c49816ed7a1f": "Åsidosatt för det här projektet",
@@ -10287,6 +10491,16 @@
   "b66d68c080ce9070": "Avbryt installationen",
   "5970e844f127f37f": "Ta bort nedladdad körmiljö",
   "b539d9ac22f1d10e": "Försök hämta konfigurationsstatus igen",
+  "1351665f9d8a9f28": "Skills and MCP servers",
+  "f0d74dc5284d51f6": "Skills: {available} (… on)",
+  "fdda9b9879a9ddfe": "Skills: {available} ({on} on)",
+  "99adaf5caeb90924": "MCP servers: {available} from T3 Code ({on} on)",
+  "aff885ff89976137": "MCP servers: {available} ({on} on)",
+  "2f32b6cf77e8f373": "Could not read MCP servers.",
+  "5fa2f44653f857a3": "MCP servers: ?",
+  "3361914a0bd57665": "MCP servers: …",
+  "4ebad3a0708124a9": "Skills",
+  "d11beda88dc3fc1a": "MCP servers",
   "75aa16ade5095511": "Hoppa över nu",
   "9d7fb2ec72ce9693": "Av",
   "2763012f6869f8d0": "Läs PR",
@@ -10561,7 +10775,6 @@
   "e5de50fce39b5756": "Körningen schemaläggs när fönstret stängs; ingen körning har startat än.",
   "825ace433c575c98": "Ingen körning startades för den här begäran.",
   "85997c1618130558": "Tomma platshållare: {fields}",
-  "986fcd365e71040f": "Rubriker",
   "ab5f7cd7f8d24e36": "Fråga",
   "4d3cc9f81db78869": "Brödtext (avkortad)",
   "4f1d3ffa2da32c93": "Brödtext",
@@ -10675,18 +10888,15 @@
   "aceef99b454c3fd2": "Kör kl.",
   "06c1387ed52a09c7": "på",
   "c252355a8f2e8f2d": "Kör var",
-  "a64cd4ce499fb678": "Aktiverad",
   "a8fad08ceff4e04f": "Inaktiverade uppgifter sparas men körs inte.",
   "af3bf76ebab013ff": "Sparad hemlighet, ange ett nytt värde för att ersätta den",
   "6d5cbb6a55929e77": "Inte angiven",
-  "6855de06fd5c0e7f": "Ange ett namn.",
   "eb91d60b57d46345": "Ange 1Password-kontot.",
   "67678fd68bb24d27": "Namnet måste innehålla minst en bokstav eller siffra.",
   "fe6fc15c3bb8022e": "Det finns redan en hemlighetsleverantör med det här namnet.",
   "0c816bce39329beb": "Redigera {label}",
   "02f531b974fc3dd5": "Lägg till en 1Password-leverantör",
   "acbf0b4710755dc1": "Personlig",
-  "bc714daca44e1826": "Spara ändringar",
   "787b3fff435313e4": [
     "Leverantörsvariabler på ",
     {
@@ -10725,15 +10935,6 @@
   ],
   "13d4f258e93f1dc1": "Anslut en miljö för att hantera de hemlighetsleverantörer som dess leverantörsvariabler läser från.",
   "88466f5a03be2419": "Inställning för hela miljön. Välj en miljö för att ändra den.",
-  "a3538ba5ca802bd7": [
-    "Ta bort ",
-    {
-      "i": 1,
-      "k": "_gt_value_1",
-      "v": "v"
-    },
-    "?"
-  ],
   "0d5b3b39f92c04e4": "Ta bort leverantör",
   "c52bdbe39649742c": [
     "Inget läser från ",
@@ -11331,6 +11532,24 @@
       "c": "AGENT_DEVICE_DAEMON_BASE_URL"
     },
     " är den här gatewayen."
+  ],
+  "4fb7617bbe26bbf4": "{count, plural, one {Also switches it for {count} other provider} other {Also switches it for {count} other providers}}",
+  "929e3ef9f12d9392": "Enable skill {name}",
+  "9caf4ddf4356e88f": "{count, plural, one {{count} skill} other {{count} skills}}",
+  "324555b3d835a3af": "Switches are locked: saving resends this project's own MCP servers, which needs permission to manage providers.",
+  "8557474c2b124706": "Switches are locked: saving resends this project's scripts, which needs permission to run commands.",
+  "d101b886bc2d3ca7": "Switches are locked: this connection can't change settings here.",
+  "8dc27ac2334d3ee4": "Skills each provider finds on this machine. Switching one off hides it from every provider that has a skill with that name.",
+  "8f184419cc3f2f99": "Could not read which providers can hide skills. Switches stay locked until it loads.",
+  "28033b3d8562fb2a": "No skills found.",
+  "232fbca30238e16c": [
+    "Off in ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " config"
   ],
   "d6152c288ef31ce7": "Kontrollerar ögonblicksbilder…",
   "03ba037132fb5daa": "Stöds inte på den här plattformen.",
@@ -12648,7 +12867,6 @@
   "b39ae97dcb01d891": "Detaljer om bakgrundspolicy",
   "7e3ed96c91b96428": "Återställ {title} till standard",
   "27cc3baf3f6c04b1": "Återställ åsidosättning till standard",
-  "21a440a3cf8b9e8d": "Återställ till ärvt värde",
   "386e2a06d51a833b": "Den här anslutningen saknar behörighet att ändra inställningar i den primära miljön.",
   "685224e7178f4db7": "Återanslut den valda miljön för att ändra inställningen.",
   "cf4b285ffd971f80": "Inställning för hela miljön. Välj en miljö för att ändra den.",
@@ -12829,6 +13047,12 @@
   "e6fd69a8a3bb69e2": "modell api api-nyckel openai openrouter anthropic ollama lm studio anpassad slutpunkt bas-url trådtitlar commit-meddelanden",
   "f2b07faba1229ce7": "Intervall för hälsokontroll",
   "5c9dc9970db79fe2": "uppdatera tillgänglighet versioner autentiseringsstatus modeller bakgrundskontroller sekunder av",
+  "4eac2e49f95a0069": "T3 Code MCP servers",
+  "741ee8909ea4547a": "mcp model context protocol tools servers add stdio http command url headers environment",
+  "e0f17c3a5a305850": "new mcp tool server",
+  "b75bcd92b0ceed74": "Provider MCP servers",
+  "1b1fe04c2c95dde9": "mcp config file claude codex opencode native servers",
+  "a148bbb0cebe78dc": "skill SKILL.md agent skills disable enable hide",
   "056ba6a180d114b5": "tillåt inaktivera aktivera öppna styr förhandsvisning verktyg sessioner projekt åsidosätt",
   "345075be6cacc171": "enhetsvärdar ssh fjärr mac mini identitet nyckel anslutning eas expo moln simlock pool gateway lokala simulatorer",
   "a6b742430b05d6cc": "Agenter kan använda enheter",
@@ -13283,7 +13507,6 @@
   "9b84232a3f71dae1": "Vissa miljöer kunde inte rapportera användning",
   "004d25875c02d3eb": "Genomsöker…",
   "1210d5c3d0cf203b": "Klar",
-  "9b0277205d8a9b04": "Alla leverantörer",
   "31fd849033990734": "Inga leverantörer",
   "0d4d01729dabc81e": "{count, plural, one {{count} leverantör} other {{count} leverantörer}}",
   "19ace67a44293eba": "Användning",
@@ -13309,7 +13532,6 @@
   "e051bdc6c63a0b4b": "Inga miljöer anslutna.",
   "b11af3f3da3d494e": "Summorna är ofullständiga medan valda miljöer genomsöks.",
   "8062808b87ce6032": "Modellpriser",
-  "cf5409d12fc3f53b": "Alla leverantörer",
   "55e99aaf3d0e6af4": "Priserna har inte lästs in",
   "ed447281261f2d0e": "Skrivskyddad åtkomst",
   "67633defded66bf7": "Ange ett modell-id.",

@@ -1,11 +1,15 @@
 # MCP servers and skills
 
 T3 Code can add MCP servers to the agent sessions on an environment and hide skills from its
-agents. There's no settings page for this yet. Ask an agent to add a server: it asks you for any key
-in a private card, and T3 Code keeps the key in its secret store, never in settings.json. You can also edit
-the environment's `<t3-home>/userdata/settings.json` (`~/.t3/userdata/settings.json` by default)
-yourself. T3 Code reads the file as soon as it's saved. Agent sessions get the change when they
-next start.
+agents. Manage them in **Settings → MCP servers** and **Settings → Skills**, or ask an agent to add
+a server: it asks you for any key in a private card. Either way T3 Code keeps keys in its secret
+store, never in settings.json. You can also edit the environment's `<t3-home>/userdata/settings.json`
+(`~/.t3/userdata/settings.json` by default) yourself. T3 Code reads the file as soon as it's saved.
+Agent sessions get the change when they next start.
+
+Both pages work on one environment at a time, and the provider filter narrows them to one agent.
+Each provider in **Settings → Providers** shows how many skills and MCP servers it has, with links
+to these pages.
 
 If the file isn't valid JSON or holds a value T3 Code can't read, T3 Code runs on default settings
 until the file is fixed. The server log says what it couldn't read.
@@ -48,16 +52,25 @@ them; an ACP agent that doesn't support URL servers gets only the command ones. 
 them only when T3 Code starts the OpenCode server, not on one set by URL. Muse Code and Pi aren't
 supported yet.
 
+**Settings → MCP servers** also lists the servers Claude, Codex, Cursor and OpenCode load from their
+own config, read-only, with the file each comes from. Change those in the agent's own config. Values
+that look like keys or tokens are hidden from the listed commands, and URLs show without their query
+string.
+
 ## Skills
 
+**Settings → Skills** lists the skills each agent finds on the environment. Switching one off adds it
+to `"disabledSkills"`, which hides it from every agent that has a skill with that name. In the file,
 `"disabledSkills": ["grill-me"]` hides those skills from agents on the environment. Use each skill's
 exact name. Only Claude, Codex and OpenCode apply it; other agents have no way to hide one skill, so they
 can still use it.
 
 ## Per project
 
-Ask an agent to add a server for one project only, or to switch one off there. In the file,
-`projectSettingsOverrides`, keyed by project id, changes these for one project:
+Open the project in **Settings → Projects** to see its **MCP servers** and **Skills**: servers and
+skills defined in the project's own files, and switches that apply only to that project. You can add
+a server for the project only, switch an environment server off there, or ask an agent to do either.
+In the file, `projectSettingsOverrides`, keyed by project id, changes these for one project:
 
 ```json
 {

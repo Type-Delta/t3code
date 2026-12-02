@@ -3193,8 +3193,32 @@
   "a1c2e064ead9e88d": "新しいスレッドを開始できませんでした",
   "c9f0735ef91f895b": "プロジェクトはまだ利用できます。もう一度下書きを開いてみてください。",
   "b3036052b23a9f21": "リンクを開けませんでした",
+  "0a26f6a4bd6400ef": "Reconnect {label} to see its MCP servers.",
+  "05edb8636f2c14ee": "Connect an environment to see its MCP servers.",
+  "3f4767f4fd91d163": [
+    "Showing servers for ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    ". Choose All projects to manage machine-wide servers."
+  ],
+  "8a32a6dd12b45702": [
+    "Changes apply to the checkout at ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    ". Choose a checkout to edit another."
+  ],
   "d504f8f37caf6483": "プロバイダーを設定するには {label} に再接続してください。",
   "c8380bf9638c2156": "プロバイダーを設定するには環境を接続してください。",
+  "4ee04ee866aa1057": "Reconnect {label} to see its skills.",
+  "e1b7b247ac535828": "Connect an environment to see its skills.",
+  "bdaca966f3a33156": "Showing skills for {project}. Choose All projects to manage machine-wide skills.",
+  "63851d82d3f044e0": "Changes apply to the checkout at {path}. Choose a checkout to edit another.",
   "8c1bb7953bdeb59b": "{title} には対応する環境が必要です。続行するには環境を選択してください。",
   "c83f08486162e679": "{title} には対応する環境が必要です。続行するには環境を接続または更新してください。",
   "93723f58bafe1568": "{title} は選択したターゲットでは利用できません。続行するには所有するスコープを選択してください。",
@@ -3962,6 +3986,7 @@
   "690690bf818d6f66": "Clipboard API を利用できません。",
   "4967584e8d0fb1c2": "メディアをプレビュー",
   "67589dd912eacb7c": "統合ブラウザーで開く",
+  "4bd2f44a35e591ca": "システムのブラウザーで開く",
   "5807c08e225c6b3d": "ダウンロード",
   "a3c98d4c4b24cecb": "{label} のファイルオプション",
   "3a04583c8500e23d": "図を表示",
@@ -5037,7 +5062,6 @@
   "cdfced17f0576311": "別の承認が届いたため、メッセージは送信されませんでした。",
   "08a5b53649784fe8": "{count, plural, other {プロンプトが {limit} 文字の上限を {excess} 文字超えています。送信する前に短くするか分割してください。}}",
   "507265b36dfc57fd": "スナップショットのコピーには安全なブラウザー接続が必要です。",
-  "4bd2f44a35e591ca": "システムのブラウザーで開く",
   "202e13f15a3dcd30": "リンクをコピー",
   "43a6b223ae5160ed": "スレッドにリンク",
   "986951276ab5723d": "スレッドからリンクを解除",
@@ -9670,6 +9694,122 @@
   ],
   "e4ce6083eb687827": "キーをローテーション",
   "ce55ec7b8fe8210c": "キーを無効化",
+  "6855de06fd5c0e7f": "名前を入力してください。",
+  "1002fa325e0b1195": "Use up to 48 lowercase letters, digits, - or _, starting with a letter. t3-code and t3-code-direct are reserved.",
+  "2bb5d9c2d7c664d6": "Another server already uses this name.",
+  "991e801362842b57": "Enter the command that starts the server.",
+  "c36ede68e9234977": "Enter the server's URL.",
+  "c08f38c7b90784bd": "Enter a full URL, such as https://example.com/mcp.",
+  "4c8673b974aff74c": "Add MCP server",
+  "720e8dc5ce0bae64": "Agents see its tools under this name.",
+  "616d1728f8de2a26": "Local command (stdio)",
+  "a0666e054b8e9424": "Remote URL (HTTP)",
+  "36996e84011eec18": "Environment variables",
+  "986fcd365e71040f": "ヘッダー",
+  "7bad08db36f4ddc0": "Add variable",
+  "30470edfa7b01663": "Add header",
+  "d1dc074d97d95a4c": "Variable name {number}",
+  "9eea04ae28905a94": "Header name {number}",
+  "71e0c049155f4a90": "Stored secret",
+  "9614fee76d9cae78": "Value of {name}",
+  "408874d82161c2c2": "値",
+  "6216467f7bd575cb": "Mark {name} as sensitive",
+  "7227b3a7adec0134": "機密情報、個別に保存",
+  "2b780310e8d6d3ee": "This name is already used above.",
+  "1162e05aea117ee7": "Sensitive values are stored separately and never returned to the app. Enter a new value to replace a saved one.",
+  "1d05138f674931f1": "機密の値は個別に保存され、アプリに返されることはありません。",
+  "bc714daca44e1826": "変更を保存",
+  "2f130a0cfd0a6c69": "Add server",
+  "92e6ede7404ee21c": "Local command (stdio)",
+  "b495644ed0b5f2de": "Remote URL (HTTP)",
+  "5772a96c29d1b1e0": "Arguments",
+  "dd482e161b4271a9": "One argument per line.",
+  "dc634d8a4725cea7": "URL",
+  "a64cd4ce499fb678": "有効",
+  "40caa20c3d94c8c2": "Enable MCP server {name}",
+  "2f7576261a7ebfb4": "project",
+  "6f38380cf5e86787": "local",
+  "002bfe4785918ebb": "Off",
+  "2e470bf7ea109e5a": "MCP servers give agents extra tools. Add servers here to hand them to every provider that supports it; servers in a provider's own config are listed below and stay as they are.",
+  "27b44316eab62b46": "Add server",
+  "55c9030e856da376": [
+    "Every ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " session gets the servers that are on."
+  ],
+  "5c5cae5e7d09dd41": [
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " doesn't take T3 Code's servers, so none of these reach it."
+  ],
+  "3c5275dd8b173042": [
+    "Every session gets the servers that are on, except on",
+    " ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    ", which can't take them."
+  ],
+  "9fed54b00abdd243": "Every session of every provider gets the servers that are on.",
+  "0fa1b6a20d72aeb9": "No servers yet.",
+  "abd348315abced8d": "Saved on this environment and handed to every provider that supports it.",
+  "dc5537de0a1c4595": [
+    "Could not read the providers' MCP config: ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    }
+  ],
+  "22e364a669ecaf44": "Reading provider config…",
+  "2ed19d07fdca39d0": "No providers on this environment.",
+  "baf05e49a488bc49": [
+    "No project MCP servers in ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    "'s config."
+  ],
+  "3ad02309a7fb4e15": [
+    "No MCP servers in ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    "'s config."
+  ],
+  "ce277a8c8180fff7": [
+    "T3 Code can't read MCP config for",
+    " ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    "."
+  ],
+  "a3538ba5ca802bd7": [
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " を削除しますか？"
+  ],
+  "4d4624ba9502bd1b": "New sessions stop getting its tools. Its stored secrets are deleted.",
+  "a32fc6c5a36b6a95": "Remove server",
   "b8c82ba62b34f0e4": "マイク (優先順)",
   "9fe08946d6dbd618": "保存済みのマイク",
   "8101bb8e3c7427bf": "{name} を上へ移動",
@@ -9831,6 +9971,18 @@
   "cd2acbace965052d": "1〜2 文字の英字または数字。",
   "fc10b8da35c8560e": "または任意の絵文字を貼り付け",
   "4051af9bdf152942": "アイコンを保存",
+  "724baefb1716842b": "MCP servers",
+  "520ee991c21e5fea": "This project",
+  "90cf137b589a95b1": "Follow the environment for {name}",
+  "21a440a3cf8b9e8d": "継承された値にリセット",
+  "a543e93381a27083": "Enable MCP server {name} in this project",
+  "fafe64a3113e3f87": "Replaces environment server",
+  "637c967123259916": "T3 Code's servers as new threads in this project get them, and servers the project's provider config adds.",
+  "c3c9c52621aaf44b": "T3 Code servers",
+  "22463194a8ae51a8": "Add project server",
+  "188530196ef9fdc0": "No servers. Add one here for this project only, or in MCP settings for every project.",
+  "ef81172f9d05596e": "From provider config",
+  "b7664308b45f9eb4": "Only threads in this project get it. A server named like one from MCP settings replaces it here.",
   "6b35c88472cde70a": "Git リポジトリ",
   "3dfe25dfe70c88e9": "フォルダー",
   "2eef8f0c67ab3cdd": "見つかりません",
@@ -9892,6 +10044,58 @@
   "d2ad2df4c015f417": "グループ化ルールは、各チェックアウトがサイドバーのどのプロジェクトグループに入るかを決めます。変更すると、チェックアウトが別のプロジェクトに移動することがあります。",
   "0bdf6ae2117b6c23": "設定が見つかりませんか？上でこのプロジェクトを選択したまま、他の設定ページに移動できます。",
   "3310e10f1efdc9bd": "アイコンを選択",
+  "99bb5c2c9455d383": [
+    "MCP servers and skills below are for",
+    " ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " ·",
+    " ",
+    {
+      "i": 2,
+      "k": "_gt_value_2",
+      "v": "v"
+    },
+    ". Pick another checkout above to see its own."
+  ],
+  "db3e6f7adf88b62b": "Inherited",
+  "2f414b33f2e295f5": "Project override",
+  "38b39a7cb86b8aac": "Reset {name} to the environment setting",
+  "122917dbb2973de1": "Reset to the environment setting",
+  "f641d6405c63d1c1": "Enable skill {name} in this project",
+  "879011a831821772": "Skills in this project. A switch here applies to this project only.",
+  "4a83824746da9bf5": "Loading providers…",
+  "99ac772b56c8369e": "No enabled providers on this environment.",
+  "5a38d6f0563a03a2": "No project skills found.",
+  "44197aecf31cd47f": [
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " can't hide skills, so they all stay available to it."
+  ],
+  "fa3606a41be1d342": [
+    "Scanning this project with ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    "…"
+  ],
+  "ee944ed7adbc7b61": [
+    "Can't list project skills for ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    "."
+  ],
   "a9cb97fca6a6576b": "作成コマンド",
   "90f45a354884ccdd": "削除コマンド",
   "0cdc8cdbed3e5eae": "ワークツリーレイアウト",
@@ -9985,6 +10189,8 @@
   ],
   "a11d2816a2b3106c": "サインイン用のターミナルを読み込んでいます…",
   "b2f7638eb3def111": "最後の localhost のページが読み込まれない場合は、その URL 全体をここに貼り付けてください。",
+  "9b0277205d8a9b04": "すべてのプロバイダー",
+  "cf5409d12fc3f53b": "すべてのプロバイダー",
   "6be86a17d8d0a4d7": "更新中",
   "a9e6030663c96f18": "{version} をインストール",
   "a25ef497af7e6835": "再インストール",
@@ -9995,11 +10201,8 @@
   "62ad8c327190bfac": "環境変数名 {number}",
   "2dd3d423f65eafa9": "環境変数 {name} を削除",
   "1e4ace2e970af2e7": "環境変数 {name} を機密としてマーク",
-  "7227b3a7adec0134": "機密情報、個別に保存",
-  "408874d82161c2c2": "値",
   "49b6197b574e7531": "環境変数の値 {number}",
   "82a90493beec7c75": "機密の値は個別に保存され、アプリに返されることはありません。保存済みの値の名前を変更したり、プレーンテキストにしたりするには、新しい値を入力してください。",
-  "1d05138f674931f1": "機密の値は個別に保存され、アプリに返されることはありません。",
   "eba9e46770eb7fb4": "プロジェクト",
   "d992cab5a05435cd": "デバイス",
   "e8bc5b1efc024dab": "このプロジェクトで上書きされています。値の取得元を表示",
@@ -10023,13 +10226,13 @@
   "aea940c95ef946b1": "{provider} を有効にする",
   "74abd6f7968e9fe0": "インスタンス {instanceId} を削除",
   "eee76b40711fd902": "ドライバー",
+  "c86ec4e91e80d4c6": "互換 API ゲートウェイ",
   "21d0ef064eefa159": "ステータス",
   "c45028de5c2f6cbb": "インスタンスのラベル",
   "ffbe05f2f405850a": "使用状況へのアクセス",
   "40b7d767de71d529": "{provider} の使用状況へのアクセス",
   "cf69675106e4bf46": "セットアップ",
   "22078dd501ba3102": "ランタイム",
-  "c86ec4e91e80d4c6": "互換 API ゲートウェイ",
   "288c2d92df27a68c": "モデル",
   "68a76cecbc1e0b6d": "変数を追加",
   "e141c49816ed7a1f": "このプロジェクトで上書きされています",
@@ -10231,6 +10434,16 @@
   "b66d68c080ce9070": "インストールをキャンセル",
   "5970e844f127f37f": "ダウンロードしたランタイムを削除",
   "b539d9ac22f1d10e": "セットアップのステータスを再試行",
+  "1351665f9d8a9f28": "Skills and MCP servers",
+  "f0d74dc5284d51f6": "Skills: {available} (… on)",
+  "fdda9b9879a9ddfe": "Skills: {available} ({on} on)",
+  "99adaf5caeb90924": "MCP servers: {available} from T3 Code ({on} on)",
+  "aff885ff89976137": "MCP servers: {available} ({on} on)",
+  "2f32b6cf77e8f373": "Could not read MCP servers.",
+  "5fa2f44653f857a3": "MCP servers: ?",
+  "3361914a0bd57665": "MCP servers: …",
+  "4ebad3a0708124a9": "Skills",
+  "d11beda88dc3fc1a": "MCP servers",
   "75aa16ade5095511": "今はスキップ",
   "9d7fb2ec72ce9693": "オフ",
   "2763012f6869f8d0": "PR の読み取り",
@@ -10502,7 +10715,6 @@
   "e5de50fce39b5756": "期間が終了したときに実行される予定です。まだ実行は開始されていません。",
   "825ace433c575c98": "このリクエストでは実行が開始されませんでした。",
   "85997c1618130558": "空のプレースホルダー: {fields}",
-  "986fcd365e71040f": "ヘッダー",
   "ab5f7cd7f8d24e36": "クエリ",
   "4d3cc9f81db78869": "本文 (切り詰め)",
   "4f1d3ffa2da32c93": "本文",
@@ -10616,18 +10828,15 @@
   "aceef99b454c3fd2": "実行時刻",
   "06c1387ed52a09c7": "毎週",
   "c252355a8f2e8f2d": "実行間隔",
-  "a64cd4ce499fb678": "有効",
   "a8fad08ceff4e04f": "無効にしたタスクは保存されたままですが、実行されません。",
   "af3bf76ebab013ff": "保存済みのシークレットです。置き換えるには新しい値を入力してください",
   "6d5cbb6a55929e77": "未設定",
-  "6855de06fd5c0e7f": "名前を入力してください。",
   "eb91d60b57d46345": "1Password アカウントを入力してください。",
   "67678fd68bb24d27": "名前には英字か数字を 1 文字以上含めてください。",
   "fe6fc15c3bb8022e": "この名前のシークレットプロバイダーはすでに存在します。",
   "0c816bce39329beb": "{label} を編集",
   "02f531b974fc3dd5": "1Password プロバイダーを追加",
   "acbf0b4710755dc1": "個人",
-  "bc714daca44e1826": "変更を保存",
   "787b3fff435313e4": [
     {
       "i": 1,
@@ -10665,14 +10874,6 @@
   ],
   "13d4f258e93f1dc1": "プロバイダー変数の読み取り元となるシークレットプロバイダーを管理するには、環境に接続してください。",
   "88466f5a03be2419": "環境全体の設定です。変更するには環境を選択してください。",
-  "a3538ba5ca802bd7": [
-    {
-      "i": 1,
-      "k": "_gt_value_1",
-      "v": "v"
-    },
-    " を削除しますか？"
-  ],
   "0d5b3b39f92c04e4": "プロバイダーを削除",
   "c52bdbe39649742c": [
     {
@@ -11269,6 +11470,24 @@
       "c": "AGENT_DEVICE_DAEMON_AUTH_TOKEN"
     },
     " を使用します。"
+  ],
+  "4fb7617bbe26bbf4": "{count, plural, one {Also switches it for {count} other provider} other {Also switches it for {count} other providers}}",
+  "929e3ef9f12d9392": "Enable skill {name}",
+  "9caf4ddf4356e88f": "{count, plural, one {{count} skill} other {{count} skills}}",
+  "324555b3d835a3af": "Switches are locked: saving resends this project's own MCP servers, which needs permission to manage providers.",
+  "8557474c2b124706": "Switches are locked: saving resends this project's scripts, which needs permission to run commands.",
+  "d101b886bc2d3ca7": "Switches are locked: this connection can't change settings here.",
+  "8dc27ac2334d3ee4": "Skills each provider finds on this machine. Switching one off hides it from every provider that has a skill with that name.",
+  "8f184419cc3f2f99": "Could not read which providers can hide skills. Switches stay locked until it loads.",
+  "28033b3d8562fb2a": "No skills found.",
+  "232fbca30238e16c": [
+    "Off in ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " config"
   ],
   "d6152c288ef31ce7": "スナップショットを確認しています…",
   "03ba037132fb5daa": "このプラットフォームでは対応していません。",
@@ -12583,7 +12802,6 @@
   "b39ae97dcb01d891": "バックグラウンドポリシーの詳細",
   "7e3ed96c91b96428": "{title} をデフォルトにリセット",
   "27cc3baf3f6c04b1": "上書きをデフォルトにリセット",
-  "21a440a3cf8b9e8d": "継承された値にリセット",
   "386e2a06d51a833b": "この接続にはプライマリ環境の設定を変更する権限がありません。",
   "685224e7178f4db7": "この設定を変更するには、選択した環境に再接続してください。",
   "cf4b285ffd971f80": "環境全体の設定です。変更するには環境を選択してください。",
@@ -12764,6 +12982,12 @@
   "e6fd69a8a3bb69e2": "モデル API APIキー OpenAI OpenRouter Anthropic Ollama LM Studio カスタム エンドポイント ベース URL スレッドタイトル コミットメッセージ model api",
   "f2b07faba1229ce7": "ヘルスチェックの間隔",
   "5c9dc9970db79fe2": "更新 可用性 バージョン 認証状態 モデル バックグラウンド プローブ 秒 オフ refresh",
+  "4eac2e49f95a0069": "T3 Code MCP servers",
+  "741ee8909ea4547a": "mcp model context protocol tools servers add stdio http command url headers environment",
+  "e0f17c3a5a305850": "new mcp tool server",
+  "b75bcd92b0ceed74": "Provider MCP servers",
+  "1b1fe04c2c95dde9": "mcp config file claude codex opencode native servers",
+  "a148bbb0cebe78dc": "skill SKILL.md agent skills disable enable hide",
   "056ba6a180d114b5": "許可 無効 有効 開く 操作 プレビュー ツール セッション プロジェクト 上書き preview",
   "345075be6cacc171": "デバイス ホスト SSH リモート Mac mini ID キー 接続 EAS Expo クラウド simlock プール ゲートウェイ ローカル シミュレーター device hosts",
   "a6b742430b05d6cc": "エージェントによるデバイスの使用",
@@ -13218,7 +13442,6 @@
   "9b84232a3f71dae1": "一部の環境で使用量を報告できませんでした",
   "004d25875c02d3eb": "スキャン中…",
   "1210d5c3d0cf203b": "準備完了",
-  "9b0277205d8a9b04": "すべてのプロバイダー",
   "31fd849033990734": "プロバイダーなし",
   "0d4d01729dabc81e": "{count, plural, other {{count} 個のプロバイダー}}",
   "19ace67a44293eba": "使用量",
@@ -13244,7 +13467,6 @@
   "e051bdc6c63a0b4b": "接続されている環境はありません。",
   "b11af3f3da3d494e": "選択した環境のスキャン中は、合計は一部のみです。",
   "8062808b87ce6032": "モデルの価格",
-  "cf5409d12fc3f53b": "すべてのプロバイダー",
   "55e99aaf3d0e6af4": "価格が読み込まれていません",
   "ed447281261f2d0e": "読み取り専用アクセス",
   "67633defded66bf7": "モデル ID を入力してください。",

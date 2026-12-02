@@ -64,6 +64,7 @@ import {
   seedRowsDraft,
 } from "./ProviderSettingsForm";
 import { ProviderModelsSection } from "./ProviderModelsSection";
+import { ProviderToolsStatusRow } from "./ProviderToolsStatusRow";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
 import { ProviderAccentColorPicker } from "./ProviderAccentColorPicker";
 import { RedactedSensitiveText } from "./RedactedSensitiveText";
@@ -1551,6 +1552,13 @@ export function ProviderInstanceCard({
     <>
       <SettingsSection title={displayName} icon={titleIconNode} headerAction={editorHeaderAction}>
         <SettingsRow title={gt("Status")} status={statusContent} />
+        {environmentId !== undefined && liveProvider ? (
+          <ProviderToolsStatusRow
+            environmentId={environmentId}
+            instanceId={instanceId}
+            skills={liveProvider.skills}
+          />
+        ) : null}
         <SettingsRow
           title={gt("Display name")}
           control={

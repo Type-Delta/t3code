@@ -197,3 +197,63 @@ export class AgentToolsListError extends Schema.TaggedError<AgentToolsListError>
     cause: Schema.optional(Schema.Defect()),
   },
 ) {}
+
+// ── Inventory ────────────────────────────────────────────────────────
+
+export const ToolsInventoryInput = Schema.Struct({
+  /** Also read the project's own config files, from its workspace root. Without one: the machine's. */
+  projectId: Schema.optional(ProjectId),
+});
+export type ToolsInventoryInput = typeof ToolsInventoryInput.Type;
+
+/**
+ * Where a provider's own MCP server is defined. `user` is the machine-wide config, `project` a
+ * file in the project, `local` the provider's per-project entry kept outside the repo (Claude's
+ * `projects[<path>]` in `~/.claude.json`).
+ */
+export const NativeMcpServerScope = Schema.Literals(["user", "project", "local"]);
+export type NativeMcpServerScope = typeof NativeMcpServerScope.Type;
+
+/** An MCP server a provider loads from its own config. T3 only reads these files. */
+export const NativeMcpServer = Schema.Struct({
+  name: Schema.String,
+  scope: NativeMcpServerScope,
+  /** Absolute path of the config file that defines it. */
+  source: Schema.String,
+  transport: Schema.Literals(["stdio", "http", "sse"]),
+  /** Its command line or URL, never an env or header value. */
+  summary: Schema.String,
+  /** False when the provider's own config switches it off. */
+  enabled: Schema.Boolean,
+});
+export type NativeMcpServer = typeof NativeMcpServer.Type;
+
+export const ToolsInventoryProvider = Schema.Struct({
+  instanceId: ProviderInstanceId,
+  /** T3 can read this provider's own MCP config; false means `nativeMcpServers` is always empty. */
+  nativeMcpSupported: Schema.Boolean,
+  /** Machine servers always; with a project, also the project's `project` and `local` ones. */
+  nativeMcpServers: Schema.Array(NativeMcpServer),
+  /** Each session gets T3's own `mcpServers` from settings. */
+  receivesT3McpServers: Schema.Boolean,
+  /** The provider applies `disabledSkills`; elsewhere a skill stays usable. */
+  appliesDisabledSkills: Schema.Boolean,
+  /** Set when reading this provider's config failed; the servers read before it still show. */
+  error: Schema.optionalKey(Schema.String),
+});
+export type ToolsInventoryProvider = typeof ToolsInventoryProvider.Type;
+
+export const ToolsInventory = Schema.Struct({
+  /** The project's workspace root that project files were read from, when a project was given. */
+  projectRoot: Schema.optionalKey(Schema.String),
+  providers: Schema.Array(ToolsInventoryProvider),
+});
+export type ToolsInventory = typeof ToolsInventory.Type;
+
+export class ToolsInventoryError extends Schema.TaggedError<ToolsInventoryError>()(
+  "ToolsInventoryError",
+  {
+    message: TrimmedNonEmptyString,
+    cause: Schema.optional(Schema.Defect()),
+  },
+) {}

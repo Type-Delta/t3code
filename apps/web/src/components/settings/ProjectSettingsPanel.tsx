@@ -17,7 +17,7 @@ import {
 import { Navigate, useLocation, useNavigate } from "@tanstack/react-router";
 import { InfoIcon, Trash2Icon } from "lucide-react";
 import { lazy, Suspense, useRef, useState, type ReactNode } from "react";
-import { T, useGT, useMessages } from "gt-react";
+import { T, useGT, useMessages, Var } from "gt-react";
 
 import { useComposerDraftStore } from "../../composerDraftStore";
 import { releaseProjectDraftUploads } from "../../lib/composerDraftUploads";
@@ -53,6 +53,8 @@ import {
 } from "./ProjectFaviconPickerDialog";
 import { ProjectActionsSettings } from "./ProjectActionsSettings";
 import { ProjectDefaultsSettings } from "./ProjectDefaultsSettings";
+import { ProjectMcpSection } from "./ProjectMcpSection";
+import { ProjectSkillsSection } from "./ProjectSkillsSection";
 import { ProjectRepositoriesSettings } from "./ProjectRepositoriesSettings";
 import { ProjectWorktreeLayoutSettings } from "./ProjectWorktreeLayoutSettings";
 import {
@@ -350,6 +352,17 @@ function ProjectDetail({
     savingFaviconRef.current = false;
     setIsSavingFavicon(false);
   };
+
+  // MCP servers and skills are read per checkout; show the first one that can answer.
+  const toolsMember =
+    group.memberProjects.find(
+      (member) =>
+        member.environmentId === primaryEnvironmentId &&
+        environmentById.get(member.environmentId)?.connection.phase === "connected",
+    ) ??
+    group.memberProjects.find(
+      (member) => environmentById.get(member.environmentId)?.connection.phase === "connected",
+    );
 
   const hasMultipleCheckouts = group.memberProjects.length > 1;
   const canResetScratchTitle =
@@ -693,6 +706,32 @@ function ProjectDetail({
         </SettingsSection>
         <ProjectDefaultsSettings category="project" />
         <ProjectActionsSettings />
+        {toolsMember ? (
+          <>
+            {hasMultipleCheckouts ? (
+              <p className="-mb-4 px-3 text-xs text-muted-foreground sm:px-4">
+                <T>
+                  MCP servers and skills below are for{" "}
+                  <Var>{toolsMember.environmentLabel ?? toolsMember.environmentId}</Var> ·{" "}
+                  <Var>{toolsMember.workspaceRoot}</Var>. Pick another checkout above to see its
+                  own.
+                </T>
+              </p>
+            ) : null}
+            <ProjectMcpSection
+              key={`mcp:${toolsMember.environmentId}:${toolsMember.id}`}
+              environmentId={toolsMember.environmentId}
+              projectId={toolsMember.id}
+              workspaceRoot={toolsMember.workspaceRoot}
+            />
+            <ProjectSkillsSection
+              key={`skills:${toolsMember.environmentId}:${toolsMember.id}`}
+              environmentId={toolsMember.environmentId}
+              projectId={toolsMember.id}
+              workspaceRoot={toolsMember.workspaceRoot}
+            />
+          </>
+        ) : null}
         <ProjectRepositoriesSettings members={group.memberProjects} />
         <ProjectWorktreeLayoutSettings members={group.memberProjects} />
         {checkoutChoices}

@@ -1022,6 +1022,18 @@ Dictation fills unused dictionary slots with 100 ranked developer terms. Project
 
 **Last updated:** 2026-12-02
 
+### DL074 — MCP servers and Skills settings pages
+
+Upstream manages T3's own MCP servers and skill switches only through agents or `settings.json` (#45175, #45362). The fork adds **Settings → MCP servers** and **Settings → Skills** for one environment at a time, with a provider filter. T3's own servers can be added, edited, switched off and removed there; sensitive variables go through upstream's secret store, and renames carry `storedAs` so a kept secret moves with the server. Skills switch through upstream's `disabledSkills`. Each project's settings view gets **MCP servers** and **Skills** sections that edit the project's override entry, and selecting a project in the settings scope shows the same sections on the dedicated pages. Provider cards show skill and MCP counts linking to the filtered pages.
+
+A read-only `tools.inventory` RPC lists the servers Claude, Codex, Cursor and OpenCode load from their own config files (user, project and Claude's per-project `local` entries) and reports which providers receive T3's servers or apply `disabledSkills`. It keeps upstream's rule that T3 never writes provider config. Summaries drop URL userinfo and queries and mask credential-like arguments, and reads skip non-regular files and files over 1 MiB. Controls lock while their save is in flight, because a project override entry and `disabledSkills` are replaced whole, and they are gated on the scopes their actual patch needs. Retire this entry if upstream ships its own settings UI for these.
+
+**Implementation evidence:** `packages/contracts/src/agentTools.ts` (Inventory) and `rpc.ts`, `apps/server/src/mcp/nativeMcpInventory.ts` and its test, the `tools.inventory` handler in `apps/server/src/ws.ts`, `packages/client-runtime/src/state/server.ts` (`toolsInventory`), and in `apps/web/src`: `routes/_chat.settings.{mcp,skills}.tsx` and `components/settings/{McpSettings,McpServerEditorDialog,ProjectMcpSection,SkillsSettings,ProjectSkillsSection,ProviderFilterSelect,ProviderToolsStatusRow}.tsx` with `mcpSettings.logic.ts` and `skillsSettings.logic.ts` and their tests.
+
+**Recorded validation:** On 2026-12-02 the inventory, MCP-logic and skills-logic suites pass (40 tests); the OpenCode last-definition case fails without its fix. In a paired web client against dev state, a stdio server with a sensitive variable was added, renamed (the stored secret moved to the new name), switched off and removed (its secret deleted). A fixture project's `.mcp.json`, Codex `config.toml` (inline table, multiline arrays, `enabled = false`) and OpenCode JSONC rows showed with env and header values absent, a masked `--api-key` and a URL without userinfo or query. Project server and skill overrides were written, reset to inherit and cleared, the provider-card links opened the filtered pages, selecting a project in the settings scope showed the project sections, and the pages had no horizontal overflow at 390 px. With the server paused mid-save, both project sections' switches stayed locked until the write landed.
+
+**Last updated:** 2026-12-02
+
 ## Sync Checklist
 
 Project-specific checks every upstream sync runs, in addition to the full test suite, lint, typecheck, builds, and a smoke test of upstream and fork features.

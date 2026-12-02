@@ -3194,8 +3194,32 @@
   "a1c2e064ead9e88d": "Не удалось начать новый тред",
   "c9f0735ef91f895b": "Проект всё ещё доступен. Попробуйте снова открыть черновик.",
   "b3036052b23a9f21": "Не удалось открыть ссылку",
+  "0a26f6a4bd6400ef": "Reconnect {label} to see its MCP servers.",
+  "05edb8636f2c14ee": "Connect an environment to see its MCP servers.",
+  "3f4767f4fd91d163": [
+    "Showing servers for ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    ". Choose All projects to manage machine-wide servers."
+  ],
+  "8a32a6dd12b45702": [
+    "Changes apply to the checkout at ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    ". Choose a checkout to edit another."
+  ],
   "d504f8f37caf6483": "Переподключите {label}, чтобы настроить его провайдеров.",
   "c8380bf9638c2156": "Подключите окружение, чтобы настроить его провайдеров.",
+  "4ee04ee866aa1057": "Reconnect {label} to see its skills.",
+  "e1b7b247ac535828": "Connect an environment to see its skills.",
+  "bdaca966f3a33156": "Showing skills for {project}. Choose All projects to manage machine-wide skills.",
+  "63851d82d3f044e0": "Changes apply to the checkout at {path}. Choose a checkout to edit another.",
   "8c1bb7953bdeb59b": "Для «{title}» нужно поддерживающее окружение. Выберите его, чтобы продолжить.",
   "c83f08486162e679": "Для «{title}» нужно поддерживающее окружение. Подключите или обновите окружение, чтобы продолжить.",
   "93723f58bafe1568": "«{title}» недоступно для выбранной цели. Выберите область, к которой оно относится.",
@@ -3965,6 +3989,7 @@
   "690690bf818d6f66": "API буфера обмена недоступен.",
   "4967584e8d0fb1c2": "Предпросмотр медиа",
   "67589dd912eacb7c": "Открыть во встроенном браузере",
+  "4bd2f44a35e591ca": "Открыть в системном браузере",
   "5807c08e225c6b3d": "Скачать",
   "a3c98d4c4b24cecb": "Параметры файла {label}",
   "3a04583c8500e23d": "Показать диаграмму",
@@ -5046,7 +5071,6 @@
   "cdfced17f0576311": "Пришло другое подтверждение, поэтому ваше сообщение не отправлено.",
   "08a5b53649784fe8": "{count, plural, one {Промпт превышает лимит в {limit} символов на {excess} символ. Сократите или разделите его перед отправкой.} few {Промпт превышает лимит в {limit} символов на {excess} символа. Сократите или разделите его перед отправкой.} many {Промпт превышает лимит в {limit} символов на {excess} символов. Сократите или разделите его перед отправкой.} other {Промпт превышает лимит в {limit} символов на {excess} символа. Сократите или разделите его перед отправкой.}}",
   "507265b36dfc57fd": "Для копирования снимка нужно защищённое подключение браузера.",
-  "4bd2f44a35e591ca": "Открыть в системном браузере",
   "202e13f15a3dcd30": "Копировать ссылку",
   "43a6b223ae5160ed": "Привязать к треду",
   "986951276ab5723d": "Отвязать от треда",
@@ -9720,6 +9744,123 @@
   ],
   "e4ce6083eb687827": "Заменить ключ",
   "ce55ec7b8fe8210c": "Отозвать ключ",
+  "6855de06fd5c0e7f": "Введите имя.",
+  "1002fa325e0b1195": "Use up to 48 lowercase letters, digits, - or _, starting with a letter. t3-code and t3-code-direct are reserved.",
+  "2bb5d9c2d7c664d6": "Another server already uses this name.",
+  "991e801362842b57": "Enter the command that starts the server.",
+  "c36ede68e9234977": "Enter the server's URL.",
+  "c08f38c7b90784bd": "Enter a full URL, such as https://example.com/mcp.",
+  "4c8673b974aff74c": "Add MCP server",
+  "720e8dc5ce0bae64": "Agents see its tools under this name.",
+  "616d1728f8de2a26": "Local command (stdio)",
+  "a0666e054b8e9424": "Remote URL (HTTP)",
+  "36996e84011eec18": "Environment variables",
+  "986fcd365e71040f": "Заголовки",
+  "7bad08db36f4ddc0": "Add variable",
+  "30470edfa7b01663": "Add header",
+  "d1dc074d97d95a4c": "Variable name {number}",
+  "9eea04ae28905a94": "Header name {number}",
+  "71e0c049155f4a90": "Stored secret",
+  "9614fee76d9cae78": "Value of {name}",
+  "408874d82161c2c2": "значение",
+  "6216467f7bd575cb": "Mark {name} as sensitive",
+  "7227b3a7adec0134": "Секретное, хранится отдельно",
+  "2b780310e8d6d3ee": "This name is already used above.",
+  "1162e05aea117ee7": "Sensitive values are stored separately and never returned to the app. Enter a new value to replace a saved one.",
+  "1d05138f674931f1": "Секретные значения хранятся отдельно и никогда не возвращаются в приложение.",
+  "bc714daca44e1826": "Сохранить изменения",
+  "2f130a0cfd0a6c69": "Add server",
+  "92e6ede7404ee21c": "Local command (stdio)",
+  "b495644ed0b5f2de": "Remote URL (HTTP)",
+  "5772a96c29d1b1e0": "Arguments",
+  "dd482e161b4271a9": "One argument per line.",
+  "dc634d8a4725cea7": "URL",
+  "a64cd4ce499fb678": "Включён",
+  "40caa20c3d94c8c2": "Enable MCP server {name}",
+  "2f7576261a7ebfb4": "project",
+  "6f38380cf5e86787": "local",
+  "002bfe4785918ebb": "Off",
+  "2e470bf7ea109e5a": "MCP servers give agents extra tools. Add servers here to hand them to every provider that supports it; servers in a provider's own config are listed below and stay as they are.",
+  "27b44316eab62b46": "Add server",
+  "55c9030e856da376": [
+    "Every ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " session gets the servers that are on."
+  ],
+  "5c5cae5e7d09dd41": [
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " doesn't take T3 Code's servers, so none of these reach it."
+  ],
+  "3c5275dd8b173042": [
+    "Every session gets the servers that are on, except on",
+    " ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    ", which can't take them."
+  ],
+  "9fed54b00abdd243": "Every session of every provider gets the servers that are on.",
+  "0fa1b6a20d72aeb9": "No servers yet.",
+  "abd348315abced8d": "Saved on this environment and handed to every provider that supports it.",
+  "dc5537de0a1c4595": [
+    "Could not read the providers' MCP config: ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    }
+  ],
+  "22e364a669ecaf44": "Reading provider config…",
+  "2ed19d07fdca39d0": "No providers on this environment.",
+  "baf05e49a488bc49": [
+    "No project MCP servers in ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    "'s config."
+  ],
+  "3ad02309a7fb4e15": [
+    "No MCP servers in ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    "'s config."
+  ],
+  "ce277a8c8180fff7": [
+    "T3 Code can't read MCP config for",
+    " ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    "."
+  ],
+  "a3538ba5ca802bd7": [
+    "Удалить ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    "?"
+  ],
+  "4d4624ba9502bd1b": "New sessions stop getting its tools. Its stored secrets are deleted.",
+  "a32fc6c5a36b6a95": "Remove server",
   "b8c82ba62b34f0e4": "Микрофоны, предпочтительные первыми",
   "9fe08946d6dbd618": "Сохранённый микрофон",
   "8101bb8e3c7427bf": "Переместить {name} вверх",
@@ -9881,6 +10022,18 @@
   "cd2acbace965052d": "Одна или две буквы или цифры.",
   "fc10b8da35c8560e": "Или вставьте любой эмодзи",
   "4051af9bdf152942": "Сохранить значок",
+  "724baefb1716842b": "MCP servers",
+  "520ee991c21e5fea": "This project",
+  "90cf137b589a95b1": "Follow the environment for {name}",
+  "21a440a3cf8b9e8d": "Сбросить на унаследованное значение",
+  "a543e93381a27083": "Enable MCP server {name} in this project",
+  "fafe64a3113e3f87": "Replaces environment server",
+  "637c967123259916": "T3 Code's servers as new threads in this project get them, and servers the project's provider config adds.",
+  "c3c9c52621aaf44b": "T3 Code servers",
+  "22463194a8ae51a8": "Add project server",
+  "188530196ef9fdc0": "No servers. Add one here for this project only, or in MCP settings for every project.",
+  "ef81172f9d05596e": "From provider config",
+  "b7664308b45f9eb4": "Only threads in this project get it. A server named like one from MCP settings replaces it here.",
   "6b35c88472cde70a": "Git-репозиторий",
   "3dfe25dfe70c88e9": "Папка",
   "2eef8f0c67ab3cdd": "Не найдена",
@@ -9942,6 +10095,58 @@
   "d2ad2df4c015f417": "Правило группировки определяет, как каждая копия попадает в группы проектов на боковой панели. Его изменение может перенести копию в другой проект.",
   "0bdf6ae2117b6c23": "Не нашли настройку? Оставьте этот проект выбранным выше и перейдите на любую другую страницу настроек.",
   "3310e10f1efdc9bd": "Выбрать значок",
+  "99bb5c2c9455d383": [
+    "MCP servers and skills below are for",
+    " ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " ·",
+    " ",
+    {
+      "i": 2,
+      "k": "_gt_value_2",
+      "v": "v"
+    },
+    ". Pick another checkout above to see its own."
+  ],
+  "db3e6f7adf88b62b": "Inherited",
+  "2f414b33f2e295f5": "Project override",
+  "38b39a7cb86b8aac": "Reset {name} to the environment setting",
+  "122917dbb2973de1": "Reset to the environment setting",
+  "f641d6405c63d1c1": "Enable skill {name} in this project",
+  "879011a831821772": "Skills in this project. A switch here applies to this project only.",
+  "4a83824746da9bf5": "Loading providers…",
+  "99ac772b56c8369e": "No enabled providers on this environment.",
+  "5a38d6f0563a03a2": "No project skills found.",
+  "44197aecf31cd47f": [
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " can't hide skills, so they all stay available to it."
+  ],
+  "fa3606a41be1d342": [
+    "Scanning this project with ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    "…"
+  ],
+  "ee944ed7adbc7b61": [
+    "Can't list project skills for ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    "."
+  ],
   "a9cb97fca6a6576b": "Команда создания",
   "90f45a354884ccdd": "Команда удаления",
   "0cdc8cdbed3e5eae": "Раскладка рабочих деревьев",
@@ -10035,6 +10240,8 @@
   ],
   "a11d2816a2b3106c": "Загрузка терминала входа…",
   "b2f7638eb3def111": "Если последняя страница localhost не загрузится, вставьте сюда её полный URL.",
+  "9b0277205d8a9b04": "Все провайдеры",
+  "cf5409d12fc3f53b": "Все провайдеры",
   "6be86a17d8d0a4d7": "Обновление",
   "a9e6030663c96f18": "Установить {version}",
   "a25ef497af7e6835": "Переустановить",
@@ -10045,11 +10252,8 @@
   "62ad8c327190bfac": "Имя переменной окружения {number}",
   "2dd3d423f65eafa9": "Удалить переменную окружения {name}",
   "1e4ace2e970af2e7": "Пометить переменную окружения {name} как секретную",
-  "7227b3a7adec0134": "Секретное, хранится отдельно",
-  "408874d82161c2c2": "значение",
   "49b6197b574e7531": "Значение переменной окружения {number}",
   "82a90493beec7c75": "Секретные значения хранятся отдельно и никогда не возвращаются в приложение. Введите новое значение, чтобы переименовать сохранённое или сделать его открытым текстом.",
-  "1d05138f674931f1": "Секретные значения хранятся отдельно и никогда не возвращаются в приложение.",
   "eba9e46770eb7fb4": "Проект",
   "d992cab5a05435cd": "Устройство",
   "e8bc5b1efc024dab": "Переопределено для этого проекта. Показать источник значения",
@@ -10073,13 +10277,13 @@
   "aea940c95ef946b1": "Включить {provider}",
   "74abd6f7968e9fe0": "Удалить экземпляр {instanceId}",
   "eee76b40711fd902": "Драйвер",
+  "c86ec4e91e80d4c6": "Совместимый API-шлюз",
   "21d0ef064eefa159": "Статус",
   "c45028de5c2f6cbb": "Название экземпляра",
   "ffbe05f2f405850a": "Доступ к использованию",
   "40b7d767de71d529": "Доступ к использованию для {provider}",
   "cf69675106e4bf46": "Настройка",
   "22078dd501ba3102": "Среда выполнения",
-  "c86ec4e91e80d4c6": "Совместимый API-шлюз",
   "288c2d92df27a68c": "Модели",
   "68a76cecbc1e0b6d": "Добавить переменную",
   "e141c49816ed7a1f": "Переопределено для этого проекта",
@@ -10281,6 +10485,16 @@
   "b66d68c080ce9070": "Отменить установку",
   "5970e844f127f37f": "Удалить загруженную среду выполнения",
   "b539d9ac22f1d10e": "Повторить проверку настройки",
+  "1351665f9d8a9f28": "Skills and MCP servers",
+  "f0d74dc5284d51f6": "Skills: {available} (… on)",
+  "fdda9b9879a9ddfe": "Skills: {available} ({on} on)",
+  "99adaf5caeb90924": "MCP servers: {available} from T3 Code ({on} on)",
+  "aff885ff89976137": "MCP servers: {available} ({on} on)",
+  "2f32b6cf77e8f373": "Could not read MCP servers.",
+  "5fa2f44653f857a3": "MCP servers: ?",
+  "3361914a0bd57665": "MCP servers: …",
+  "4ebad3a0708124a9": "Skills",
+  "d11beda88dc3fc1a": "MCP servers",
   "75aa16ade5095511": "Пропустить пока",
   "9d7fb2ec72ce9693": "Выкл.",
   "2763012f6869f8d0": "Чтение PR",
@@ -10555,7 +10769,6 @@
   "e5de50fce39b5756": "Запуск запланирован на момент закрытия окна; пока не начат.",
   "825ace433c575c98": "Для этого запроса запуск не начат.",
   "85997c1618130558": "Пустые подстановки: {fields}",
-  "986fcd365e71040f": "Заголовки",
   "ab5f7cd7f8d24e36": "Параметры запроса",
   "4d3cc9f81db78869": "Тело (обрезано)",
   "4f1d3ffa2da32c93": "Тело",
@@ -10669,18 +10882,15 @@
   "aceef99b454c3fd2": "Запускать в",
   "06c1387ed52a09c7": "в",
   "c252355a8f2e8f2d": "Запускать каждые",
-  "a64cd4ce499fb678": "Включён",
   "a8fad08ceff4e04f": "Отключённые задачи сохраняются, но не выполняются.",
   "af3bf76ebab013ff": "Секрет сохранён; введите новое значение, чтобы заменить",
   "6d5cbb6a55929e77": "Не задано",
-  "6855de06fd5c0e7f": "Введите имя.",
   "eb91d60b57d46345": "Введите аккаунт 1Password.",
   "67678fd68bb24d27": "Имя должно содержать хотя бы одну букву или цифру.",
   "fe6fc15c3bb8022e": "Провайдер секретов с таким именем уже существует.",
   "0c816bce39329beb": "Изменить {label}",
   "02f531b974fc3dd5": "Добавить провайдер 1Password",
   "acbf0b4710755dc1": "Личный",
-  "bc714daca44e1826": "Сохранить изменения",
   "787b3fff435313e4": [
     "Переменные провайдеров в ",
     {
@@ -10719,15 +10929,6 @@
   ],
   "13d4f258e93f1dc1": "Подключите окружение, чтобы управлять провайдерами секретов, из которых читают его переменные провайдеров.",
   "88466f5a03be2419": "Настройка для всего окружения. Выберите окружение, чтобы изменить её.",
-  "a3538ba5ca802bd7": [
-    "Удалить ",
-    {
-      "i": 1,
-      "k": "_gt_value_1",
-      "v": "v"
-    },
-    "?"
-  ],
   "0d5b3b39f92c04e4": "Удалить провайдер",
   "c52bdbe39649742c": [
     "Из ",
@@ -11325,6 +11526,24 @@
       "c": "AGENT_DEVICE_DAEMON_BASE_URL"
     },
     " указывает на этот шлюз."
+  ],
+  "4fb7617bbe26bbf4": "{count, plural, one {Also switches it for {count} other provider} other {Also switches it for {count} other providers}}",
+  "929e3ef9f12d9392": "Enable skill {name}",
+  "9caf4ddf4356e88f": "{count, plural, one {{count} skill} other {{count} skills}}",
+  "324555b3d835a3af": "Switches are locked: saving resends this project's own MCP servers, which needs permission to manage providers.",
+  "8557474c2b124706": "Switches are locked: saving resends this project's scripts, which needs permission to run commands.",
+  "d101b886bc2d3ca7": "Switches are locked: this connection can't change settings here.",
+  "8dc27ac2334d3ee4": "Skills each provider finds on this machine. Switching one off hides it from every provider that has a skill with that name.",
+  "8f184419cc3f2f99": "Could not read which providers can hide skills. Switches stay locked until it loads.",
+  "28033b3d8562fb2a": "No skills found.",
+  "232fbca30238e16c": [
+    "Off in ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " config"
   ],
   "d6152c288ef31ce7": "Проверка снимков…",
   "03ba037132fb5daa": "Не поддерживается на этой платформе.",
@@ -12639,7 +12858,6 @@
   "b39ae97dcb01d891": "Подробности фоновой политики",
   "7e3ed96c91b96428": "Сбросить «{title}» к значению по умолчанию",
   "27cc3baf3f6c04b1": "Сбросить переопределение к значению по умолчанию",
-  "21a440a3cf8b9e8d": "Сбросить на унаследованное значение",
   "386e2a06d51a833b": "У этого подключения нет прав на изменение настроек в основном окружении.",
   "685224e7178f4db7": "Переподключите выбранное окружение, чтобы изменить эту настройку.",
   "cf4b285ffd971f80": "Настройка для всего окружения. Выберите окружение, чтобы изменить её.",
@@ -12820,6 +13038,12 @@
   "e6fd69a8a3bb69e2": "модель api api-ключ openai openrouter anthropic ollama lm studio своя конечная точка base url заголовки тредов сообщения коммитов",
   "f2b07faba1229ce7": "Интервал проверки состояния",
   "5c9dc9970db79fe2": "обновить доступность версии состояние входа модели фоновые проверки секунды выкл",
+  "4eac2e49f95a0069": "T3 Code MCP servers",
+  "741ee8909ea4547a": "mcp model context protocol tools servers add stdio http command url headers environment",
+  "e0f17c3a5a305850": "new mcp tool server",
+  "b75bcd92b0ceed74": "Provider MCP servers",
+  "1b1fe04c2c95dde9": "mcp config file claude codex opencode native servers",
+  "a148bbb0cebe78dc": "skill SKILL.md agent skills disable enable hide",
   "056ba6a180d114b5": "разрешить отключить включить открыть управлять предпросмотр инструменты сеансы переопределение проекта",
   "345075be6cacc171": "хосты устройств ssh удалённый mac mini идентификатор ключ подключение eas expo облако simlock пул шлюз локальные симуляторы",
   "a6b742430b05d6cc": "Агенты могут использовать устройства",
@@ -13274,7 +13498,6 @@
   "9b84232a3f71dae1": "Некоторые окружения не смогли сообщить использование",
   "004d25875c02d3eb": "Сканирование…",
   "1210d5c3d0cf203b": "Готово",
-  "9b0277205d8a9b04": "Все провайдеры",
   "31fd849033990734": "Нет провайдеров",
   "0d4d01729dabc81e": "{count, plural, one {{count} провайдер} few {{count} провайдера} many {{count} провайдеров} other {{count} провайдера}}",
   "19ace67a44293eba": "Использование",
@@ -13300,7 +13523,6 @@
   "e051bdc6c63a0b4b": "Нет подключённых окружений.",
   "b11af3f3da3d494e": "Итоги неполные, пока выбранные окружения сканируются.",
   "8062808b87ce6032": "Цены моделей",
-  "cf5409d12fc3f53b": "Все провайдеры",
   "55e99aaf3d0e6af4": "Цены не загружены",
   "ed447281261f2d0e": "Доступ только для чтения",
   "67633defded66bf7": "Введите ID модели.",
