@@ -10,10 +10,16 @@ import {
   type CloudSpeechKeys,
   type CloudSpeechProvider,
   EnvironmentSpeechTranscriptionResult,
+  type SpeechCustomWords,
   type SpeechTranscriptionOptions,
 } from "@t3tools/contracts";
 import * as SecretResolver from "@t3tools/secret-provider-core/server/SecretResolver";
-import { cloudSpeechLanguages, effectiveSpeechLanguage } from "@t3tools/shared/speech";
+import {
+  cloudSpeechLanguages,
+  effectiveSpeechLanguage,
+  resolveDefaultSpeechWords,
+  speechRecognitionWords,
+} from "@t3tools/shared/speech";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -23,7 +29,7 @@ import * as Schema from "effect/Schema";
 import { FetchHttpClient, HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
 import * as ServerSettings from "../serverSettings.ts";
 import { requireSettingsSecret } from "../secrets/settingsSecretValue.ts";
-import { applySpeechAliases, speechRecognitionWords } from "./customWords.ts";
+import { applySpeechAliases } from "./customWords.ts";
 import { removeSpeechFillerWords } from "./fillerWords.ts";
 import { decodeSpeechPcm, SpeechInvalidAudioError } from "./SpeechService.ts";
 
@@ -71,13 +77,14 @@ function audioBody(
   audio: ArrayBuffer,
   language: string,
   options: SpeechTranscriptionOptions,
+  defaults: SpeechCustomWords,
 ) {
   const form = new FormData();
   form.set("model", endpoints[provider].model);
   if (language !== "auto") form.set(provider === "openai" ? "languages[]" : "language", language);
   for (const term of speechRecognitionWords(
     options.speechHints,
-    options.speechCustomWords.map(({ term }) => term),
+    [...options.speechCustomWords, ...defaults].map(({ term }) => term),
   )) {
     if (provider === "openai" && /[<>\r\n]/.test(term)) continue;
     form.append(provider === "openai" ? "keywords[]" : "keyterm", term);
@@ -210,12 +217,13 @@ export const layer = Layer.effect(
           Effect.mapError(unreadable),
         );
         if (!isApiKey(key)) return yield* unreadable();
+        const defaults = resolveDefaultSpeechWords(options.speechCustomWords);
         const audio = wave(samples);
         const request = HttpClientRequest.post(endpoints[provider].url).pipe(
           HttpClientRequest.bearerToken(Redacted.make(key)),
           provider === "openrouter"
             ? openRouterBody(model!, audio, language)
-            : audioBody(provider, audio, language, options),
+            : audioBody(provider, audio, language, options, defaults),
         );
         const unavailable = () => new CloudSpeechError({ provider, reason: "unavailable" });
         // A catalog fetch or vault lookup may have outlived the credential it started with.
@@ -241,7 +249,7 @@ export const layer = Layer.effect(
         const { text } = yield* HttpClientResponse.schemaBodyJson(
           EnvironmentSpeechTranscriptionResult,
         )(response).pipe(Effect.mapError(unavailable));
-        const corrected = applySpeechAliases(text, options.speechCustomWords);
+        const corrected = applySpeechAliases(text, options.speechCustomWords, defaults);
         return (
           options.speechRemoveFillerWords
             ? removeSpeechFillerWords(corrected, language, options.speechCorrectionWord)

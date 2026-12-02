@@ -5,6 +5,7 @@ import {
   SpeechTranscriptionOptions,
 } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
+import defaultSpeechWords from "./defaultSpeechWords.json" with { type: "json" };
 import recommendationPolicy from "./speechRecommendationPolicy.json" with { type: "json" };
 
 const decodeOptions = Schema.decodeUnknownSync(Schema.fromJsonString(SpeechTranscriptionOptions));
@@ -163,6 +164,80 @@ export function chooseSetupSpeechModel<
 
 const vocabularyKey = (value: string) => value.trim().normalize("NFC").toLocaleLowerCase();
 
+function uniqueSpeechWords(words: SpeechCustomWords, seen = new Set<string>()): SpeechCustomWords {
+  return words.flatMap(({ term, aliases }) => {
+    if (seen.has(vocabularyKey(term))) return [];
+    seen.add(vocabularyKey(term));
+    const uniqueAliases = aliases.filter((alias) => {
+      if (seen.has(vocabularyKey(alias))) return false;
+      seen.add(vocabularyKey(alias));
+      return true;
+    });
+    return [{ term, aliases: uniqueAliases }];
+  });
+}
+
+export function resolveDefaultSpeechWords(configured: SpeechCustomWords): SpeechCustomWords {
+  const capacity = 100 - configured.length;
+  if (capacity <= 0) return [];
+  if (configured.length === 0) return defaultSpeechWords;
+  const known = new Set(
+    configured.flatMap(({ term, aliases }) => [term, ...aliases].map(vocabularyKey)),
+  );
+  return uniqueSpeechWords(defaultSpeechWords, known).slice(0, capacity);
+}
+
+/** Recognition hints have priority within the provider's 100-term budget. */
+export function speechRecognitionWords(
+  hints: readonly string[] | undefined,
+  terms: readonly string[],
+): string[] {
+  const seen = new Set<string>();
+  return [...(hints ?? []), ...terms]
+    .filter((term) => {
+      const key = vocabularyKey(term);
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    })
+    .slice(0, 100);
+}
+
+// Han and kana do not require spaces between words.
+const unspacedScripts = "\\p{scx=Han}\\p{scx=Hiragana}\\p{scx=Katakana}";
+const wordCharacters = "\\p{L}\\p{M}\\p{N}\\p{Pc}";
+const escapePattern = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+export function makeSpeechAliasCorrector(
+  dictionary: SpeechCustomWords,
+  correctUnmatched = (text: string) => text,
+) {
+  const spellings = dictionary
+    .flatMap(({ term, aliases }) => [term, ...aliases].map((spelling) => ({ spelling, term })))
+    .sort((left, right) => right.spelling.length - left.spelling.length);
+  if (spellings.length === 0) return correctUnmatched;
+  const lookup = new Map(
+    spellings.map(({ spelling, term }) => [spelling.toLocaleLowerCase(), term]),
+  );
+  const terms = spellings.map(({ spelling }) => escapePattern(spelling)).join("|");
+  const pattern = new RegExp(
+    `(?<![${wordCharacters}](?<![${unspacedScripts}]))(?:${terms})(?!(?![${unspacedScripts}])[${wordCharacters}])`,
+    "giu",
+  );
+  return (text: string) => {
+    let output = "";
+    let cursor = 0;
+    for (const match of text.matchAll(pattern)) {
+      output += correctUnmatched(text.slice(cursor, match.index));
+      output += lookup.get(match[0].toLocaleLowerCase()) ?? match[0];
+      cursor = match.index + match[0].length;
+    }
+    return output + correctUnmatched(text.slice(cursor));
+  };
+}
+
+export const correctDefaultSpeechText = makeSpeechAliasCorrector(defaultSpeechWords);
+
 /**
  * Project spellings win over personal ones. Hint terms, such as the project name or the
  * correction cue, only steer recognition, so they travel apart from the dictionary.
@@ -172,19 +247,7 @@ export function resolveSpeechVocabulary(input: {
   readonly project: SpeechCustomWords;
   readonly hints?: ReadonlyArray<string>;
 }): { readonly speechCustomWords: SpeechCustomWords; readonly speechHints: string[] } {
-  const seen = new Set<string>();
-  const speechCustomWords = [...input.project, ...input.personal]
-    .flatMap(({ term, aliases }) => {
-      if (seen.has(vocabularyKey(term))) return [];
-      seen.add(vocabularyKey(term));
-      const uniqueAliases = aliases.filter((alias) => {
-        if (seen.has(vocabularyKey(alias))) return false;
-        seen.add(vocabularyKey(alias));
-        return true;
-      });
-      return [{ term, aliases: uniqueAliases }];
-    })
-    .slice(0, 100);
+  const speechCustomWords = uniqueSpeechWords([...input.project, ...input.personal]).slice(0, 100);
   const known = new Set(
     speechCustomWords.flatMap(({ term, aliases }) => [term, ...aliases].map(vocabularyKey)),
   );

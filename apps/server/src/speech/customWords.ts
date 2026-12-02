@@ -1,15 +1,20 @@
 import type { SpeechCustomWords } from "@t3tools/contracts";
+import {
+  correctDefaultSpeechText,
+  makeSpeechAliasCorrector,
+  resolveDefaultSpeechWords,
+} from "@t3tools/shared/speech";
 
 // These scripts are written without spaces, so a neighbor in one of them still ends a word.
 const UNSPACED_SCRIPTS = "\\p{scx=Han}\\p{scx=Hiragana}\\p{scx=Katakana}";
 const LETTER = `[[\\p{L}\\p{M}\\p{N}]--[${UNSPACED_SCRIPTS}]]`;
-const WORD_CHARACTER = `[[\\p{L}\\p{M}\\p{N}\\p{Pc}]--[${UNSPACED_SCRIPTS}]]`;
 const TOKEN = new RegExp(`${LETTER}(?:[^\\s${UNSPACED_SCRIPTS}]*${LETTER})?`, "gv");
 
 /** Fuzzy-matches preferred terms and rewrites aliases to their preferred spelling. */
 export function makeSpeechTextCorrector(
   words: readonly string[],
-  dictionary: SpeechCustomWords = [],
+  dictionary: SpeechCustomWords,
+  defaults = resolveDefaultSpeechWords(dictionary),
 ) {
   const MATCH_THRESHOLD = 0.18;
 
@@ -120,8 +125,11 @@ export function makeSpeechTextCorrector(
     return best;
   };
 
+  const correctDefaults =
+    dictionary.length === 0 ? correctDefaultSpeechText : makeSpeechAliasCorrector(defaults);
+  const keys = customWordKeys(words);
   const apply = (text: string): string => {
-    if (keys.length === 0) return text;
+    if (keys.length === 0) return correctDefaults(text);
     // Leave surrounding punctuation in the source; only horizontal whitespace can join words.
     const tokens = [...text.matchAll(TOKEN)]
       .filter(([word]) => /^[\p{L}\p{M}\p{N}'’-]+$/u.test(word))
@@ -158,52 +166,27 @@ export function makeSpeechTextCorrector(
       const first = tokens[index]!;
       const last = tokens[index + best.count - 1]!;
       output.push(
-        text.slice(cursor, first.start),
+        correctDefaults(text.slice(cursor, first.start)),
         preserveCase(text.slice(first.start, last.end - best.suffix.length), best.word),
         best.suffix,
       );
       cursor = last.end;
       index += best.count;
     }
-    output.push(text.slice(cursor));
+    output.push(correctDefaults(text.slice(cursor)));
     return output.join("");
   };
 
-  const keys = customWordKeys(words);
-  const escapePattern = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-
-  const spellings = dictionary
-    .flatMap(({ term, aliases }) => [term, ...aliases].map((spelling) => ({ spelling, term })))
-    .sort((left, right) => right.spelling.length - left.spelling.length);
-  if (spellings.length === 0) return apply;
-  const lookup = new Map(
-    spellings.map(({ spelling, term }) => [spelling.toLocaleLowerCase(), term]),
-  );
-  const pattern = new RegExp(
-    `(?<!${WORD_CHARACTER})(?:${spellings.map(({ spelling }) => escapePattern(spelling)).join("|")})(?!${WORD_CHARACTER})`,
-    "giv",
-  );
-  return (text: string) => {
-    let output = "";
-    let cursor = 0;
-    for (const match of text.matchAll(pattern)) {
-      output += apply(text.slice(cursor, match.index));
-      output += lookup.get(match[0].toLocaleLowerCase()) ?? match[0];
-      cursor = match.index + match[0].length;
-    }
-    return output + apply(text.slice(cursor));
-  };
+  return makeSpeechAliasCorrector(dictionary, apply);
 }
 
-export function applySpeechAliases(text: string, words: SpeechCustomWords): string {
-  return makeSpeechTextCorrector([], words)(text);
+export function applySpeechAliases(
+  text: string,
+  words: SpeechCustomWords,
+  defaults?: SpeechCustomWords,
+): string {
+  return makeSpeechTextCorrector([], words, defaults)(text);
 }
-
-/** Hints first, so they survive the 100-term cap that cloud providers such as xAI enforce. */
-export const speechRecognitionWords = (
-  hints: readonly string[] | undefined,
-  terms: readonly string[],
-): string[] => [...(hints ?? []), ...terms].slice(0, 100);
 
 const normalizeWord = (word: string) => word.replace(/\s+/g, " ").trim();
 

@@ -1,4 +1,9 @@
-import { cloudSpeechLanguages, effectiveSpeechLanguage } from "@t3tools/shared/speech";
+import {
+  cloudSpeechLanguages,
+  effectiveSpeechLanguage,
+  makeSpeechAliasCorrector,
+  resolveDefaultSpeechWords,
+} from "@t3tools/shared/speech";
 import {
   requireCloudSpeechKey,
   transcribeCloudPcm,
@@ -170,7 +175,11 @@ export function createAppleSpeechVoiceInputPlatform(input: {
 }) {
   return createBrowserPcmCapture(input, async ({ signal }) => {
     const appleSpeech = window.desktopBridge?.appleSpeech;
-    const { speechLanguage } = input.getTranscriptionOptions();
+    const { speechLanguage, speechCustomWords } = input.getTranscriptionOptions();
+    const correct = makeSpeechAliasCorrector(
+      speechCustomWords,
+      makeSpeechAliasCorrector(resolveDefaultSpeechWords(speechCustomWords)),
+    );
     // The packaged app pins `navigator.language` to en-US, so "auto" asks the OS.
     const system = window.desktopBridge?.getPreferredSystemLanguages?.() ?? [];
     if (!appleSpeech) throw new Error("Apple Speech is not available.");
@@ -211,7 +220,7 @@ export function createAppleSpeechVoiceInputPlatform(input: {
         );
         throwIfVoiceTranscriptionAborted(transcriptionSignal);
         if (!result.ok) throw new Error("Apple Speech could not transcribe.");
-        return result.value;
+        return correct(result.value);
       },
     };
   });

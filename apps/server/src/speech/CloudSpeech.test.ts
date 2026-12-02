@@ -108,7 +108,7 @@ it.effect("uploads to OpenRouter only for a listed exact model, as zero-retentio
     const upstream = vi.fn<typeof fetch>(async (input) =>
       new URL(String(input)).pathname.endsWith("/models")
         ? Response.json({ data: [{ id: "acme/transcribe-1" }, { id: "acme/transcribe-2" }] })
-        : Response.json({ text: "hello" }),
+        : Response.json({ text: "Launch T three code, then check T 3 code." }),
     );
     const service = yield* CloudSpeech.CloudSpeech.pipe(
       Effect.provide(
@@ -140,7 +140,7 @@ it.effect("uploads to OpenRouter only for a listed exact model, as zero-retentio
       provider: "openrouter",
     });
     expect(uploads()).toEqual([]);
-    expect(yield* transcribe("acme/transcribe-2")).toBe("hello");
+    expect(yield* transcribe("acme/transcribe-2")).toBe("Launch T3 Code, then check T3 Code.");
     const [[url, init]] = uploads() as [[URL, RequestInit]];
     expect(new URL(String(upstream.mock.calls[0]![0])).searchParams.get("zdr")).toBe("true");
     expect(String(url)).toBe("https://openrouter.ai/api/v1/audio/transcriptions");

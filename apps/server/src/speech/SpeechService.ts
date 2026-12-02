@@ -8,6 +8,7 @@ import {
   type SpeechTranscriptionOptions,
 } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import { resolveDefaultSpeechWords, speechRecognitionWords } from "@t3tools/shared/speech";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
@@ -23,11 +24,7 @@ import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 
 import * as ServerSettings from "../serverSettings.ts";
-import {
-  makeSpeechTextCorrector,
-  normalizeSpeechCustomWords,
-  speechRecognitionWords,
-} from "./customWords.ts";
+import { makeSpeechTextCorrector, normalizeSpeechCustomWords } from "./customWords.ts";
 import { removeSpeechFillerWords } from "./fillerWords.ts";
 import {
   DEFAULT_SPEECH_MODEL_ID,
@@ -629,8 +626,12 @@ const make = Effect.gen(function* () {
             });
             const vadPath = yield* silenceModelPath(loaded, options, false);
             const dictionary = normalizeSpeechCustomWords(options.speechCustomWords);
+            const defaults = resolveDefaultSpeechWords(dictionary);
             const customWords = dictionary.map(({ term }) => term);
-            const recognitionWords = speechRecognitionWords(options.speechHints, customWords);
+            const recognitionWords = speechRecognitionWords(
+              options.speechHints,
+              [...dictionary, ...defaults].map(({ term }) => term),
+            );
             // The vocabulary capability guarantees plain transcription, not translation.
             const vocabularyFor = (inference: LoadedModel) =>
               inference.supportsVocabulary && !translateToEnglish ? recognitionWords : [];
@@ -686,6 +687,7 @@ const make = Effect.gen(function* () {
             const correct = makeSpeechTextCorrector(
               vocabularyFor(inference).length > 0 ? [] : customWords,
               dictionary,
+              defaults,
             );
             return finalizeTranscript(
               correct(result.text),
@@ -759,9 +761,13 @@ const make = Effect.gen(function* () {
     const definition = selectedModel(settings);
     const language = effectiveSpeechLanguage(definition, options.speechLanguage);
     const dictionary = normalizeSpeechCustomWords(options.speechCustomWords);
+    const defaults = resolveDefaultSpeechWords(dictionary);
     const customWords = dictionary.map(({ term }) => term);
-    const recognitionWords = speechRecognitionWords(options.speechHints, customWords);
-    let correct = makeSpeechTextCorrector(customWords, dictionary);
+    const recognitionWords = speechRecognitionWords(
+      options.speechHints,
+      [...dictionary, ...defaults].map(({ term }) => term),
+    );
+    let correct = makeSpeechTextCorrector(customWords, dictionary, defaults);
     const modelPath = yield* installedModelPath(definition);
     let streamModel = yield* attempt(operation, () =>
       loadModel(modelPath, definition, signal, settings.speechAcceleration),
@@ -790,7 +796,7 @@ const make = Effect.gen(function* () {
         options.speechSilenceFiltering,
         vadPath,
       );
-      correct = makeSpeechTextCorrector(vocabulary ? [] : customWords, dictionary);
+      correct = makeSpeechTextCorrector(vocabulary ? [] : customWords, dictionary, defaults);
       started = true;
     };
     // Audio already fed is kept so a CPU restart can replay it; the limit caps it at one recording.

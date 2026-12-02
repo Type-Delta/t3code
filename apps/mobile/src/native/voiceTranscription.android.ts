@@ -1,4 +1,5 @@
 import { requireOptionalNativeModule } from "expo";
+import { correctDefaultSpeechText } from "@t3tools/shared/speech";
 import type { RecorderState, RecordingStatus } from "expo-audio";
 import { msg } from "gt-react-native";
 import { Platform } from "react-native";
@@ -67,13 +68,13 @@ export async function getLocalVoiceTranscriber(): Promise<VoiceTranscriber | nul
               start: (uri: string, { signal }: { signal: AbortSignal }) =>
                 runOperation(module, signal, "transcription-failed", (id) =>
                   startLive(id, uri, prepared.locale, prepared.mode),
-                ),
+                ).then(correctDefaultSpeechText),
             }
           : {}),
         transcribe: (uri, { signal }) =>
           runOperation(module, signal, "transcription-failed", (id) =>
             module.transcribe(id, uri, prepared.locale, prepared.mode),
-          ),
+          ).then(correctDefaultSpeechText),
       };
     },
   };

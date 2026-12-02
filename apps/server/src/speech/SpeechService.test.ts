@@ -14,10 +14,14 @@ import * as PlatformError from "effect/PlatformError";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { DEFAULT_SPEECH_TRANSCRIPTION_OPTIONS } from "@t3tools/contracts";
 import * as ServerSettings from "../serverSettings.ts";
-import { listNativeSpeechGpuDevices } from "./native.ts";
+import { listNativeSpeechGpuDevices, type loadNativeSpeechModel } from "./native.ts";
 import * as SpeechModelStore from "./SpeechModelStore.ts";
 import * as SpeechService from "./SpeechService.ts";
 import { SILERO_VAD } from "./silero.ts";
+
+type NativeTranscribeOptions = Parameters<
+  Awaited<ReturnType<typeof loadNativeSpeechModel>>["transcribe"]
+>[1];
 
 const native = vi.hoisted(() => ({
   backend: "Vulkan0",
@@ -34,7 +38,9 @@ const native = vi.hoisted(() => ({
   finish: vi.fn(async () => "hello"),
   reset: vi.fn(async () => {}),
   dispose: vi.fn(),
-  transcribe: vi.fn(async (_pcm: Float32Array, _options?: unknown) => ({ text: "hello" })),
+  transcribe: vi.fn(async (_pcm: Float32Array, _options?: NativeTranscribeOptions) => ({
+    text: "hello",
+  })),
 }));
 const loadNative = vi.hoisted(() =>
   vi.fn(
@@ -484,6 +490,31 @@ it.effect(
     }).pipe(Effect.provide(layer)),
 );
 
+it.effect("corrects built-in vocabulary without fuzzy matching it in batch and streamed text", () =>
+  Effect.gen(function* () {
+    const speech = yield* SpeechService.SpeechService;
+    const options = DEFAULT_SPEECH_TRANSCRIPTION_OPTIONS;
+    native.transcribe.mockResolvedValueOnce({ text: "Try T three code. The clause is clear." });
+    native.finish.mockResolvedValueOnce("Try T 3 code with github.");
+    expect(yield* speech.transcribe(pcm(), options)).toBe("Try T3 Code. The clause is clear.");
+    const stream = yield* speech.startStream(options);
+    expect(yield* stream.finish).toBe("Try T3 Code with GitHub.");
+  }).pipe(Effect.scoped, Effect.provide(layer)),
+);
+
+it.effect("preserves configured corrections when built-in terms overlap them", () =>
+  Effect.gen(function* () {
+    const speech = yield* SpeechService.SpeechService;
+    native.transcribe.mockResolvedValueOnce({ text: "Try T 3 code and git hub's API." });
+    expect(
+      yield* speech.transcribe(pcm(), {
+        ...DEFAULT_SPEECH_TRANSCRIPTION_OPTIONS,
+        speechCustomWords: [{ term: "Acme", aliases: ["T 3 code"] }],
+      }),
+    ).toBe("Try Acme and Git hub's API.");
+  }).pipe(Effect.provide(layer)),
+);
+
 it.effect("honors exact aliases and phrase boundaries in batch and streamed text", () =>
   Effect.gen(function* () {
     const speech = yield* SpeechService.SpeechService;
@@ -511,8 +542,8 @@ it.effect("honors exact aliases and phrase boundaries in batch and streamed text
       "我用github和瑞安特，部署到kubernetis上。Robert用git hub。githubで管理する。" +
       "Open T 3 code and VS code. I use I os, not VS CODE or VS CODE's.";
     const expected =
-      "a test with AI and AI. Bob, Roberts. O'Reilly and the publisher. (GitHub), git (hub). " +
-      "GitHub's API, GitHub’s API, git’s hub, McDonald’s menu, King’s Cross. vitamin c and plan c. " +
+      "a test with AI and AI. Bob, Roberts. O'Reilly and the publisher. (GitHub), Git (hub). " +
+      "GitHub's API, GitHub’s API, Git’s hub, McDonald’s menu, King’s Cross. vitamin c and plan c. " +
       "我用GitHub和React，部署到Kubernetes上。Bob用GitHub。GitHubで管理する。" +
       "Open T3 Code and VSCode. I use iOS, not VSCODE or VSCODE's.";
     native.transcribe.mockResolvedValueOnce({ text: spoken });
@@ -541,19 +572,30 @@ it.effect("uses vocabulary only for supported transcription and always applies a
             ],
             speechHints: ["Server"],
           };
-          const vocabulary =
-            supportsVocabulary && !translate ? ["Server", "GitHub", "Bob", "T3 Code"] : undefined;
+          const vocabulary = supportsVocabulary && !translate;
           native.transcribe.mockResolvedValueOnce({ text: "git hub and Robert on the server" });
           expect(yield* speech.transcribe(pcm(), options)).toBe(
-            vocabulary ? "git hub and Bob on the server" : "GitHub and Bob on the server",
+            vocabulary ? "Git hub and Bob on the server" : "GitHub and Bob on the server",
           );
           const delivered = native.transcribe.mock.lastCall?.[1];
           expect(delivered).toEqual({
             timestamps: "none",
             language: "fr",
             ...(translate ? { task: "translate", targetLanguage: "en" } : {}),
-            ...(vocabulary ? { vocabulary } : {}),
+            ...(vocabulary ? { vocabulary: expect.any(Array) } : {}),
           });
+          if (vocabulary) {
+            expect(delivered?.vocabulary).toHaveLength(100);
+            expect(delivered?.vocabulary?.slice(0, 7)).toEqual([
+              "Server",
+              "GitHub",
+              "Bob",
+              "T3 Code",
+              "Claude",
+              "Codex",
+              "API",
+            ]);
+          }
           if (translate) return;
           native.feed.mockResolvedValueOnce({
             revision: 1,
@@ -563,16 +605,12 @@ it.effect("uses vocabulary only for supported transcription and always applies a
           const stream = yield* speech.startStream(options);
           expect(yield* stream.feed(pcm())).toEqual({
             revision: 1,
-            text: { committed: vocabulary ? "git hub" : "GitHub", tentative: "Bob" },
+            text: { committed: vocabulary ? "Git hub" : "GitHub", tentative: "Bob" },
           });
           expect(yield* stream.finish).toBe(
-            vocabulary ? "git hub and Bob on the server" : "GitHub and Bob on the server",
+            vocabulary ? "Git hub and Bob on the server" : "GitHub and Bob on the server",
           );
-          expect(native.begin.mock.lastCall).toEqual([
-            { timestamps: "none", language: "fr", ...(vocabulary ? { vocabulary } : {}) },
-            true,
-            "test.gguf",
-          ]);
+          expect(native.begin.mock.lastCall).toEqual([delivered, true, "test.gguf"]);
         }).pipe(Effect.scoped, Effect.provide(layer));
       }
     }
@@ -803,7 +841,7 @@ it.effect(
           const speech = yield* SpeechService.SpeechService;
           expect(yield* speech.status).toMatchObject({ benchmarkTier: "accelerated" });
           expect(yield* speech.transcribe(pcm(), options)).toBe(
-            cpuSupportsVocabulary ? "git hub Bob" : "GitHub Bob",
+            cpuSupportsVocabulary ? "Git hub Bob" : "GitHub Bob",
           );
           expect(yield* speech.status).toMatchObject({ benchmarkTier: "cpu" });
           expect(yield* speech.transcribe(pcm(), DEFAULT_SPEECH_TRANSCRIPTION_OPTIONS)).toBe(
@@ -811,11 +849,17 @@ it.effect(
           );
           expect(loadNative.mock.calls.slice(-2).map((call) => call[3])).toEqual(["auto", "cpu"]);
           expect(native.transcribe.mock.calls.slice(-3, -1).map((call) => call[1])).toEqual([
-            { timestamps: "none", language: "en", vocabulary: ["GitHub", "Bob"] },
             {
               timestamps: "none",
               language: "en",
-              ...(cpuSupportsVocabulary ? { vocabulary: ["GitHub", "Bob"] } : {}),
+              vocabulary: expect.arrayContaining(["GitHub", "Bob"]),
+            },
+            {
+              timestamps: "none",
+              language: "en",
+              ...(cpuSupportsVocabulary
+                ? { vocabulary: expect.arrayContaining(["GitHub", "Bob"]) }
+                : {}),
             },
           ]);
         }).pipe(Effect.provide(layer));
@@ -850,7 +894,7 @@ it.effect("replays streamed audio on CPU after an Auto-placed feed crashes, once
         native.supportsVocabulary = true;
         const feedCalls = native.feed.mock.calls.length;
         const text = { committed: "", tentative: "git hub Robert" };
-        const corrected = { committed: "", tentative: "git hub Bob" };
+        const corrected = { committed: "", tentative: "Git hub Bob" };
         const options = {
           ...DEFAULT_SPEECH_TRANSCRIPTION_OPTIONS,
           speechCustomWords: [
@@ -875,16 +919,22 @@ it.effect("replays streamed audio on CPU after an Auto-placed feed crashes, once
         expect(yield* stream.feed(pcm())).toEqual({ revision: 3, text: corrected });
         const recovered = {
           committed: "",
-          tentative: cpuSupportsVocabulary ? "git hub Bob" : "GitHub Bob",
+          tentative: cpuSupportsVocabulary ? "Git hub Bob" : "GitHub Bob",
         };
         expect(yield* stream.feed(pcm())).toEqual({ revision: 5, text: recovered });
         expect(loadNative.mock.calls.slice(-2).map((call) => call[3])).toEqual(["auto", "cpu"]);
         expect(native.begin.mock.calls.slice(-2).map(([options]) => options)).toEqual([
-          { timestamps: "none", language: "en", vocabulary: ["GitHub", "Bob"] },
           {
             timestamps: "none",
             language: "en",
-            ...(cpuSupportsVocabulary ? { vocabulary: ["GitHub", "Bob"] } : {}),
+            vocabulary: expect.arrayContaining(["GitHub", "Bob"]),
+          },
+          {
+            timestamps: "none",
+            language: "en",
+            ...(cpuSupportsVocabulary
+              ? { vocabulary: expect.arrayContaining(["GitHub", "Bob"]) }
+              : {}),
           },
         ]);
         expect(native.feed).toHaveBeenCalledTimes(feedCalls + 4);

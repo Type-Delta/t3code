@@ -11,8 +11,10 @@ import {
   recommendSpeechModels,
   decodeSpeechPcmRequest,
   encodeSpeechPcmRequest,
+  resolveDefaultSpeechWords,
   resolveSpeechVocabulary,
   speechModelDownloadPercent,
+  speechRecognitionWords,
 } from "./speech.ts";
 
 const isSpeechTranscriptionOptions = Schema.is(SpeechTranscriptionOptions);
@@ -93,6 +95,35 @@ describe("speech PCM request framing", () => {
 });
 
 describe("resolveSpeechVocabulary", () => {
+  it("fills only unused dictionary slots in rank order and leaves configured spellings in charge", () => {
+    const { speechCustomWords, speechHints } = resolveSpeechVocabulary({
+      project: [{ term: "My T3", aliases: ["T three code", "Claude"] }],
+      personal: [
+        { term: "my t3", aliases: ["personal spelling"] },
+        { term: "codex", aliases: [] },
+        ...Array.from({ length: 95 }, (_, index) => ({ term: `word${index}`, aliases: [] })),
+      ],
+      hints: ["API", "Acme"],
+    });
+    const defaults = resolveDefaultSpeechWords(speechCustomWords);
+    expect(speechCustomWords.slice(0, 2)).toEqual([
+      { term: "My T3", aliases: ["T three code", "Claude"] },
+      { term: "codex", aliases: [] },
+    ]);
+    expect(defaults).toEqual([
+      { term: "API", aliases: [] },
+      { term: "T3 Code", aliases: ["T 3 code"] },
+      { term: "telemetry", aliases: [] },
+    ]);
+    const recognition = speechRecognitionWords(
+      speechHints,
+      [...speechCustomWords, ...defaults].map(({ term }) => term),
+    );
+    expect(recognition).toHaveLength(100);
+    expect(recognition.slice(0, 4)).toEqual(["API", "Acme", "My T3", "codex"]);
+    expect(recognition.slice(-2)).toEqual(["word94", "T3 Code"]);
+  });
+
   it("prefers project spellings and keeps hints out of the dictionary", () => {
     const personal = Array.from({ length: 100 }, (_, index) => ({
       term: `word${index}`,
@@ -110,6 +141,7 @@ describe("resolveSpeechVocabulary", () => {
       { term: "word0", aliases: [] },
     ]);
     expect(resolved.speechCustomWords.at(-1)?.term).toBe("word98");
+    expect(resolveDefaultSpeechWords(resolved.speechCustomWords)).toEqual([]);
   });
 });
 

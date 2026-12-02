@@ -1012,6 +1012,16 @@ The context menu of an HTML or PDF file chip in chat offers **Open in system bro
 
 **Last updated:** 2026-12-01
 
+### DL073 — Built-in developer vocabulary for dictation
+
+Dictation fills unused dictionary slots with 100 ranked developer terms. Project and personal entries keep their existing precedence. The built-in terms use exact spelling and alias correction, including “T three code” and “T 3 code” for “T3 Code.” Recognition hints keep priority within the existing provider limit. On-device dictation and OpenRouter apply the spelling corrections to the recognizer’s output.
+
+**Implementation evidence:** `packages/shared/src/{defaultSpeechWords.json,speech.ts,speech.test.ts}`, `apps/server/src/speech/{SpeechService,CloudSpeech,customWords}.ts` and their transcription tests, `apps/web/src/speech/browserVoiceInput.ts`, and the mobile voice transcription adapters.
+
+**Recorded validation:** Focused speech tests cover exact alias correction in batch and streaming, configured collisions, and hint and dictionary capacity. A browser recording with Whisper Base English produced “T3 Code” twice using the built-in dictionary.
+
+**Last updated:** 2026-12-02
+
 ## Sync Checklist
 
 Project-specific checks every upstream sync runs, in addition to the full test suite, lint, typecheck, builds, and a smoke test of upstream and fork features.

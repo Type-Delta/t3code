@@ -165,6 +165,7 @@ describe("getLocalVoiceTranscriber", () => {
   it("records while Apple prepares its speech model and transcribes once it is ready", async () => {
     const nativePrepare = Promise.withResolvers<string | null>();
     mocks.prepare.mockReturnValue(nativePrepare.promise);
+    mocks.transcribe.mockResolvedValue("Open T 3 code.");
     const dictation = createDictation();
 
     await dictation.controller.start();
@@ -176,7 +177,7 @@ describe("getLocalVoiceTranscriber", () => {
     await stopping;
 
     expect(mocks.transcribe).toHaveBeenCalledOnce();
-    expect(dictation.commits).toEqual(["Hej världen."]);
+    expect(dictation.commits).toEqual(["Open T3 Code."]);
     expect(dictation.deleted).toEqual(["file:///voice.m4a"]);
   });
 

@@ -1,4 +1,5 @@
 import * as Schema from "effect/Schema";
+import { correctDefaultSpeechText } from "@t3tools/shared/speech";
 import { requireOptionalNativeModule } from "expo";
 import { msg } from "gt-react-native";
 import { Settings } from "react-native";
@@ -155,7 +156,7 @@ async function transcribeVoiceRecording(
     throwIfVoiceTranscriptionAborted(signal);
     const text = await native.transcribeWithAppleSpeech(uri, locale);
     throwIfVoiceTranscriptionAborted(signal);
-    return text;
+    return correctDefaultSpeechText(text);
   } catch (error) {
     throwIfVoiceTranscriptionAborted(signal);
     throw wrapError("transcription-failed", m(msg("Voice transcription failed.")), error);
