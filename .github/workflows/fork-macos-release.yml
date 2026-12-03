@@ -30,13 +30,13 @@ jobs:
       matrix:
         include:
           - arch: arm64
-            runner: macos-26-xlarge
+            runner: macos-26
             rust_target: aarch64-apple-darwin
             cli_archive: true
-          # Build x64 natively on the Intel large runner. This avoids the multi-minute Rosetta
+          # Build x64 natively on the Intel runner. This avoids the multi-minute Rosetta
           # server bytecode generation and DMG packaging penalty on an Apple Silicon host.
           - arch: x64
-            runner: macos-26-large
+            runner: macos-26
             rust_target: x86_64-apple-darwin
             cli_archive: false
     steps:
