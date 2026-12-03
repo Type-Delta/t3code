@@ -12,7 +12,7 @@ permissions:
   contents: read
 
 jobs:
-  build_bundles:
+  build_desktop_bundles:
     name: Build shared desktop bundles
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -47,23 +47,65 @@ jobs:
         run: cp .env.example .env
 
       - name: Build shared desktop bundles
-        run: |
-          vp run build:desktop
-          vp run --filter=@t3tools/web build
-          node apps/server/scripts/cli.ts build
+
+        run: vp run build:desktop
+
+      - name: Pack shared desktop bundles
+        run: tar -czf desktop-bundles.tar.gz apps/server/dist apps/desktop/dist-electron
+
+      - name: Upload shared desktop bundles
+        uses: actions/upload-artifact@v7
+        with:
+          name: fork-desktop-bundles
+          path: desktop-bundles.tar.gz
+          if-no-files-found: error
+          compression-level: 0
+
+  build_linux_cli:
+    name: Build Linux CLI archive
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          sparse-checkout: |
+            /*
+            !/.repos/
+          sparse-checkout-cone-mode: false
+
+      - name: Setup Vite+
+        uses: voidzero-dev/setup-vp@250f29ce396baf5e8f24498e17c0dfdebabc26eb # v1.15.0
+        with:
+          node-version-file: package.json
+          cache: false
+          run-install: false
+
+      - name: Install CLI dependencies
+        run: vp install --filter=t3... --filter=@t3tools/web... --filter=@t3tools/scripts...
 
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@stable
         with:
           targets: x86_64-unknown-linux-gnu
 
+      - name: Align package versions to release version
+        run: node scripts/update-release-package-versions.ts "${{ inputs.version }}"
+
+      - name: Configure public T3 Connect identifiers
+        run: cp .env.example .env
+
       - name: Build Linux resource monitor
         run: cargo build --locked --release --manifest-path native/resource-monitor/Cargo.toml --target x86_64-unknown-linux-gnu
+
+      - name: Build web client
+        run: vp run --filter=@t3tools/web build
 
       - name: Build Linux CLI single-executable
         shell: bash
         run: |
           set -euo pipefail
+          node apps/server/scripts/cli.ts build
           node apps/server/scripts/cli.ts build-exe --verbose
 
       - name: Install patchelf
@@ -84,17 +126,6 @@ jobs:
 
       - name: Smoke-test Linux CLI archive
         run: node scripts/smoke-cli-archive.ts --archive release-cli/* --expect-version "${{ inputs.version }}"
-
-      - name: Pack shared desktop bundles
-        run: tar -czf desktop-bundles.tar.gz apps/server/dist apps/desktop/dist-electron
-
-      - name: Upload shared desktop bundles
-        uses: actions/upload-artifact@v7
-        with:
-          name: fork-desktop-bundles
-          path: desktop-bundles.tar.gz
-          if-no-files-found: error
-          compression-level: 0
 
       - name: Upload Linux CLI archive
         uses: actions/upload-artifact@v7
