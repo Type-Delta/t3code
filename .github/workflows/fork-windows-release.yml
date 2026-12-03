@@ -34,25 +34,6 @@ jobs:
             !/.repos/
           sparse-checkout-cone-mode: false
 
-      - name: Start Spectre-mitigated MSVC setup
-        shell: pwsh
-        run: |
-          $script = Join-Path $env:RUNNER_TEMP "install-spectre.ps1"
-          @'
-          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
-          $installPath = & $vswhere -products * -latest -property installationPath
-          $setupExe = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\setup.exe"
-          $proc = Start-Process -FilePath $setupExe `
-            -ArgumentList "modify", "--installPath", "`"$installPath`"", "--add", `
-            "Microsoft.VisualStudio.Component.VC.Runtimes.x86.x64.Spectre", "--quiet", "--norestart" `
-            -Wait -PassThru -NoNewWindow
-          $proc.ExitCode | Set-Content (Join-Path $env:RUNNER_TEMP "spectre.exit")
-          '@ | Set-Content -Path $script
-          $proc = Start-Process -FilePath powershell.exe `
-            -ArgumentList "-NoLogo", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", $script `
-            -PassThru -WindowStyle Hidden
-          $proc.Id | Set-Content (Join-Path $env:RUNNER_TEMP "spectre.pid")
-
       - name: Setup Vite+
         uses: voidzero-dev/setup-vp@250f29ce396baf5e8f24498e17c0dfdebabc26eb # v1.15.0
         with:
@@ -96,13 +77,21 @@ jobs:
         shell: bash
         run: cp .env.example .env
 
-      - name: Wait for Spectre-mitigated MSVC setup
+      - name: Install Spectre-mitigated MSVC libs
         shell: pwsh
         run: |
-          $processId = [int](Get-Content (Join-Path $env:RUNNER_TEMP "spectre.pid"))
-          Wait-Process -Id $processId
-          $code = [int](Get-Content (Join-Path $env:RUNNER_TEMP "spectre.exit"))
-          if ($code -ne 0) { throw "Visual Studio Installer failed with exit code $code" }
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $installPath = & $vswhere -products * -latest -property installationPath
+          $setupExe = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\setup.exe"
+          $proc = Start-Process -FilePath $setupExe `
+            -ArgumentList "modify", "--installPath", "`"$installPath`"", "--add", `
+            "Microsoft.VisualStudio.Component.VC.Runtimes.x86.x64.Spectre", "--quiet", "--norestart" `
+            -Wait -PassThru -NoNewWindow
+          if ($null -eq $proc -or $proc.ExitCode -ne 0) {
+            $code = if ($null -ne $proc) { $proc.ExitCode } else { 1 }
+            Write-Error "Visual Studio Installer failed with exit code $code"
+            exit $code
+          }
 
       - name: Wait for and download shared desktop bundles
         if: inputs.bundle-artifact != ''
