@@ -57,6 +57,28 @@ jobs:
           cache: false
           run-install: false
 
+      - name: Resolve package cache path
+        id: package_cache_path
+        shell: bash
+        run: echo "path=$(vp pm cache dir)" >> "$GITHUB_OUTPUT"
+
+      - name: Restore packages
+        id: packages_cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.package_cache_path.outputs.path }}
+          key: fork-macos-release-packages-v1-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: |
+            fork-macos-release-packages-v1-${{ runner.arch }}-
+            vite-plus-macOS-arm64-pnpm-
+
+      - name: Save packages
+        if: github.ref == 'refs/heads/main' && steps.packages_cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.package_cache_path.outputs.path }}
+          key: fork-macos-release-packages-v1-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml') }}
+
       - name: Install desktop dependencies
         run: vp install --filter=@t3tools/desktop... --filter=t3... --filter=@t3tools/scripts...
 
