@@ -8,6 +8,7 @@ on:
         type: string
 
 permissions:
+  actions: read
   contents: read
 
 jobs:
@@ -29,7 +30,6 @@ jobs:
         with:
           node-version-file: package.json
           cache: true
-          cache-save: ${{ github.ref == 'refs/heads/main' }}
           run-install: false
 
       - name: Install desktop dependencies

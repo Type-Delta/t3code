@@ -24,7 +24,7 @@ Fork Release builds the platform-independent desktop and server bundles once on 
 
 **Implementation evidence:** `.github/workflows/fork-desktop-bundles.yml`, `.github/workflows/fork-release.yml`, `.github/workflows/fork-e2e-artifacts.yml`, and `.github/workflows/fork-{linux,macos,windows}-release.yml`.
 
-**Recorded validation:** GitHub Actions cache usage was 9.61 GB of the 10 GB default before this change. Recent run timings identified macOS dependency cache restore/save, repeated desktop bundle builds, and the Windows WSL dependency as the release critical-path costs. Workflow syntax and the focused release build checks are recorded with this branch.
+**Recorded validation:** GitHub Actions cache usage was 9.61 GB of the 10 GB default before this change. Removing five stale lock-hash entries reduced active usage to 4.08 GB. Recent run timings identified macOS dependency cache restore/save, repeated desktop bundle builds, and the Windows WSL dependency as the release critical-path costs. E2E artifact run `47103385692` passed all desktop and CLI artifact checks. Its shared bundle job took 3m07s, macOS arm64 took 3m47s, macOS x64 took 7m11s, Linux took 3m50s, and Windows took 8m33s on the standard runner. The subsequent package jobs start in parallel and wait for the shared artifact, so they do not add a bundle-build dependency to the release graph.
 
 **Last updated:** 2026-12-03
 

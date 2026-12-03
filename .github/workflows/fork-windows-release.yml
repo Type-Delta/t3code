@@ -17,6 +17,7 @@ on:
         type: boolean
 
 permissions:
+  actions: read
   contents: read
 
 jobs:
@@ -76,12 +77,23 @@ jobs:
         shell: bash
         run: cp .env.example .env
 
-      - name: Download shared desktop bundles
+      - name: Wait for and download shared desktop bundles
         if: inputs.bundle-artifact != ''
-        uses: actions/download-artifact@v8
-        with:
-          name: ${{ inputs.bundle-artifact }}
-          path: .
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARTIFACT: ${{ inputs.bundle-artifact }}
+        run: |
+          set -euo pipefail
+          for attempt in {1..72}; do
+            if gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?name=$ARTIFACT" --jq '.artifacts[] | select(.expired == false) | .id' | grep -q .; then
+              gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name "$ARTIFACT" --dir .
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "Timed out waiting for $ARTIFACT" >&2
+          exit 1
 
       - name: Unpack shared desktop bundles
         if: inputs.bundle-artifact != ''
@@ -103,11 +115,21 @@ jobs:
             exit $code
           }
 
-      - name: Download Linux CLI archive for WSL
-        uses: actions/download-artifact@v8
-        with:
-          name: cli-linux-x64
-          path: wsl-runtime
+      - name: Wait for and download Linux CLI archive for WSL
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          for attempt in {1..72}; do
+            if gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?name=cli-linux-x64" --jq '.artifacts[] | select(.expired == false) | .id' | grep -q .; then
+              gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name cli-linux-x64 --dir wsl-runtime
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "Timed out waiting for cli-linux-x64" >&2
+          exit 1
 
       - name: Build web client for the CLI archive
         if: inputs.bundle-artifact == ''
