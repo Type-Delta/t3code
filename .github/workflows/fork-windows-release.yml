@@ -34,6 +34,25 @@ jobs:
             !/.repos/
           sparse-checkout-cone-mode: false
 
+      - name: Start Spectre-mitigated MSVC setup
+        shell: pwsh
+        run: |
+          $script = Join-Path $env:RUNNER_TEMP "install-spectre.ps1"
+          @'
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $installPath = & $vswhere -products * -latest -property installationPath
+          $setupExe = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\setup.exe"
+          $proc = Start-Process -FilePath $setupExe `
+            -ArgumentList "modify", "--installPath", "`"$installPath`"", "--add", `
+            "Microsoft.VisualStudio.Component.VC.Runtimes.x86.x64.Spectre", "--quiet", "--norestart" `
+            -Wait -PassThru -NoNewWindow
+          $proc.ExitCode | Set-Content (Join-Path $env:RUNNER_TEMP "spectre.exit")
+          '@ | Set-Content -Path $script
+          $proc = Start-Process -FilePath powershell.exe `
+            -ArgumentList "-NoLogo", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", $script `
+            -PassThru -WindowStyle Hidden
+          $proc.Id | Set-Content (Join-Path $env:RUNNER_TEMP "spectre.pid")
+
       - name: Setup Vite+
         uses: voidzero-dev/setup-vp@250f29ce396baf5e8f24498e17c0dfdebabc26eb # v1.15.0
         with:
@@ -77,21 +96,13 @@ jobs:
         shell: bash
         run: cp .env.example .env
 
-      - name: Install Spectre-mitigated MSVC libs
+      - name: Wait for Spectre-mitigated MSVC setup
         shell: pwsh
         run: |
-          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
-          $installPath = & $vswhere -products * -latest -property installationPath
-          $setupExe = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\setup.exe"
-          $proc = Start-Process -FilePath $setupExe `
-            -ArgumentList "modify", "--installPath", "`"$installPath`"", "--add", `
-            "Microsoft.VisualStudio.Component.VC.Runtimes.x86.x64.Spectre", "--quiet", "--norestart" `
-            -Wait -PassThru -NoNewWindow
-          if ($null -eq $proc -or $proc.ExitCode -ne 0) {
-            $code = if ($null -ne $proc) { $proc.ExitCode } else { 1 }
-            Write-Error "Visual Studio Installer failed with exit code $code"
-            exit $code
-          }
+          $processId = [int](Get-Content (Join-Path $env:RUNNER_TEMP "spectre.pid"))
+          Wait-Process -Id $processId
+          $code = [int](Get-Content (Join-Path $env:RUNNER_TEMP "spectre.exit"))
+          if ($code -ne 0) { throw "Visual Studio Installer failed with exit code $code" }
 
       - name: Wait for and download shared desktop bundles
         if: inputs.bundle-artifact != ''
@@ -135,16 +146,66 @@ jobs:
         if: inputs.bundle-artifact == ''
         run: vp run --filter=@t3tools/web build
 
+      - name: Build CLI archive and desktop artifact in parallel
+        if: inputs.bundle-artifact != ''
+        shell: bash
+        env:
+          T3CODE_DESKTOP_KEEP_STAGE: "true"
+          T3CODE_DESKTOP_REUSE_RESOURCE_MONITOR: "true"
+          T3CODE_DESKTOP_UPDATE_REPOSITORY: ${{ !inputs.test-build && github.repository || '' }}
+        run: |
+          set -euo pipefail
+          log_dir="$RUNNER_TEMP/fork-windows-parallel"
+          mkdir -p "$log_dir"
+
+          (
+            set -euo pipefail
+            node apps/server/scripts/cli.ts build-exe --verbose
+            monitor=native/resource-monitor/target/x86_64-pc-windows-msvc/release/t3-resource-monitor.exe
+            [[ -f "$monitor" ]] || cargo build --locked --release --manifest-path native/resource-monitor/Cargo.toml --target x86_64-pc-windows-msvc
+            resource_monitor_dir="$RUNNER_TEMP/cli-resource-monitor"
+            mkdir -p "$resource_monitor_dir"
+            cp "$monitor" "$resource_monitor_dir/"
+            node scripts/build-cli-archive.ts \
+              --platform win \
+              --arch x64 \
+              --version "${{ inputs.version }}" \
+              --resource-monitor-dir "$resource_monitor_dir" \
+              --output-dir release-cli
+            node scripts/smoke-cli-archive.ts --archive release-cli/* --expect-version "${{ inputs.version }}"
+          ) >"$log_dir/cli.log" 2>&1 &
+          cli_pid=$!
+
+          (
+            set -euo pipefail
+            unset GITHUB_REPOSITORY
+            vp run dist:desktop:artifact \
+              --platform win \
+              --target nsis \
+              --arch x64 \
+              --build-version "${{ inputs.version }}" \
+              --wsl-runtime "$GITHUB_WORKSPACE"/wsl-runtime/t3-*-linux-x64.tar.gz \
+              --skip-build \
+              --verbose
+          ) >"$log_dir/desktop.log" 2>&1 &
+          desktop_pid=$!
+
+          status=0
+          wait "$cli_pid" || status=$?
+          wait "$desktop_pid" || status=$?
+          cat "$log_dir/cli.log" "$log_dir/desktop.log"
+          exit "$status"
+
       - name: Build Windows CLI single-executable
+        if: inputs.bundle-artifact == ''
         shell: bash
         run: |
           set -euo pipefail
-          if [[ -z "${{ inputs.bundle-artifact }}" ]]; then
-            node apps/server/scripts/cli.ts build
-          fi
+          node apps/server/scripts/cli.ts build
           node apps/server/scripts/cli.ts build-exe --verbose
 
       - name: Build and smoke-test Windows CLI archive
+        if: inputs.bundle-artifact == ''
         shell: bash
         run: |
           set -euo pipefail
@@ -169,6 +230,7 @@ jobs:
           if-no-files-found: error
 
       - name: Build unsigned desktop artifact
+        if: inputs.bundle-artifact == ''
         shell: bash
         env:
           T3CODE_DESKTOP_KEEP_STAGE: "true"
