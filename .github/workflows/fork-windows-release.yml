@@ -6,6 +6,10 @@ on:
       version:
         required: true
         type: string
+      bundle-artifact:
+        required: false
+        default: ""
+        type: string
       # Fork E2E Artifacts builds with no update feed, so installed apps never update to a test build.
       test-build:
         required: false
@@ -16,83 +20,8 @@ permissions:
   contents: read
 
 jobs:
-  build_wsl_runtime:
-    name: Build WSL runtime (linux-x64)
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v6
-        with:
-          sparse-checkout: |
-            /*
-            !/.repos/
-          sparse-checkout-cone-mode: false
-
-      - name: Setup Vite+
-        uses: voidzero-dev/setup-vp@v1
-        with:
-          node-version-file: package.json
-          cache: true
-          run-install: |
-            args:
-              - --filter=t3...
-              - --filter=@t3tools/web...
-              - --filter=@t3tools/scripts...
-
-      - name: Setup Rust
-        uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: x86_64-unknown-linux-gnu
-
-      - name: Align package versions to release version
-        run: node scripts/update-release-package-versions.ts "${{ inputs.version }}"
-
-      - name: Configure public T3 Connect identifiers
-        run: cp .env.example .env
-
-      - name: Build Linux resource monitor
-        run: cargo build --locked --release --manifest-path native/resource-monitor/Cargo.toml --target x86_64-unknown-linux-gnu
-
-      - name: Build web client
-        run: vp run --filter=@t3tools/web build
-
-      - name: Build Linux CLI single-executable
-        shell: bash
-        run: |
-          set -euo pipefail
-          node apps/server/scripts/cli.ts build
-          node apps/server/scripts/cli.ts build-exe --verbose
-
-      - name: Install patchelf
-        run: command -v patchelf || { sudo apt-get update && sudo apt-get install -y patchelf; }
-
-      - name: Build Linux CLI archive
-        run: |
-          set -euo pipefail
-          resource_monitor_dir="$RUNNER_TEMP/cli-resource-monitor/linux-x64"
-          mkdir -p "$resource_monitor_dir"
-          cp native/resource-monitor/target/x86_64-unknown-linux-gnu/release/t3-resource-monitor "$resource_monitor_dir/"
-          node scripts/build-cli-archive.ts \
-            --platform linux \
-            --arch x64 \
-            --version "${{ inputs.version }}" \
-            --resource-monitor-dir "$resource_monitor_dir" \
-            --output-dir release-cli
-
-      - name: Smoke-test Linux CLI archive
-        run: node scripts/smoke-cli-archive.ts --archive release-cli/* --expect-version "${{ inputs.version }}"
-
-      - name: Upload Linux CLI archive
-        uses: actions/upload-artifact@v7
-        with:
-          name: cli-linux-x64
-          path: release-cli/*
-          if-no-files-found: error
-
   build_windows:
     name: Build Windows x64
-    needs: [build_wsl_runtime]
     runs-on: windows-2025
     timeout-minutes: 60
     steps:
@@ -105,7 +34,7 @@ jobs:
           sparse-checkout-cone-mode: false
 
       - name: Setup Vite+
-        uses: voidzero-dev/setup-vp@v1
+        uses: voidzero-dev/setup-vp@250f29cc396baf5e8f24498e17c0dfdebabc26eb # v1.15.0
         with:
           node-version-file: package.json
           cache: false
@@ -117,10 +46,12 @@ jobs:
         run: '"path=$(vp pm cache dir)" >> $env:GITHUB_OUTPUT'
 
       - name: Cache packages
-        uses: actions/cache@v6
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ steps.package_cache_path.outputs.path }}
           key: fork-windows-release-packages-v1-x64-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: |
+            fork-windows-release-packages-v1-x64-
 
       - name: Install desktop dependencies
         run: vp install --filter=@t3tools/desktop... --filter=t3... --filter=@t3tools/scripts...
@@ -145,11 +76,16 @@ jobs:
         shell: bash
         run: cp .env.example .env
 
-      - name: Download Linux CLI archive for WSL
+      - name: Download shared desktop bundles
+        if: inputs.bundle-artifact != ''
         uses: actions/download-artifact@v8
         with:
-          name: cli-linux-x64
-          path: wsl-runtime
+          name: ${{ inputs.bundle-artifact }}
+          path: .
+
+      - name: Unpack shared desktop bundles
+        if: inputs.bundle-artifact != ''
+        run: tar -xzf desktop-bundles.tar.gz
 
       - name: Install Spectre-mitigated MSVC libs
         shell: pwsh
@@ -167,14 +103,23 @@ jobs:
             exit $code
           }
 
+      - name: Download Linux CLI archive for WSL
+        uses: actions/download-artifact@v8
+        with:
+          name: cli-linux-x64
+          path: wsl-runtime
+
       - name: Build web client for the CLI archive
+        if: inputs.bundle-artifact == ''
         run: vp run --filter=@t3tools/web build
 
       - name: Build Windows CLI single-executable
         shell: bash
         run: |
           set -euo pipefail
-          node apps/server/scripts/cli.ts build
+          if [[ -z "${{ inputs.bundle-artifact }}" ]]; then
+            node apps/server/scripts/cli.ts build
+          fi
           node apps/server/scripts/cli.ts build-exe --verbose
 
       - name: Build and smoke-test Windows CLI archive
@@ -210,13 +155,14 @@ jobs:
         run: |
           # The build falls back to GITHUB_REPOSITORY for its update feed; only the variable above may set one.
           unset GITHUB_REPOSITORY
-          vp run dist:desktop:artifact \
+          build_args=(dist:desktop:artifact \
             --platform win \
             --target nsis \
             --arch x64 \
             --build-version "${{ inputs.version }}" \
-            --wsl-runtime "$GITHUB_WORKSPACE"/wsl-runtime/t3-*-linux-x64.tar.gz \
-            --verbose
+            --wsl-runtime "$GITHUB_WORKSPACE"/wsl-runtime/t3-*-linux-x64.tar.gz)
+          [[ -z "${{ inputs.bundle-artifact }}" ]] || build_args+=(--skip-build)
+          vp run "${build_args[@]}" --verbose
 
       - name: List the packaged Windows payload
         if: failure()

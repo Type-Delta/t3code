@@ -171,21 +171,30 @@ jobs:
           } >> "$GITHUB_OUTPUT"
 
   windows:
-    needs: preflight
+    needs: [preflight, bundles]
     uses: ./.github/workflows/fork-windows-release.yml
     with:
       version: ${{ needs.preflight.outputs.version }}
+      bundle-artifact: fork-desktop-bundles
 
   macos:
-    needs: preflight
+    needs: [preflight, bundles]
     uses: ./.github/workflows/fork-macos-release.yml
     with:
       version: ${{ needs.preflight.outputs.version }}
+      bundle-artifact: fork-desktop-bundles
     secrets: inherit
 
   linux:
-    needs: preflight
+    needs: [preflight, bundles]
     uses: ./.github/workflows/fork-linux-release.yml
+    with:
+      version: ${{ needs.preflight.outputs.version }}
+      bundle-artifact: fork-desktop-bundles
+
+  bundles:
+    needs: preflight
+    uses: ./.github/workflows/fork-desktop-bundles.yml
     with:
       version: ${{ needs.preflight.outputs.version }}
 
@@ -206,10 +215,11 @@ jobs:
           sparse-checkout-cone-mode: false
 
       - name: Setup Vite+
-        uses: voidzero-dev/setup-vp@v1
+        uses: voidzero-dev/setup-vp@250f29cc396baf5e8f24498e17c0dfdebabc26eb # v1.15.0
         with:
           node-version-file: package.json
           cache: true
+          cache-save: ${{ github.ref == 'refs/heads/main' }}
           run-install: |
             args:
               - --filter=@t3tools/scripts...

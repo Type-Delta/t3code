@@ -18,6 +18,16 @@ The rules:
 - When an ID conflicts from merges, renumber the IDs as needed.
 - A change that does not alter how the fork differs from upstream (formatting, or an edit to this file) needs no entry.
 
+### DL019 — Fork release build sharing and cache policy
+
+Fork Release builds the platform-independent desktop and server bundles once on Linux, publishes them as a workflow artifact, and packages those exact bundles on Linux, macOS, and Windows with `--skip-build`. The Windows job starts its native work without waiting for the Linux WSL archive job, then downloads the archive after the Visual Studio prerequisite step. Release jobs restore dependency caches without saving branch-scoped duplicates. macOS skips the 1.5 GB dependency cache because a filtered install is faster than restoring and re-saving it. These choices keep the release graph parallel while preserving the platform-specific packaging, signing, update feeds, and Windows WSL runtime.
+
+**Implementation evidence:** `.github/workflows/fork-desktop-bundles.yml`, `.github/workflows/fork-release.yml`, `.github/workflows/fork-e2e-artifacts.yml`, and `.github/workflows/fork-{linux,macos,windows}-release.yml`.
+
+**Recorded validation:** GitHub Actions cache usage was 9.61 GB of the 10 GB default before this change. Recent run timings identified macOS dependency cache restore/save, repeated desktop bundle builds, and the Windows WSL dependency as the release critical-path costs. Workflow syntax and the focused release build checks are recorded with this branch.
+
+**Last updated:** 2026-12-03
+
 ### DL001 — Provider startup and artifact safeguards
 
 Windows Claude commands are resolved before the Agent SDK starts a session. The resolver follows npm launcher shims to a native executable or JavaScript entry point and preserves explicit executable paths. Provider snapshots and DevTools expose sanitized resolver diagnostics. Startup provenance identifies installed web artifacts without exposing command output or environment values.

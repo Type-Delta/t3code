@@ -41,26 +41,35 @@ jobs:
 
   # The release builds themselves, with no update feed packaged.
   windows:
-    needs: preflight
+    needs: [preflight, bundles]
     uses: ./.github/workflows/fork-windows-release.yml
     with:
       version: ${{ needs.preflight.outputs.version }}
       test-build: true
+      bundle-artifact: fork-desktop-bundles
 
   macos:
-    needs: preflight
+    needs: [preflight, bundles]
     uses: ./.github/workflows/fork-macos-release.yml
     with:
       version: ${{ needs.preflight.outputs.version }}
       test-build: true
+      bundle-artifact: fork-desktop-bundles
     secrets: inherit
 
   linux:
-    needs: preflight
+    needs: [preflight, bundles]
     uses: ./.github/workflows/fork-linux-release.yml
     with:
       version: ${{ needs.preflight.outputs.version }}
       test-build: true
+      bundle-artifact: fork-desktop-bundles
+
+  bundles:
+    needs: preflight
+    uses: ./.github/workflows/fork-desktop-bundles.yml
+    with:
+      version: ${{ needs.preflight.outputs.version }}
 
   collect:
     name: Collect E2E artifacts
