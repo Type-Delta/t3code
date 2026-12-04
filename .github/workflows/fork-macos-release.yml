@@ -23,7 +23,7 @@ permissions:
 jobs:
   build_macos:
     name: Build macOS ${{ matrix.arch }}
-    runs-on: [self-hosted, macOS, ARM64, t3code-fork]
+    runs-on: [self-hosted, macOS, ARM64]
     timeout-minutes: 45
     strategy:
       fail-fast: false
