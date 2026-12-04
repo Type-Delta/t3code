@@ -1022,6 +1022,18 @@ Dictation fills unused dictionary slots with 100 ranked developer terms. Project
 
 **Last updated:** 2026-12-02
 
+### DL076 — Stable macOS safe-storage helper for self-signed updates
+
+Self-signed macOS app updates keep their encrypted connection catalog and saved-environment secrets without asking the replaced Electron binary for Keychain access again. On macOS, the desktop delegates the Chromium-compatible Safe Storage key lookup to a small Security.framework helper. The first packaged app copies that helper to a user-owned Application Support path and later updates keep using the existing copy, so the helper's code identity remains stable. The helper reads the stage-specific Electron item, or creates the current stage item on a new install, and returns its base64 password. The desktop derives the same v10 AES-128-CBC key and preserves Electron's ciphertext format. Other platforms continue to use Electron safeStorage.
+
+The first migration still needs one user approval for the stable helper to access the existing item. The helper is intentionally never overwritten after the first copy, so changing its protocol requires a separate migration plan. Packaged macOS builds include arm64, x64 or universal helper output under `Resources/mac-keychain-helper`. The Linux build and development mode skip native compilation when the Mac toolchain is unavailable.
+
+**Implementation evidence:** `native/macos-keychain/main.c`, `apps/desktop/scripts/build-mac-keychain-helper.mjs`, `apps/desktop/src/electron/MacKeychainStorage.ts`, `apps/desktop/src/electron/ElectronSafeStorage.ts`, `apps/desktop/src/electron/ElectronSafeStorage.test.ts`, and the macOS staging tests in `scripts/build-desktop-artifact.test.ts`.
+
+**Recorded validation:** 68 focused desktop and packaging tests pass, desktop typecheck passes, formatting and changed-file lint pass, and `git diff --check` passes. The arm64 and universal helpers compile on Darwin 27.2 arm64. Two-version Keychain approval testing still requires installed self-signed artifacts and interactive user approval.
+
+**Last updated:** 2026-12-04
+
 ## Sync Checklist
 
 Project-specific checks every upstream sync runs, in addition to the full test suite, lint, typecheck, builds, and a smoke test of upstream and fork features.

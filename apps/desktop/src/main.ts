@@ -1,4 +1,5 @@
 import * as MacPermissions from "./permissions/MacPermissions.ts";
+import * as MacKeychainStorage from "./electron/MacKeychainStorage.ts";
 import { handleStdioError } from "./app/stdioErrors.ts";
 
 for (const stream of [process.stdout, process.stderr]) {
@@ -138,7 +139,7 @@ const layerElectron = Layer.mergeAll(
   ElectronMenu.layer,
   ElectronPowerMonitor.layer,
   ElectronProtocol.layer,
-  ElectronSafeStorage.layer,
+  ElectronSafeStorage.layer.pipe(Layer.provide(MacKeychainStorage.layer)),
   ElectronShell.layer,
   ElectronTheme.layer,
   ElectronUpdater.layer,
