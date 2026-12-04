@@ -2,6 +2,9 @@ name: Fork macOS Runner Selection
 
 on:
   workflow_call:
+    secrets:
+      RUNNER_SELECTOR_TOKEN:
+        required: false
     outputs:
       fleet:
         description: Whether an idle fleet Mac runner is available
