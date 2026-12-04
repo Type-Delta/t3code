@@ -20,12 +20,17 @@ jobs:
       - name: Select an idle fleet runner when available
         id: select
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ secrets.RUNNER_SELECTOR_TOKEN || github.token }}
         run: |
           set -euo pipefail
-          fleet_runner="$(gh api "repos/$GITHUB_REPOSITORY/actions/runners" --jq '
+          if ! runners="$(gh api "repos/$GITHUB_REPOSITORY/actions/runners" 2>/dev/null)"; then
+            echo 'runner=["macos-26"]' >> "$GITHUB_OUTPUT"
+            echo "Runner inventory is unavailable to GITHUB_TOKEN. Falling back to macos-26."
+            exit 0
+          fi
+          fleet_runner="$(jq -r '
             [.runners[] | select(.status == "online" and .busy == false) | select(([.labels[].name] | index("macOS")) and ([.labels[].name] | index("ARM64")))] | first | .name // ""
-          ')"
+          ' <<< "$runners")"
           if [[ -n "$fleet_runner" ]]; then
             echo 'runner=["self-hosted","macOS","ARM64"]' >> "$GITHUB_OUTPUT"
             echo "Using idle fleet runner $fleet_runner."

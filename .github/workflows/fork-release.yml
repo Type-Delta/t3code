@@ -190,6 +190,7 @@ jobs:
   macos_runner:
     needs: preflight
     uses: ./.github/workflows/fork-macos-runner.yml
+    secrets: inherit
 
   linux:
     needs: preflight
