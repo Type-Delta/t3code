@@ -178,6 +178,7 @@ jobs:
           name: cli-mac-${{ matrix.arch }}
           path: release-cli/*
           if-no-files-found: error
+          compression-level: 0
 
       - name: Ensure Rosetta for macOS x64 bytecode generation
         if: matrix.arch == 'x64'

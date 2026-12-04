@@ -133,3 +133,4 @@ jobs:
           name: cli-linux-x64
           path: release-cli/*
           if-no-files-found: error
+          compression-level: 0
