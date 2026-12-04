@@ -107,8 +107,18 @@ jobs:
         run: |
           set -euo pipefail
           for attempt in {1..72}; do
-            if gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?name=$ARTIFACT" --jq '.artifacts[] | select(.expired == false) | .id' | grep -q .; then
-              gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name "$ARTIFACT" --dir .
+            response="$(curl -fsSL \
+              -H "Authorization: Bearer $GH_TOKEN" \
+              -H "Accept: application/vnd.github+json" \
+              "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?name=$ARTIFACT")"
+            artifact_id="$(node -e 'const data=JSON.parse(process.argv[1]); const a=data.artifacts.find((item) => !item.expired); if (a) process.stdout.write(String(a.id));' "$response")"
+            if [[ -n "$artifact_id" ]]; then
+              curl -fsSL \
+                -H "Authorization: Bearer $GH_TOKEN" \
+                -H "Accept: application/vnd.github+json" \
+                "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/$artifact_id/zip" \
+                -o "$RUNNER_TEMP/$ARTIFACT.zip"
+              unzip -q "$RUNNER_TEMP/$ARTIFACT.zip" -d .
               exit 0
             fi
             sleep 5
