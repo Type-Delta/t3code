@@ -23,20 +23,18 @@ permissions:
 jobs:
   build_macos:
     name: Build macOS ${{ matrix.arch }}
-    runs-on: ${{ matrix.runner }}
+    runs-on: [self-hosted, macOS, ARM64, t3code-fork]
     timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
         include:
           - arch: arm64
-            runner: macos-26
             rust_target: aarch64-apple-darwin
             cli_archive: true
           # Build x64 natively on the Intel runner. This avoids the multi-minute Rosetta
           # server bytecode generation and DMG packaging penalty on an Apple Silicon host.
           - arch: x64
-            runner: macos-26
             rust_target: x86_64-apple-darwin
             cli_archive: false
     steps:
