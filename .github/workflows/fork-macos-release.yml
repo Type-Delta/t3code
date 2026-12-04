@@ -99,16 +99,41 @@ jobs:
       - name: Configure public T3 Connect identifiers
         run: cp .env.example .env
 
-      - name: Allow shared bundle upload to finish
+      - name: Wait for shared bundle artifact
         if: inputs.bundle-artifact != ''
-        run: sleep 150
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARTIFACT: ${{ inputs.bundle-artifact }}
+        run: |
+          set -euo pipefail
+          for attempt in {1..120}; do
+            response="$(curl -fsSL \
+              -H "Authorization: Bearer $GH_TOKEN" \
+              -H "Accept: application/vnd.github+json" \
+              "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts")"
+            artifact_id="$(node -e 'const data=JSON.parse(process.argv[1]); const name=process.argv[2]; const a=data.artifacts.find((item) => item.name === name && !item.expired); if (a) process.stdout.write(String(a.id));' "$response" "$ARTIFACT")"
+            if [[ -n "$artifact_id" ]]; then
+              echo "artifact_id=$artifact_id" >> "$GITHUB_ENV"
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "Timed out waiting for $ARTIFACT" >&2
+          exit 1
 
       - name: Download shared desktop bundles
         if: inputs.bundle-artifact != ''
-        uses: actions/download-artifact@v8
-        with:
-          name: ${{ inputs.bundle-artifact }}
-          path: .
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARTIFACT: ${{ inputs.bundle-artifact }}
+        run: |
+          set -euo pipefail
+          curl -fsSL \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/$artifact_id/zip" \
+            -o "$RUNNER_TEMP/$ARTIFACT.zip"
+          unzip -q "$RUNNER_TEMP/$ARTIFACT.zip" -d .
 
       - name: Unpack shared desktop bundles
         if: inputs.bundle-artifact != ''
