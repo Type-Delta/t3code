@@ -55,6 +55,7 @@ import {
   LinuxPackagedAppMissingError,
   MacPackagedAppMissingError,
   stageBrowserSecret,
+  stageMacKeychainHelper,
   validateLinuxPackagedPayload,
   validateMacPackagedPayload,
   validateWindowsPackagedPayload,
@@ -1324,6 +1325,36 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
         ),
       ),
     );
+  });
+
+  it.effect("stages the macOS Keychain helper at the packaged resource path", () => {
+    const commands: Array<{ readonly command: string; readonly args: readonly string[] }> = [];
+    const spawnerLayer = Layer.succeed(
+      ChildProcessSpawner.ChildProcessSpawner,
+      ChildProcessSpawner.make((command) => {
+        commands.push(command as unknown as (typeof commands)[number]);
+        return Effect.succeed(mockProcess(0));
+      }),
+    );
+
+    return Effect.gen(function* () {
+      yield* stageMacKeychainHelper({
+        repoRoot: "/repo",
+        stageResourcesDir: "/stage/resources",
+        platform: "mac",
+        arch: "universal",
+        verbose: false,
+      });
+      assert.lengthOf(commands, 1);
+      assert.equal(commands[0]?.command, "node");
+      assert.deepEqual(commands[0]?.args, [
+        "/repo/apps/desktop/scripts/build-mac-keychain-helper.mjs",
+        "--arch",
+        "universal",
+        "--output",
+        "/stage/resources/mac-keychain-helper/t3-mac-keychain-helper",
+      ]);
+    }).pipe(Effect.provide(spawnerLayer));
   });
 
   it.effect("refuses a Linux build on a host that cannot build the browser secret helper", () => {
