@@ -3,9 +3,9 @@ name: Fork macOS Runner Selection
 on:
   workflow_call:
     outputs:
-      runner:
-        description: JSON runs-on value for the macOS jobs
-        value: ${{ jobs.select.outputs.runner }}
+      fleet:
+        description: Whether an idle fleet Mac runner is available
+        value: ${{ jobs.select.outputs.fleet }}
 
 permissions:
   actions: read
@@ -15,7 +15,7 @@ jobs:
     name: Select macOS runner
     runs-on: ubuntu-24.04
     outputs:
-      runner: ${{ steps.select.outputs.runner }}
+      fleet: ${{ steps.select.outputs.fleet }}
     steps:
       - name: Select an idle fleet runner when available
         id: select
@@ -24,7 +24,7 @@ jobs:
         run: |
           set -euo pipefail
           if ! runners="$(gh api "repos/$GITHUB_REPOSITORY/actions/runners" 2>/dev/null)"; then
-            echo 'runner=["macos-26"]' >> "$GITHUB_OUTPUT"
+            echo 'fleet=false' >> "$GITHUB_OUTPUT"
             echo "Runner inventory is unavailable to GITHUB_TOKEN. Falling back to macos-26."
             exit 0
           fi
@@ -32,9 +32,9 @@ jobs:
             [.runners[] | select(.status == "online" and .busy == false) | select(([.labels[].name] | index("macOS")) and ([.labels[].name] | index("ARM64")))] | first | .name // ""
           ' <<< "$runners")"
           if [[ -n "$fleet_runner" ]]; then
-            echo 'runner=["self-hosted","macOS","ARM64"]' >> "$GITHUB_OUTPUT"
+            echo 'fleet=true' >> "$GITHUB_OUTPUT"
             echo "Using idle fleet runner $fleet_runner."
           else
-            echo 'runner=["macos-26"]' >> "$GITHUB_OUTPUT"
+            echo 'fleet=false' >> "$GITHUB_OUTPUT"
             echo "No idle fleet runner is available. Falling back to macos-26."
           fi

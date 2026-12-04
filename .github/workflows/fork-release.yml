@@ -184,7 +184,7 @@ jobs:
     with:
       version: ${{ needs.preflight.outputs.version }}
       bundle-artifact: fork-desktop-bundles
-      runner: ${{ needs.macos_runner.outputs.runner }}
+      fleet: ${{ needs.macos_runner.outputs.fleet == 'true' }}
     secrets: inherit
 
   macos_runner:

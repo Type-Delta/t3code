@@ -6,10 +6,10 @@ on:
       version:
         required: true
         type: string
-      runner:
+      fleet:
         required: false
-        default: '["macos-26"]'
-        type: string
+        default: false
+        type: boolean
       bundle-artifact:
         required: false
         default: ""
@@ -27,7 +27,7 @@ permissions:
 jobs:
   build_macos:
     name: Build macOS ${{ matrix.arch }}
-    runs-on: ${{ fromJSON(inputs.runner) }}
+    runs-on: ${{ inputs.fleet && fromJSON('["self-hosted","macOS","ARM64"]') || 'macos-26' }}
     timeout-minutes: 45
     strategy:
       fail-fast: false
