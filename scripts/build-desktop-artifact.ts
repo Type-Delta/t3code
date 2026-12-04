@@ -1151,6 +1151,9 @@ export const LINUX_BROWSER_SECRET_EXTRA_RESOURCES = [
 export const MAC_APPLE_SPEECH_EXTRA_RESOURCES = [
   { from: "apps/desktop/prod-resources/apple-speech", to: "apple-speech" },
 ] as const;
+export const MAC_KEYCHAIN_EXTRA_RESOURCES = [
+  { from: "apps/desktop/prod-resources/mac-keychain-helper", to: "mac-keychain-helper" },
+] as const;
 
 export interface MacPasskeySigningConfiguration {
   readonly appId: string;
@@ -2517,6 +2520,31 @@ export const stageBrowserSecret = Effect.fn("stageBrowserSecret")(function* (inp
   );
 });
 
+export const stageMacKeychainHelper = Effect.fn("stageMacKeychainHelper")(function* (input: {
+  readonly repoRoot: string;
+  readonly stageResourcesDir: string;
+  readonly platform: typeof BuildPlatform.Type;
+  readonly arch: typeof BuildArch.Type;
+  readonly verbose: boolean;
+}) {
+  if (input.platform !== "mac") return;
+  const path = yield* Path.Path;
+  yield* runCommand(
+    ChildProcess.make(
+      "node",
+      [
+        path.join(input.repoRoot, "apps/desktop/scripts/build-mac-keychain-helper.mjs"),
+        "--arch",
+        input.arch,
+        "--output",
+        path.join(input.stageResourcesDir, "mac-keychain-helper", "t3-mac-keychain-helper"),
+      ],
+      { cwd: input.repoRoot },
+    ),
+    { label: "build macOS Keychain helper", verbose: input.verbose },
+  );
+});
+
 export const stageAppleSpeech = Effect.fn("stageAppleSpeech")(function* (input: {
   readonly repoRoot: string;
   readonly stageResourcesDir: string;
@@ -2940,6 +2968,7 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
       ...(platform === "linux" ? LINUX_CAPTURE_EXTRA_RESOURCES : []),
       ...(platform === "linux" ? LINUX_BROWSER_SECRET_EXTRA_RESOURCES : []),
       ...(platform === "mac" ? MAC_APPLE_SPEECH_EXTRA_RESOURCES : []),
+      ...(platform === "mac" ? MAC_KEYCHAIN_EXTRA_RESOURCES : []),
       ...(platform === "win" ? WINDOWS_SERVER_EXTRA_RESOURCES : []),
       ...(platform === "win" && wslRuntimeBundled ? WSL_RUNTIME_EXTRA_RESOURCES : []),
     ],
@@ -3980,6 +4009,13 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
       });
   }
   yield* stageBrowserSecret({
+    repoRoot,
+    stageResourcesDir,
+    platform: options.platform,
+    arch: options.arch,
+    verbose: options.verbose,
+  });
+  yield* stageMacKeychainHelper({
     repoRoot,
     stageResourcesDir,
     platform: options.platform,
