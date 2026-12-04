@@ -1,0 +1,35 @@
+name: Fork macOS Runner Selection
+
+on:
+  workflow_call:
+    outputs:
+      runner:
+        description: JSON runs-on value for the macOS jobs
+        value: ${{ jobs.select.outputs.runner }}
+
+permissions:
+  actions: read
+
+jobs:
+  select:
+    name: Select macOS runner
+    runs-on: ubuntu-24.04
+    outputs:
+      runner: ${{ steps.select.outputs.runner }}
+    steps:
+      - name: Select an idle fleet runner when available
+        id: select
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          fleet_runner="$(gh api "repos/$GITHUB_REPOSITORY/actions/runners" --jq '
+            [.runners[] | select(.status == "online" and .busy == false) | select(([.labels[].name] | index("macOS")) and ([.labels[].name] | index("ARM64")))] | first | .name // ""
+          ')"
+          if [[ -n "$fleet_runner" ]]; then
+            echo 'runner=["self-hosted","macOS","ARM64"]' >> "$GITHUB_OUTPUT"
+            echo "Using idle fleet runner $fleet_runner."
+          else
+            echo 'runner=["macos-26"]' >> "$GITHUB_OUTPUT"
+            echo "No idle fleet runner is available. Falling back to macos-26."
+          fi

@@ -49,13 +49,18 @@ jobs:
       bundle-artifact: fork-desktop-bundles
 
   macos:
-    needs: preflight
+    needs: [preflight, macos_runner]
     uses: ./.github/workflows/fork-macos-release.yml
     with:
       version: ${{ needs.preflight.outputs.version }}
       test-build: true
       bundle-artifact: fork-desktop-bundles
+      runner: ${{ needs.macos_runner.outputs.runner }}
     secrets: inherit
+
+  macos_runner:
+    needs: preflight
+    uses: ./.github/workflows/fork-macos-runner.yml
 
   linux:
     needs: preflight
