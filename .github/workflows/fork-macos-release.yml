@@ -196,7 +196,13 @@ jobs:
             openssl pkcs12 -legacy -in "$cert_dir/cert.p12" -nokeys -passin env:MACOS_CSC_KEY_PASSWORD > "$cert_dir/chain.pem"
           fi
           openssl x509 -in "$cert_dir/chain.pem" -out "$cert_dir/cert.pem"
-          sudo security add-trusted-cert -d -r trustRoot -p codeSign -k /Library/Keychains/System.keychain "$cert_dir/cert.pem"
+          if [[ "${RUNNER_ENVIRONMENT:-github-hosted}" == "self-hosted" ]]; then
+            security add-trusted-cert -d -r trustRoot -p codeSign \
+              -k "$HOME/Library/Keychains/login.keychain-db" "$cert_dir/cert.pem"
+          else
+            sudo security add-trusted-cert -d -r trustRoot -p codeSign \
+              -k /Library/Keychains/System.keychain "$cert_dir/cert.pem"
+          fi
 
       # Self-signed builds support Squirrel updates but are not notarized.
       - name: Build self-signed desktop artifact
