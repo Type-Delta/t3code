@@ -8,6 +8,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 vi.mock(import("@tanstack/react-router"), async (original) => ({
   ...(await original()),
   useNavigate: () => vi.fn(),
+  useRouterState: (() => false) as never,
 }));
 vi.mock("../state/threads", async () => {
   const { Atom } = await import("effect/reactivity");

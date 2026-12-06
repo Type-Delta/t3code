@@ -317,6 +317,9 @@ export const requireThreadMcpOperation = Effect.fn("mcp.requireThreadOperation")
   return invocation;
 });
 
+export const pendingUploadOwner = (scope: McpInvocationScope): string =>
+  scope.thread?.threadId ?? scope.requestNamespace;
+
 /**
  * `McpSchema.EnabledWhen` for tools a delegated child must not see or call.
  * EnabledWhen only receives the MCP client profile, so read the T3 caller from the request fiber.

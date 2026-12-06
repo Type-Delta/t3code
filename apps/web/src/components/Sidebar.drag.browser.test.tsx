@@ -110,7 +110,9 @@ it("shows the titled preview inside and outside search results from a collapsed 
     ).toBe(second.title);
   });
   await act(() =>
-    document.dispatchEvent(new KeyboardEvent("keydown", { code: "Escape", bubbles: true })),
+    document.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Escape", code: "Escape", bubbles: true }),
+    ),
   );
   await vi.waitFor(() => {
     expect(document.querySelector('body > div[aria-hidden="true"].pointer-events-none')).toBeNull();
@@ -132,6 +134,7 @@ it("keeps focus in the search box when a click picks a search result", async () 
           environmentMachine="server"
           providerEntryByInstanceId={new Map()}
           isHighlighted={false}
+          scrollIntoView={false}
           isRouteActive={false}
           resultId="result-0"
           searchMatch={null}

@@ -1,6 +1,6 @@
 import { type ManagementApiKeyScope as ContractManagementApiKeyScope } from "@t3tools/contracts";
 import type { EnvironmentId } from "@t3tools/contracts";
-import { msg } from "gt-react";
+import { msg, part, plural } from "gt-react";
 
 import { m, type MessageResolver } from "~/i18n/messages";
 
@@ -190,7 +190,7 @@ export function managementApiKeyScopeSummary(
   if (preset === "thread-orchestration") return resolve(msg("Thread orchestration"));
   const count = orderedManagementApiKeyScopes(scopes).length;
   return resolve(
-    msg("{count, plural, one {{count} custom scope} other {{count} custom scopes}}", { count }),
+    msg`${plural({ count }, { one: part`${{ count }} custom scope`, other: part`${{ count }} custom scopes` })}`,
   );
 }
 

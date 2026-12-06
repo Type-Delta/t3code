@@ -87,7 +87,7 @@ export function useUsageLimitRecoveryBannerItem(
   return usageLimitRecoveryBannerItem({ ...props, resetPassed, displayPassed }, resolve);
 }
 
-export function usageLimitRecoveryBannerItem(
+function usageLimitRecoveryBannerItem(
   props: RecoveryProps,
   resolve: MessageResolver = m,
 ): ComposerBannerStackItem {
@@ -117,10 +117,10 @@ export function usageLimitRecoveryBannerItem(
   const resetDescription =
     formattedTime !== null
       ? resumesUpcoming
-        ? resolve(msg("Resumes {time}", { time: formattedTime }))
+        ? resolve(msg`Resumes ${{ time: formattedTime }}`)
         : resetPassed
-          ? resolve(msg("Reset {time}", { time: formattedTime }))
-          : resolve(msg("Resets {time}", { time: formattedTime }))
+          ? resolve(msg`Reset ${{ time: formattedTime }}`)
+          : resolve(msg`Resets ${{ time: formattedTime }}`)
       : resolve(msg("Reset time unavailable; retry manually"));
   if (!chatGptLimit) {
     return {
@@ -213,19 +213,19 @@ function RecoveryActions({ runId, resetAt, recovery, snoozedUntil, onChange }: R
     <span className="flex flex-wrap items-center gap-x-3 gap-y-1 px-1">
       <InlineButton touchTarget="padded" disabled={pending} onClick={() => void toggle("resume")}>
         {pending
-          ? gt("Saving...")
+          ? gt`Saving...`
           : scheduled
-            ? gt("Cancel auto-resume")
+            ? gt`Cancel auto-resume`
             : resetPassed
-              ? gt("Resume now")
-              : gt("Resume at reset")}
+              ? gt`Resume now`
+              : gt`Resume at reset`}
       </InlineButton>
       <InlineButton
         touchTarget="padded"
         disabled={pending || (!snoozed && resetPassed)}
         onClick={() => void toggle("snooze")}
       >
-        {pending ? gt("Saving...") : snoozed ? gt("Wake now") : gt("Snooze until reset")}
+        {pending ? gt`Saving...` : snoozed ? gt`Wake now` : gt`Snooze until reset`}
       </InlineButton>
     </span>
   );
@@ -240,9 +240,9 @@ function ScheduleRetryAction({
   return (
     <Popover>
       <PopoverTrigger render={<Button size="xs" variant="ghost" disabled={pending} />}>
-        {pending ? gt("Scheduling…") : gt("Schedule retry")}
+        {pending ? gt`Scheduling…` : gt`Schedule retry`}
       </PopoverTrigger>
-      <PopoverPopup aria-label={gt("Schedule retry")} width="sm" side="top" align="start">
+      <PopoverPopup aria-label={gt`Schedule retry`} width="sm" side="top" align="start">
         <div className="flex flex-col gap-1 p-1">
           <p className="px-2 pb-1 text-xs text-muted-foreground">
             <T>Retry this thread</T>

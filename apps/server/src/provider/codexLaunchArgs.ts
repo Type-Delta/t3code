@@ -6,12 +6,19 @@ import type { ApiGatewaySettings } from "@t3tools/contracts";
 
 export const T3CODE_CODEX_LAUNCH_ARGS_ENV = "T3CODE_CODEX_LAUNCH_ARGS";
 
+const trimUnescapedWhitespace = (value: string): string =>
+  value.replace(/^\s+/u, "").replace(/(?<!\\)\s+$/u, "");
+
 export const resolveCodexLaunchArgs = (
   launchArgs?: string,
   environment: NodeJS.ProcessEnv = process.env,
 ) => {
   const override = environment[T3CODE_CODEX_LAUNCH_ARGS_ENV];
-  return override?.trim() ? override : launchArgs?.trim() || "";
+  return override?.trim()
+    ? override
+    : launchArgs !== undefined && trimUnescapedWhitespace(launchArgs) !== ""
+      ? trimUnescapedWhitespace(launchArgs)
+      : "";
 };
 
 export const codexLaunchArgv = (launchArgs?: string): ReadonlyArray<string> =>

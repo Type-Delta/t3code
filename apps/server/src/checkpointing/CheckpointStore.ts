@@ -128,6 +128,8 @@ export class CheckpointStore extends Context.Service<
 
     readonly copyCheckpointRef: VcsCheckpointOps["copyCheckpointRef"];
 
+    readonly copyCheckpointRefIfUnchanged: VcsCheckpointOps["copyCheckpointRefIfUnchanged"];
+
     readonly restoreCheckpoint: (
       input: RestoreCheckpointInput,
     ) => Effect.Effect<boolean, CheckpointStoreError>;
@@ -274,6 +276,18 @@ export const make = Effect.gen(function* () {
     return yield* checkpoints.copyCheckpointRef(input);
   });
 
+  const copyCheckpointRefIfUnchanged: CheckpointStore["Service"]["copyCheckpointRefIfUnchanged"] =
+    Effect.fn("CheckpointStore.copyCheckpointRefIfUnchanged")(function* (input) {
+      if (
+        SidecarCheckpointRepository.isSidecarCheckpointRef(input.fromCheckpointRef) ||
+        SidecarCheckpointRepository.isSidecarCheckpointRef(input.toCheckpointRef)
+      ) {
+        return false;
+      }
+      const checkpoints = yield* resolveCheckpoints(input.cwd);
+      return yield* checkpoints.copyCheckpointRefIfUnchanged(input);
+    });
+
   const restoreCheckpoint: CheckpointStore["Service"]["restoreCheckpoint"] = Effect.fn(
     "restoreCheckpoint",
   )(function* (input) {
@@ -350,6 +364,7 @@ export const make = Effect.gen(function* () {
     captureHeadCheckpoint,
     hasCheckpointRef,
     copyCheckpointRef,
+    copyCheckpointRefIfUnchanged,
     restoreCheckpoint,
     prepareRestoreCheckpoint,
     diffCheckpoints,

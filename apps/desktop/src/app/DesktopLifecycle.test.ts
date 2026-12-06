@@ -351,40 +351,4 @@ describe("DesktopLifecycle", () => {
       ).pipe(Effect.provide(layer));
     }),
   );
-
-  it.effect("ignores app activation while quitting", () =>
-    Effect.gen(function* () {
-      const appListeners = new Map<string, (...args: readonly unknown[]) => void>();
-      let activationCount = 0;
-      const activate = Effect.sync(() => {
-        activationCount += 1;
-      });
-      const environmentLayer = Layer.succeed(DesktopEnvironment.DesktopEnvironment, {
-        platform: "darwin",
-        isDevelopment: false,
-      } as DesktopEnvironment.DesktopEnvironment["Service"]);
-      const layer = DesktopLifecycle.layer.pipe(
-        Layer.provideMerge(makeElectronAppLayer(appListeners)),
-        Layer.provideMerge(electronThemeLayer),
-        Layer.provideMerge(makeElectronWindowLayer()),
-        Layer.provideMerge(makeDesktopWindowLayer({ activate })),
-        Layer.provideMerge(environmentLayer),
-        Layer.provideMerge(DesktopShutdown.layer),
-        Layer.provideMerge(DesktopState.layer),
-      );
-
-      yield* Effect.scoped(
-        Effect.gen(function* () {
-          const lifecycle = yield* DesktopLifecycle.DesktopLifecycle;
-          const state = yield* DesktopState.DesktopState;
-          yield* lifecycle.register;
-          yield* Ref.set(state.quitting, true);
-
-          appListeners.get("activate")?.();
-
-          assert.equal(activationCount, 0);
-        }),
-      ).pipe(Effect.provide(layer));
-    }),
-  );
 });

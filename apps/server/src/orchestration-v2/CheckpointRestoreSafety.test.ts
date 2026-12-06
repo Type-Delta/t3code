@@ -88,6 +88,7 @@ it.effect.each([
       id: providerThreadId,
       providerSessionId,
       providerInstanceId: instanceId,
+      nativeThreadRef: { nativeId: "restore-native-thread" },
     };
     const otherThread = {
       id: otherId,

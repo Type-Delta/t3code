@@ -26,10 +26,7 @@ function reasoningDescriptor(
 
 export function formatModelTokenCount(value: number, resolve: MessageResolver = m): string {
   return resolve(
-    msg("{value} tokens ({formatted})", {
-      value: value.toLocaleString("en-US"),
-      formatted: formatContextWindowTokens(value),
-    }),
+    msg`${{ value: value.toLocaleString("en-US") }} tokens (${{ formatted: formatContextWindowTokens(value) }})`,
   );
 }
 
@@ -61,7 +58,7 @@ function formatMergedMetadataSource(
   const formattedSource = formatMetadataSource(detectedSource, resolve);
   return formattedSource === resolve(msg("Manual override"))
     ? resolve(msg("Manual override"))
-    : resolve(msg("Manual override + {source}", { source: formattedSource }));
+    : resolve(msg`Manual override + ${{ source: formattedSource }}`);
 }
 
 export function deriveProviderModelDetails(

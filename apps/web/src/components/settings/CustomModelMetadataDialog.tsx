@@ -57,7 +57,7 @@ function parsePositiveInteger(
   if (!trimmed) return undefined;
   const parsed = Number(trimmed);
   if (!Number.isSafeInteger(parsed) || parsed <= 0) {
-    throw new Error(resolve(msg("{label} must be a positive whole number.", { label })));
+    throw new Error(resolve(msg`${{ label }} must be a positive whole number.`));
   }
   return parsed;
 }
@@ -200,7 +200,7 @@ export function CustomModelMetadataDialog({
       onSave(buildModelMetadataOverride(draft, resolve));
       onOpenChange(false);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : gt("Check the model metadata values."));
+      setError(cause instanceof Error ? cause.message : gt`Check the model metadata values.`);
     }
   };
 
@@ -224,7 +224,7 @@ export function CustomModelMetadataDialog({
           <div className="grid gap-4">
             <MetadataTextField
               id="custom-model-display-name"
-              label={gt("Display name")}
+              label={gt`Display name`}
               value={draft.displayName}
               placeholder={slug}
               onChange={(displayName) => update({ displayName })}
@@ -232,8 +232,8 @@ export function CustomModelMetadataDialog({
             <div className="grid gap-4 sm:grid-cols-2">
               <MetadataTextField
                 id="custom-model-context-window"
-                label={gt("Usable context window")}
-                description={gt("Tokens this provider account can actually accept.")}
+                label={gt`Usable context window`}
+                description={gt`Tokens this provider account can actually accept.`}
                 type="number"
                 value={draft.contextWindowTokens}
                 placeholder="200000"
@@ -241,8 +241,8 @@ export function CustomModelMetadataDialog({
               />
               <MetadataTextField
                 id="custom-model-max-context-window"
-                label={gt("Maximum context window")}
-                description={gt("Optional theoretical model maximum.")}
+                label={gt`Maximum context window`}
+                description={gt`Optional theoretical model maximum.`}
                 type="number"
                 value={draft.maxContextWindowTokens}
                 placeholder="1000000"
@@ -251,8 +251,8 @@ export function CustomModelMetadataDialog({
             </div>
             <MetadataTextField
               id="custom-model-max-output"
-              label={gt("Maximum output")}
-              description={gt("Maximum output tokens reported by the gateway or provider.")}
+              label={gt`Maximum output`}
+              description={gt`Maximum output tokens reported by the gateway or provider.`}
               type="number"
               value={draft.maxOutputTokens}
               placeholder="32768"
@@ -260,18 +260,16 @@ export function CustomModelMetadataDialog({
             />
             <MetadataTextField
               id="custom-model-reasoning-efforts"
-              label={gt("Supported reasoning efforts")}
-              description={gt("Comma-separated IDs passed to the provider, such as {efforts}.", {
-                efforts: "low, medium, high",
-              })}
+              label={gt`Supported reasoning efforts`}
+              description={gt`Comma-separated IDs passed to the provider, such as ${{ efforts: "low, medium, high" }}.`}
               value={draft.reasoningEfforts}
-              placeholder={gt("{efforts}", { efforts: "low, medium, high" })}
+              placeholder={gt`${{ efforts: "low, medium, high" }}`}
               onChange={(reasoningEfforts) => update({ reasoningEfforts })}
             />
             <MetadataTextField
               id="custom-model-default-reasoning-effort"
-              label={gt("Default reasoning effort")}
-              description={gt("Must match one of the supported effort IDs above.")}
+              label={gt`Default reasoning effort`}
+              description={gt`Must match one of the supported effort IDs above.`}
               value={draft.defaultReasoningEffort}
               placeholder="medium"
               onChange={(defaultReasoningEffort) => update({ defaultReasoningEffort })}

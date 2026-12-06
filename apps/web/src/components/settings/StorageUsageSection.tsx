@@ -25,7 +25,7 @@ export function StorageUsageSection({
   const gt = useGT();
   if (environments.length === 0) return null;
   return (
-    <SettingsSection id="storage-usage" title={gt("Storage usage")}>
+    <SettingsSection id="storage-usage" title={gt`Storage usage`}>
       {environments.map((environment) => (
         <EnvironmentStorageUsage
           key={environment.environmentId}
@@ -51,15 +51,15 @@ function EnvironmentStorageUsage({
   const title =
     usage !== null
       ? label === null
-        ? gt("T3 Code is using {size}", { size: formatBytes(usage.totalBytes) })
-        : gt("T3 Code is using {size} on {label}", { size: formatBytes(usage.totalBytes), label })
+        ? gt`T3 Code is using ${{ size: formatBytes(usage.totalBytes) }}`
+        : gt`T3 Code is using ${{ size: formatBytes(usage.totalBytes) }} on ${{ label }}`
       : query.error !== null
         ? label === null
-          ? gt("Couldn't measure storage")
-          : gt("Couldn't measure storage on {label}", { label })
+          ? gt`Couldn't measure storage`
+          : gt`Couldn't measure storage on ${{ label }}`
         : label === null
-          ? gt("Measuring storage…")
-          : gt("Measuring storage on {label}…", { label });
+          ? gt`Measuring storage…`
+          : gt`Measuring storage on ${{ label }}…`;
   const segments = usage === null ? [] : storageUsageSegments(usage);
   const freePercent = 100 - segments.reduce((sum, segment) => sum + segment.percent, 0);
 
@@ -86,7 +86,7 @@ function EnvironmentStorageUsage({
         <Button
           variant="ghost-muted"
           size="icon-xs"
-          aria-label={gt("Measure storage again")}
+          aria-label={gt`Measure storage again`}
           disabled={query.isPending}
           onClick={query.refresh}
         >

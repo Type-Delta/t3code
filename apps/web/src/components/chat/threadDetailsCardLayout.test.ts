@@ -8,6 +8,7 @@ const lane = { padding: 48, minChatWidth: 640 };
 const resolve = (width: number, height: number, previewY: number | null = null) =>
   resolveThreadDetailsCardLayout({
     container: { width, height },
+    width: 280,
     lane,
     frame: previewY === null ? null : { x: width - 332, y: previewY, width: 320, height: 240 },
   });
@@ -27,6 +28,7 @@ describe("workspace card", () => {
     expect(
       resolveThreadDetailsCardLayout({
         container: { width: 1600, height: 900 },
+        width: 280,
         lane,
         frame: null,
         topInset: 48,
@@ -47,6 +49,7 @@ describe("workspace card", () => {
     expect(
       resolveThreadDetailsCardLayout({
         container: { width: 1600, height: 900 },
+        width: 280,
         lane,
         frame: { x: 12, y: 100, width: 320, height: 240 },
       })?.height,
@@ -58,6 +61,7 @@ describe("card content fitting", () => {
   const place = (previewY: number, previewHeight = 365, overlapsDetailsCard = false) =>
     resolveThreadDetailsCardLayout({
       container: { width: 1584, height: 988 },
+      width: 280,
       lane,
       frame: { x: 1260, y: previewY, width: 240, height: previewHeight },
       overlapsDetailsCard,

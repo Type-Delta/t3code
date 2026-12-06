@@ -52,7 +52,7 @@ export const BranchToolbarWorktreeSelector = memo(function BranchToolbarWorktree
     return (
       <span
         className="inline-flex h-7 min-w-0 items-center gap-1 border border-transparent px-1.75 font-normal text-muted-foreground/70 text-xs sm:h-6"
-        aria-label={gt("Worktree: {label}", { label: display.label })}
+        aria-label={gt`Worktree: ${{ label: display.label }}`}
         data-composer-context-control
       >
         <WorktreeIcon isPrimary={display.isPrimary} />
@@ -79,7 +79,7 @@ export const BranchToolbarWorktreeSelector = memo(function BranchToolbarWorktree
       <ComposerSelectControl
         size="xs"
         className="min-w-0 shrink"
-        aria-label={gt("Worktree")}
+        aria-label={gt`Worktree`}
         data-composer-context-control
       >
         <WorktreeIcon isPrimary={selectedWorktree?.isPrimary} />

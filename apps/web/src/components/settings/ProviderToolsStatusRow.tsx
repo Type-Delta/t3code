@@ -24,7 +24,7 @@ export function ProviderToolsStatusRow(props: {
     (settings) => settings.disabledSkills,
   );
   const mcpServers = useEnvironmentSettings(environmentId, (settings) => settings.mcpServers);
-  // One query per environment, shared with the Skills and MCP pages.
+  // One query per environment, shared with the Skills page and project MCP section.
   const result = useAtomValue(serverEnvironment.toolsInventory({ environmentId, input: {} }));
   const source = useMachineSkillsSource(environmentId)(provider);
   const scanning = useMachineSkillsScan(environmentId, instanceId, source);
@@ -40,35 +40,32 @@ export function ProviderToolsStatusRow(props: {
   const search = { environmentId, provider: instanceId };
   return (
     <SettingsRow
-      title={gt("Skills and MCP servers")}
+      title={gt`Skills and MCP servers`}
       description={
         <span className="tabular-nums">
           {counts.skills.available === null
             ? scanning
-              ? gt("Skills: …")
-              : gt("Skills: ?")
+              ? gt`Skills: …`
+              : gt`Skills: ?`
             : counts.skills.on === null
-              ? gt("Skills: {available} (… on)", { available: counts.skills.available })
-              : gt("Skills: {available} ({on} on)", {
-                  available: counts.skills.available,
-                  on: counts.skills.on,
-                })}
+              ? gt`Skills: ${{ available: counts.skills.available }} (… on)`
+              : gt`Skills: ${{ available: counts.skills.available }} (${{ on: counts.skills.on }} on)`}
           {" · "}
           {counts.mcpServers.kind === "known" ? (
             counts.mcpServers.t3Only ? (
-              gt("MCP servers: {available} from T3 Code ({on} on)", counts.mcpServers)
+              gt`MCP servers: ${{ available: counts.mcpServers.available }} from T3 Code (${{ on: counts.mcpServers.on }} on)`
             ) : (
-              gt("MCP servers: {available} ({on} on)", counts.mcpServers)
+              gt`MCP servers: ${{ available: counts.mcpServers.available }} (${{ on: counts.mcpServers.on }} on)`
             )
           ) : result._tag === "Failure" || counts.mcpServers.error !== undefined ? (
             <SharedTooltipTrigger
               render={<span tabIndex={0} className="underline decoration-dotted" />}
-              label={counts.mcpServers.error ?? gt("Could not read MCP servers.")}
+              label={counts.mcpServers.error ?? gt`Could not read MCP servers.`}
             >
-              {gt("MCP servers: ?")}
+              {gt`MCP servers: ?`}
             </SharedTooltipTrigger>
           ) : (
-            gt("MCP servers: …")
+            gt`MCP servers: …`
           )}
         </span>
       }
@@ -81,7 +78,11 @@ export function ProviderToolsStatusRow(props: {
           >
             <T>Skills</T>
           </Button>
-          <Button size="xs" variant="outline" render={<Link to="/settings/mcp" search={search} />}>
+          <Button
+            size="xs"
+            variant="outline"
+            render={<Link to="/settings/tools" search={search} />}
+          >
             <T>MCP servers</T>
           </Button>
         </div>

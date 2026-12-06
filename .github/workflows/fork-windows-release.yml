@@ -128,14 +128,15 @@ jobs:
           T3CODE_DESKTOP_UPDATE_REPOSITORY: ${{ !inputs.test-build && github.repository || '' }}
         run: |
           set -euo pipefail
+          monitor=native/resource-monitor/target/x86_64-pc-windows-msvc/release/t3-resource-monitor.exe
+          [[ -f "$monitor" ]] || cargo build --locked --release --manifest-path native/resource-monitor/Cargo.toml --target x86_64-pc-windows-msvc
+
           log_dir="$RUNNER_TEMP/fork-windows-parallel"
           mkdir -p "$log_dir"
 
           (
             set -euo pipefail
             node apps/server/scripts/cli.ts build-exe --verbose
-            monitor=native/resource-monitor/target/x86_64-pc-windows-msvc/release/t3-resource-monitor.exe
-            [[ -f "$monitor" ]] || cargo build --locked --release --manifest-path native/resource-monitor/Cargo.toml --target x86_64-pc-windows-msvc
             resource_monitor_dir="$RUNNER_TEMP/cli-resource-monitor"
             mkdir -p "$resource_monitor_dir"
             cp "$monitor" "$resource_monitor_dir/"

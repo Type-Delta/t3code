@@ -1,6 +1,6 @@
 "use client";
 
-import { msg, T, useGT, useMessages, Var } from "gt-react";
+import { msg, type Msg, T, useGT, useMessages, Var } from "gt-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import type {
   ApiGatewayAuthMode,
@@ -45,16 +45,16 @@ const DEFAULT_GATEWAY: ApiGatewayDraft = {
   authMode: "bearer",
 };
 
-const CATALOG_FORMAT_LABELS: Record<ApiGatewayCatalogFormat, string> = {
+const CATALOG_FORMAT_LABELS: Record<ApiGatewayCatalogFormat, string | Msg> = {
   auto: msg("Auto-detect"),
-  codex: msg("{provider}", { provider: "Codex" }),
-  anthropic: msg("{provider}", { provider: "Anthropic" }),
-  openai: msg("{provider}", { provider: "OpenAI" }),
+  codex: msg`${{ provider: "Codex" }}`,
+  anthropic: msg`${{ provider: "Anthropic" }}`,
+  openai: msg`${{ provider: "OpenAI" }}`,
 };
 
-const AUTH_MODE_LABELS: Record<ApiGatewayAuthMode, string> = {
-  bearer: msg("{scheme} token", { scheme: "Bearer" }),
-  "x-api-key": msg("{header} header", { header: "x-api-key" }),
+const AUTH_MODE_LABELS: Record<ApiGatewayAuthMode, string | Msg> = {
+  bearer: msg`${{ scheme: "Bearer" }} token`,
+  "x-api-key": msg`${{ header: "x-api-key" }} header`,
 };
 
 function asRecord(value: unknown): Record<string, unknown> | null {
@@ -182,13 +182,13 @@ function validateHttpUrl(
   try {
     url = new URL(value.trim());
   } catch {
-    return resolve(msg("{label} must be a valid URL.", { label }));
+    return resolve(msg`${{ label }} must be a valid URL.`);
   }
   if (url.protocol !== "http:" && url.protocol !== "https:") {
-    return resolve(msg("{label} must use http or https.", { label }));
+    return resolve(msg`${{ label }} must use http or https.`);
   }
   if (url.username.length > 0 || url.password.length > 0) {
-    return resolve(msg("{label} must not include a username or password.", { label }));
+    return resolve(msg`${{ label }} must not include a username or password.`);
   }
   return undefined;
 }
@@ -392,7 +392,7 @@ export function CompatibleApiGatewaySection({
         <Switch
           checked={gateway.enabled}
           onCheckedChange={(checked) => publish({ enabled: Boolean(checked) })}
-          aria-label={gt("Use compatible API gateway")}
+          aria-label={gt`Use compatible API gateway`}
         />
       </div>
 
@@ -401,17 +401,12 @@ export function CompatibleApiGatewaySection({
           <GatewayTextField
             id={`${idPrefix}-gateway-base-url`}
             label={
-              protocol === "gemini"
-                ? gt("{model} gateway URL", { model: "Gemini" })
-                : gt("Gateway base URL")
+              protocol === "gemini" ? gt`${{ model: "Gemini" }} gateway URL` : gt`Gateway base URL`
             }
             description={
               protocol === "gemini"
                 ? undefined
-                : gt("The {openai} or {anthropic}-compatible inference endpoint.", {
-                    openai: "OpenAI",
-                    anthropic: "Anthropic",
-                  })
+                : gt`The ${{ openai: "OpenAI" }} or ${{ anthropic: "Anthropic" }}-compatible inference endpoint.`
             }
             placeholder="https://gateway.example.com"
             value={gateway.baseUrl}
@@ -423,10 +418,8 @@ export function CompatibleApiGatewaySection({
           {protocol === "gemini" ? null : (
             <GatewayTextField
               id={`${idPrefix}-gateway-catalog-url`}
-              label={gt("Model catalog URL")}
-              description={gt("Optional. Leave empty to derive {path} from the base URL.", {
-                path: "/v1/models",
-              })}
+              label={gt`Model catalog URL`}
+              description={gt`Optional. Leave empty to derive ${{ path: "/v1/models" }} from the base URL.`}
               placeholder="https://gateway.example.com/v1/models"
               value={gateway.catalogUrl}
               error={validationErrors.catalogUrl}
@@ -453,7 +446,7 @@ export function CompatibleApiGatewaySection({
               <Switch
                 checked={gateway.useCodexCatalog}
                 onCheckedChange={(checked) => publish({ useCodexCatalog: Boolean(checked) })}
-                aria-label={gt("Let {provider} request the model catalog", { provider: "Codex" })}
+                aria-label={gt`Let ${{ provider: "Codex" }} request the model catalog`}
               />
             </label>
           ) : null}
@@ -477,7 +470,7 @@ export function CompatibleApiGatewaySection({
               <Switch
                 checked={gateway.codexImageGeneration}
                 onCheckedChange={(checked) => publish({ codexImageGeneration: Boolean(checked) })}
-                aria-label={gt("Image generation")}
+                aria-label={gt`Image generation`}
                 aria-describedby={`${idPrefix}-gateway-image-generation-description`}
               />
             </label>
@@ -553,9 +546,7 @@ export function CompatibleApiGatewaySection({
                     type="password"
                     autoComplete="off"
                     placeholder={
-                      hasStoredApiKey
-                        ? gt("Stored secret - enter a new key to replace")
-                        : gt("API key")
+                      hasStoredApiKey ? gt`Stored secret - enter a new key to replace` : gt`API key`
                     }
                     spellCheck={false}
                   />
@@ -567,7 +558,7 @@ export function CompatibleApiGatewaySection({
                     onChange={(event) => commitApiKey(event.target.value)}
                     type="password"
                     autoComplete="off"
-                    placeholder={gt("API key")}
+                    placeholder={gt`API key`}
                     spellCheck={false}
                   />
                 )}
@@ -578,7 +569,7 @@ export function CompatibleApiGatewaySection({
                     size="compact"
                     className="h-8 shrink-0"
                     onClick={removeApiKey}
-                    aria-label={gt("Remove stored API key")}
+                    aria-label={gt`Remove stored API key`}
                   >
                     <T>Remove</T>
                   </Button>

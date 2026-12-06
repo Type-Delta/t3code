@@ -57,27 +57,27 @@ export function AutoRetrySettings() {
     });
 
   return (
-    <SettingsSection id="auto-retry" title={gt("Auto retry")}>
+    <SettingsSection id="auto-retry" title={gt`Auto retry`}>
       <SettingsRow
         serverScoped
         settingKeys={["autoRetry"]}
         id="auto-retry-setting"
-        title={gt("Auto retry")}
-        description={gt("Send a follow-up message when a failed turn matches a trigger.")}
+        title={gt`Auto retry`}
+        description={gt`Send a follow-up message when a failed turn matches a trigger.`}
         control={
           <ScopedSwitch
             settingKeys={["autoRetry"]}
             checked={saved.enabled}
             onCheckedChange={(enabled) => save({ ...saved, enabled })}
-            aria-label={gt("Auto retry")}
+            aria-label={gt`Auto retry`}
           />
         }
       />
       <SettingsRow
         serverScoped
         settingKeys={["autoRetry"]}
-        title={gt("Triggers")}
-        description={gt("Triggers run in order. The first enabled match sends its message.")}
+        title={gt`Triggers`}
+        description={gt`Triggers run in order. The first enabled match sends its message.`}
         control={
           <Button
             size="sm"
@@ -126,28 +126,28 @@ function TriggerEditor({
   onRemove: () => void;
 }) {
   const gt = useGT();
-  const label = trigger.name.trim() || gt("Untitled trigger");
+  const label = trigger.name.trim() || gt`Untitled trigger`;
   return (
     <fieldset
-      aria-label={gt("Trigger {name}", { name: label })}
+      aria-label={gt`Trigger ${{ name: label }}`}
       className="space-y-3 rounded-lg border border-border/60 p-3"
     >
       <div className="flex items-center gap-2">
         <Switch
           checked={trigger.enabled}
           onCheckedChange={(enabled) => onChange((current) => ({ ...current, enabled }))}
-          aria-label={gt("Enable {name}", { name: label })}
+          aria-label={gt`Enable ${{ name: label }}`}
         />
         <CommitInput
           value={trigger.name}
-          aria-label={gt("Trigger name")}
-          placeholder={gt("Trigger name")}
+          aria-label={gt`Trigger name`}
+          placeholder={gt`Trigger name`}
           onCommit={(name) => onChange((current) => ({ ...current, name }))}
         />
         <Button
           size="icon-sm"
           variant="ghost-destructive"
-          aria-label={gt("Remove {name}", { name: label })}
+          aria-label={gt`Remove ${{ name: label }}`}
           onClick={onRemove}
         >
           <Trash2Icon />
@@ -170,8 +170,8 @@ function TriggerEditor({
       ) : null}
       <CommitTextarea
         value={trigger.message}
-        aria-label={gt("Retry message for {name}", { name: label })}
-        placeholder={gt("Message to send when this trigger matches")}
+        aria-label={gt`Retry message for ${{ name: label }}`}
+        placeholder={gt`Message to send when this trigger matches`}
         onCommit={(message) => onChange((current) => ({ ...current, message }))}
       />
     </fieldset>
@@ -206,7 +206,7 @@ function ConditionEditor({
           <SelectTrigger
             size="sm"
             className="w-44"
-            aria-label={gt("Condition type at level {level}", { level: depth + 1 })}
+            aria-label={gt`Condition type at level ${{ level: depth + 1 }}`}
           >
             <SelectValue>{(kind: NodeKind) => m(NODE_LABELS[kind])}</SelectValue>
           </SelectTrigger>
@@ -229,7 +229,7 @@ function ConditionEditor({
           <Button
             size="icon-sm"
             variant="ghost-destructive"
-            aria-label={gt("Remove condition")}
+            aria-label={gt`Remove condition`}
             onClick={() => onChange(path, () => null)}
           >
             <Trash2Icon />
@@ -285,8 +285,8 @@ function PredicateValue({
     const known = providerClients.definitions.some((definition) => definition.driverKind === value);
     return (
       <Select value={value || null} onValueChange={(next) => next && onCommit(String(next))}>
-        <SelectTrigger size="sm" className="w-44" aria-label={gt("Backend type")}>
-          <SelectValue placeholder={gt("Choose backend")} />
+        <SelectTrigger size="sm" className="w-44" aria-label={gt`Backend type`}>
+          <SelectValue placeholder={gt`Choose backend`} />
         </SelectTrigger>
         <SelectPopup>
           {!known && value ? <SelectItem value={value}>{value}</SelectItem> : null}
@@ -302,7 +302,7 @@ function PredicateValue({
   return (
     <CommitInput
       value={value}
-      aria-label={kind === "model" ? gt("Model substring") : gt("Error message substring")}
+      aria-label={kind === "model" ? gt`Model substring` : gt`Error message substring`}
       placeholder={kind === "model" ? "gpt-5" : "overloaded"}
       onCommit={onCommit}
     />

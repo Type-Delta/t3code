@@ -368,7 +368,7 @@ function SplitThreadPane(props: {
           <TooltipTrigger
             render={
               <Button
-                aria-label={gt("Detach {threadTitle} from split view", { threadTitle })}
+                aria-label={gt`Detach ${{ threadTitle }} from split view`}
                 className="shrink-0"
                 draggable={false}
                 size="icon-xs"
