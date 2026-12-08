@@ -1040,13 +1040,13 @@ A read-only `tools.inventory` RPC lists the servers Claude, Codex, Cursor and Op
 
 ### DL075 — Independent Markdown completion in the composer
 
-On web and desktop, **Settings → Chat → Markdown completion** defaults to on. It controls rendering typed Markdown, continuing or nesting lists, and wrapping selected text independently of **Rich text composer**. Rich text composer controls formatting shortcuts and renders existing or pasted Markdown when completion is off. Turn both settings off for a plain Markdown draft. The prompt still stores Markdown source.
+On web and desktop, **Settings → Chat → Markdown completion** defaults to on. It controls Markdown delimiter completion independently of **Rich text composer**. Rich text composer controls formatting shortcuts and rendered Markdown. When rich text is off, completed delimiters stay literal plain text. The prompt still stores Markdown source.
 
 **Implementation evidence:** `packages/contracts/src/settings.ts`, `apps/web/src/components/ComposerPromptEditorTiptap.tsx` and its input browser tests, `apps/web/src/components/chat/composerCommandKey.ts` and its tests, and `apps/web/src/components/settings/SettingsPanels.tsx`.
 
-**Recorded validation:** Browser regression cases fail on the pulled code and pass with the new setting. Isolated web and macOS desktop clients verified the default, live headings and bold text, list continuation, literal Markdown, settings persistence, the bold keyboard shortcut, and reset. All 586 focused tests, `vp check`, and `vp run typecheck` passed.
+**Recorded validation:** The browser regression cases cover independent rendering and literal delimiter completion. Focused tests, `vp check`, and `vp run typecheck` are rerun for this change.
 
-**Last updated:** 2026-12-02
+**Last updated:** 2026-12-08
 
 ### DL076 — Stable macOS safe-storage helper for self-signed updates
 

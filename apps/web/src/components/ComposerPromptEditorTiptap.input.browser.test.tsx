@@ -180,7 +180,7 @@ function textWithMark(editor: Editor, name: string) {
 }
 
 it.each([
-  { richTextEnabled: false, markdownCompletionEnabled: true, renders: true },
+  { richTextEnabled: false, markdownCompletionEnabled: true, renders: false },
   { richTextEnabled: true, markdownCompletionEnabled: false, renders: false },
 ])("controls typed Markdown independently of rich text: %j", async ({ renders, ...settings }) => {
   await using screen = await render(<Composer value="" skills={[]} {...settings} />);
@@ -190,6 +190,30 @@ it.each([
   expect(textWithMark(editor, "bold")).toEqual(renders ? ["bold"] : []);
   expect(serializeEditorDoc(editor.state.doc).value).toBe("**bold** text");
 });
+
+it.each([
+  { markdownCompletionEnabled: true, expected: "*word*" },
+  { markdownCompletionEnabled: false, expected: "*" },
+])(
+  "keeps completed delimiters plain when rich text is off: %j",
+  async ({ markdownCompletionEnabled, expected }) => {
+    await using screen = await render(
+      <Composer
+        value="word"
+        richTextEnabled={false}
+        markdownCompletionEnabled={markdownCompletionEnabled}
+        skills={[]}
+      />,
+    );
+    const editor = editorIn(screen.container);
+    await act(async () => {
+      editor.commands.setTextSelection({ from: 1, to: 5 });
+      typeText(editor, 1, 5, "*");
+    });
+    expect(serializeEditorDoc(editor.state.doc).value).toBe(expected);
+    expect(textWithMark(editor, "italic")).toEqual([]);
+  },
+);
 
 it.each([{ value: "clean _build and node", code: [] }])(
   "keeps a typed underscore literal after $value",

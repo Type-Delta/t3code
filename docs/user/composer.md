@@ -9,10 +9,10 @@ Use the composer to send prompts, attach files, reference threads or pull reques
 
 ## Formatting
 
-On web and desktop, **Settings → Chat → Markdown completion** is on by default. It renders Markdown as you type, continues or indents lists, and wraps selected text when you type a delimiter. The composer shows the original markers when your cursor enters styled text. The agent receives the Markdown source.
+On web and desktop, **Settings → Chat → Markdown completion** is on by default. It completes Markdown delimiters around selected text and renders Markdown as you type when the rich text composer is enabled. The composer shows the original markers when your cursor enters styled text. The agent receives the Markdown source.
 
-- **Rich text composer** controls formatting shortcuts such as `Cmd+B` or `Ctrl+B` and keeps existing and pasted Markdown styled when Markdown completion is off. Turn both settings off to write and view raw Markdown.
-- Standard Markdown triggers (`- `, `1. `, `- [ ] `, `> `, `# `, `---`, and ` ``` ` + Enter) create lists, quotes, headings, rules, and code blocks.
+- **Rich text composer** controls formatting shortcuts such as `Cmd+B` or `Ctrl+B` and keeps existing and pasted Markdown styled when Markdown completion is off. With rich text disabled, Markdown completion inserts literal delimiters. Turn both settings off to write raw Markdown without automatic completion.
+- With both settings enabled, standard Markdown triggers (`- `, `1. `, `- [ ] `, `> `, `# `, `---`, and ` ``` ` + Enter) create lists, quotes, headings, rules, and code blocks.
 - In lists/quotes, `Shift+Enter` continues (or exits on an empty line), and `Tab` / `Shift+Tab` indents or outdents.
 - In code blocks, `Enter` keeps indentation, `Tab` / `Shift+Tab` indents selected lines, and closing ` ``` ` + Enter (or two blank lines) exits the block.
 
