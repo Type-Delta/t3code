@@ -1086,7 +1086,9 @@ function ComposerPromptEditorTiptapInner(
     editorRef,
     restoreFocusRef,
   } = props;
-  const formattedMarkdown = richText || markdownCompletion;
+  // Completion can insert literal delimiters while rich text remains disabled. Keep the schema
+  // and rendering mode tied to richText so completed text does not become styled marks.
+  const formattedMarkdown = richText;
   const clampEditorCursor = (text: string, position: number) =>
     literalText
       ? Math.max(
