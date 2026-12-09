@@ -33,6 +33,7 @@ import {
   packWindowsServerAsar,
   renderMacPasskeyEntitlements,
   resolveBuildOptions,
+  resolveGitHubPublishConfig,
   resolveMacFileExclusions,
   resolveMacWebAuthnEntitlements,
   resolveMacPasskeySigningConfiguration,
@@ -390,6 +391,32 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
         ),
       ),
     ),
+  );
+
+  it.effect("keeps CI builds without an explicit repository feedless", () =>
+    Effect.gen(function* () {
+      const config = yield* createBuildConfig(
+        "linux",
+        "AppImage",
+        "0.0.33",
+        false,
+        false,
+        undefined,
+        undefined,
+      );
+      assert.isNull(config.publish);
+    }).pipe(Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env: { CI: "true" } })))),
+  );
+
+  it.effect("uses the official update feed for local builds", () =>
+    Effect.gen(function* () {
+      assert.deepStrictEqual(yield* resolveGitHubPublishConfig("latest"), {
+        provider: "github",
+        owner: "pingdotgg",
+        repo: "t3code",
+        releaseType: "release",
+      });
+    }).pipe(Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env: { CI: "false" } })))),
   );
 
   it.effect("packages every platform with Node inspector flags off and run-as-Node left on", () =>

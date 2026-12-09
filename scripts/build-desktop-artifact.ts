@@ -64,6 +64,7 @@ import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
 const LINUX_ICON_SIZES = [16, 22, 24, 32, 48, 64, 128, 256, 512] as const;
 const DESKTOP_APP_ID = "com.t3tools.t3code";
+const DEFAULT_DESKTOP_UPDATE_REPOSITORY = "pingdotgg/t3code";
 const APPLE_TEAM_ID_PATTERN = /^[A-Z0-9]{10}$/u;
 
 const BuildPlatform = Schema.Literals(["mac", "linux", "win"]);
@@ -1897,6 +1898,14 @@ const buildDesktopBundlesUnlocked = Effect.fn("buildDesktopBundlesUnlocked")(fun
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const spawnCommand = yield* resolveSpawnCommand("vp", ["run", "build:desktop"]);
+  const buildEnv: NodeJS.ProcessEnv = { ...process.env };
+  if (
+    !buildEnv.T3CODE_DESKTOP_UPDATE_REPOSITORY?.trim() &&
+    !buildEnv.GITHUB_REPOSITORY?.trim() &&
+    !/^(?:1|true)$/iu.test(buildEnv.CI ?? "")
+  ) {
+    buildEnv.T3CODE_DESKTOP_UPDATE_REPOSITORY = DEFAULT_DESKTOP_UPDATE_REPOSITORY;
+  }
   yield* Effect.acquireUseRelease(
     Effect.forEach(releasePackageFiles, (relativePath) =>
       Effect.gen(function* () {
@@ -1918,8 +1927,7 @@ const buildDesktopBundlesUnlocked = Effect.fn("buildDesktopBundlesUnlocked")(fun
           ChildProcess.make(spawnCommand.command, spawnCommand.args, {
             cwd: repoRoot,
             shell: spawnCommand.shell,
-            env: { APP_VERSION: appVersion },
-            extendEnv: true,
+            env: { ...buildEnv, APP_VERSION: appVersion },
           }),
           { label: "vp run build:desktop", verbose },
         ).pipe(Effect.scoped);
@@ -2809,12 +2817,14 @@ export const resolveGitHubPublishConfig = Effect.fn("resolveGitHubPublishConfig"
   const env = yield* Config.all({
     updateRepository: Config.String("T3CODE_DESKTOP_UPDATE_REPOSITORY").pipe(Config.option),
     githubRepository: Config.String("GITHUB_REPOSITORY").pipe(Config.option),
+    ci: Config.String("CI").pipe(Config.option),
   });
-  const rawRepo = (
+  const configuredRepository =
     Option.getOrUndefined(env.updateRepository)?.trim() ||
-    Option.getOrUndefined(env.githubRepository)?.trim() ||
-    ""
-  ).trim();
+    Option.getOrUndefined(env.githubRepository)?.trim();
+  const runningInCi = /^(?:1|true)$/iu.test(Option.getOrElse(env.ci, () => ""));
+  const rawRepo =
+    configuredRepository || (!runningInCi ? DEFAULT_DESKTOP_UPDATE_REPOSITORY : undefined) || "";
   if (!rawRepo) return undefined;
 
   const [owner, repo, ...rest] = rawRepo.split("/");
@@ -2932,8 +2942,9 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
   arch?: typeof BuildArch.Type,
   selfSigned = false,
 ) {
+  const repoRoot = yield* RepoRoot;
   const buildConfig: Record<string, unknown> = {
-    afterPack: (yield* Path.Path).join(yield* RepoRoot, "scripts/prepare-server-compile-cache.cjs"),
+    afterPack: (yield* Path.Path).join(repoRoot, "scripts/prepare-server-compile-cache.cjs"),
     appId: DESKTOP_APP_ID,
     productName: resolveDesktopProductName(version),
     artifactName: "T3-Code-${version}-${arch}.${ext}",

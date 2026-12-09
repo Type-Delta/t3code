@@ -78,6 +78,8 @@ vp run dist:desktop:win
 # Linux ARM64: vp run dist:desktop:artifact --platform linux --target AppImage --arch arm64
 ```
 
+Packaged local builds use the official Stable or Nightly update feed. Set `T3CODE_DESKTOP_UPDATE_REPOSITORY` to choose a different GitHub repository. Builds running in CI without an explicit repository remain feedless.
+
 Run `vp run dist:desktop:artifact --help` for `--arch`, `--signed`, and `--keep-stage`.
 
 ### Linux AppImage prerequisites
