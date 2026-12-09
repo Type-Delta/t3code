@@ -1072,6 +1072,16 @@ Fork Release builds the platform-independent desktop and server bundles once on 
 
 **Last updated:** 2026-12-07
 
+### DL078 — Local desktop artifacts retain update tracks
+
+Packaged local desktop artifacts include the official Stable or Nightly GitHub update feed. The build resolves the feed repository from `T3CODE_DESKTOP_UPDATE_REPOSITORY` or `GITHUB_REPOSITORY`, then uses the official repository for local builds. CI preview and E2E test artifacts remain feedless, and explicit repository configuration still wins. Fork release jobs continue to point their artifacts at the fork repository through the explicit variable. This lets a locally built app switch between Stable and Nightly from Settings without changing the release workflow.
+
+**Implementation evidence:** `scripts/build-desktop-artifact.ts` and `scripts/build-desktop-artifact.test.ts`.
+
+**Recorded validation:** The focused desktop artifact suite passed with 34 tests, changed-file formatting and lint passed, and `git diff --check` passed.
+
+**Last updated:** 2026-12-08
+
 ## Sync Checklist
 
 Project-specific checks every upstream sync runs, in addition to the full test suite, lint, typecheck, builds, and a smoke test of upstream and fork features.
