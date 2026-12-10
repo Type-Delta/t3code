@@ -947,7 +947,10 @@ const make = Effect.gen(function* () {
           expirationClaim: claims.exp,
         });
       }
-      const peerLink = claims.plk === 1;
+      // A peer link's session renews while it is used and its token is never
+      // reissued, so the session row holds its deadline, not the token.
+      const rowHoldsDeadline = claims.plk === 1;
+
       const row = yield* authSessions
         .getById({ sessionId: claims.sid })
         .pipe(
@@ -964,7 +967,10 @@ const make = Effect.gen(function* () {
           revokedAt: row.value.revokedAt,
         });
       }
-      if (peerLink && row.value.expiresAt.epochMilliseconds <= observedAt.epochMilliseconds) {
+      if (
+        rowHoldsDeadline &&
+        row.value.expiresAt.epochMilliseconds <= observedAt.epochMilliseconds
+      ) {
         return yield* new SessionTokenExpiredError({
           sessionId: claims.sid,
           expiresAt: row.value.expiresAt,
@@ -980,10 +986,17 @@ const make = Effect.gen(function* () {
           !claims.rtc &&
           claims.sub === "one-time-token" &&
           claims.exp > observedAt.epochMilliseconds);
-      if (!peerLink && !eligible && claims.exp <= observedAt.epochMilliseconds) {
+      if (!rowHoldsDeadline && !eligible && claims.exp <= observedAt.epochMilliseconds) {
         return yield* new SessionTokenExpiredError({
           sessionId: claims.sid,
           expiresAt: expiresAt.value,
+          observedAt,
+        });
+      }
+      if (row.value.expiresAt.epochMilliseconds <= observedAt.epochMilliseconds) {
+        return yield* new SessionTokenExpiredError({
+          sessionId: claims.sid,
+          expiresAt: row.value.expiresAt,
           observedAt,
         });
       }
@@ -994,7 +1007,7 @@ const make = Effect.gen(function* () {
         token,
         method: claims.method,
         client: toClientMetadata(row.value.client),
-        expiresAt: peerLink || eligible ? active.expiresAt : expiresAt.value,
+        expiresAt: rowHoldsDeadline || eligible ? active.expiresAt : expiresAt.value,
         subject: claims.sub,
         scopes: row.value.scopes,
         ...(claims.jkt ? { proofKeyThumbprint: claims.jkt } : {}),
@@ -1197,17 +1210,17 @@ const make = Effect.gen(function* () {
     if (Option.isNone(row)) {
       return yield* new UnknownWebSocketSessionError({ sessionId: claims.sid });
     }
+    if (row.value.revokedAt !== null) {
+      return yield* new WebSocketSessionRevokedError({
+        sessionId: claims.sid,
+        revokedAt: row.value.revokedAt,
+      });
+    }
     if (row.value.expiresAt.epochMilliseconds <= observedAt.epochMilliseconds) {
       return yield* new WebSocketSessionExpiredError({
         sessionId: claims.sid,
         expiresAt: row.value.expiresAt,
         observedAt,
-      });
-    }
-    if (row.value.revokedAt !== null) {
-      return yield* new WebSocketSessionRevokedError({
-        sessionId: claims.sid,
-        revokedAt: row.value.revokedAt,
       });
     }
 

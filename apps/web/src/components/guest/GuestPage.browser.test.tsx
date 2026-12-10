@@ -207,7 +207,7 @@ describe("GuestPage", () => {
         },
       ],
     });
-    const historyUrl = `${GUEST_HISTORY_ROUTE}?share=${SHARE_ID}&cursor=earlier`;
+    const historyUrl = `${GUEST_HISTORY_ROUTE}?share=${SHARE_ID}&cursor=earlier&compactIds=1`;
     using fetchSpy = vi.spyOn(window, "fetch").mockImplementation(async (url) =>
       url === historyUrl
         ? new Response(historyPage, {
@@ -233,9 +233,11 @@ describe("GuestPage", () => {
     const container = document.createElement("div");
     container.style.cssText = "height: 600px; width: 900px; display: flex; flex-direction: column;";
     await using screen = await render(<GuestPage />, { container });
+    await userEvent.click(screen.getByRole("button", { name: "Load earlier turns" }));
     await vi.waitFor(() => expect(fetchSpy).toHaveBeenCalledWith(historyUrl));
     await expect.element(screen.getByText("Earlier reply")).toBeVisible();
     sources[0]!.dispatchEvent(new MessageEvent("message", { data: encodeEvent(bounded) }));
+    await userEvent.click(screen.getByRole("button", { name: "Load earlier turns" }));
     await vi.waitFor(() =>
       expect(fetchSpy.mock.calls.filter(([url]) => url === historyUrl)).toHaveLength(2),
     );
@@ -400,8 +402,11 @@ describe("GuestPage", () => {
           opening([run("run-1", 1, "completed")], [reply("tail", 2, "Latest reply")], "cursor-2"),
         ) as never,
       );
-    await using screen = await render(<GuestPage />);
+    const container = document.createElement("div");
+    container.style.cssText = "height: 600px; width: 900px; display: flex; flex-direction: column;";
+    await using screen = await render(<GuestPage />, { container });
     await expect.element(screen.getByText("Latest reply")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Load earlier turns" }));
     // Reaching the history boundary continues through notification pages until the prompt.
     await expect.element(screen.getByText("Original user request")).toBeInTheDocument();
     expect(cursors).toEqual(["cursor-2", "cursor-1"]);

@@ -583,6 +583,8 @@ const layerUnusedScheduledTaskStub = Layer.succeed(
   ScheduledTaskService.ScheduledTaskService,
   ScheduledTaskService.ScheduledTaskService.of({
     list: () => Effect.succeed({ tasks: [] }),
+    find: () => Effect.succeed(null),
+    findSettled: () => Effect.succeed(null),
     subscribeList: () => Stream.succeed({ tasks: [] }),
     upsert: () => Effect.die("ScheduledTaskService.upsert is unused in this test"),
     setEnabled: () => Effect.die("ScheduledTaskService.setEnabled is unused in this test"),
@@ -732,6 +734,8 @@ describe("orchestrator MCP toolkit", () => {
             ScheduledTaskService.ScheduledTaskService,
             ScheduledTaskService.ScheduledTaskService.of({
               list: () => Ref.get(scheduledStore).pipe(Effect.map((tasks) => ({ tasks }))),
+              find: () => Effect.succeed(null),
+              findSettled: () => Effect.succeed(null),
               subscribeList: () => Stream.empty,
               upsert: (input) =>
                 Effect.gen(function* () {
@@ -4614,10 +4618,10 @@ describe("orchestrator MCP toolkit", () => {
           expect(
             messageReads.filter((query) => query.includes("$.notification.source.kind")),
           ).toHaveLength(1);
-          // The orchestrator's restart-continuation guard still reads its own records.
+          // The earlier delegated run is not this run's work, so no thread-wide pending read runs.
           expect(
             messageReads.filter((query) => !query.includes("$.notification.source.kind")),
-          ).toHaveLength(1);
+          ).toHaveLength(0);
           const deliveryBeforeParentlessRead = (yield* orchestrator.getThreadProjection(
             parentThreadId,
           )).subagents.find((task) => task.id === queuedFollowup.taskId)?.completionDelivery?.state;
@@ -4626,13 +4630,15 @@ describe("orchestrator MCP toolkit", () => {
             {
               threadId: delegated.childThreadId,
               limit: 100,
-              maxCharsPerItem: result === "😀" ? 1 : 20_000,
+              maxCharsPerItem: result === "😀" ? 1 : 50_000,
             },
             { ...invocation, thread: undefined },
           ).pipe(Effect.withTracer(tracer));
           expect(parentlessRead.isError).not.toBe(true);
+          expect(transferReads).toHaveLength(0);
           const transferReadsAfterParentless = transferReads.length;
           expect(acknowledgementReads).toEqual([]);
+          expect(deliveryBeforeParentlessRead).toBe("claimed");
           const afterParentlessRead = yield* orchestrator.getThreadProjection(parentThreadId);
           expect(
             afterParentlessRead.subagents.find((task) => task.id === queuedFollowup.taskId)
@@ -4657,6 +4663,8 @@ describe("orchestrator MCP toolkit", () => {
               itemId: finalItem!.itemId,
               textOffset: result.length,
             });
+          } else {
+            expect(read.structuredContent).toEqual(parentlessRead.structuredContent);
           }
           let text = finalItem!.text ?? "";
           let nextTextOffset = finalItem?.nextTextOffset ?? null;

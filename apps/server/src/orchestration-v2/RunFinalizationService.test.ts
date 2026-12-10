@@ -1,8 +1,6 @@
 import { vi } from "@effect/vitest";
 import { assert, it } from "@effect/vitest";
 import {
-  CheckpointId,
-  CheckpointRef,
   CheckpointScopeId,
   RunId,
   ThreadId,
@@ -31,21 +29,12 @@ const layerNoProject = Layer.mergeAll(
 
 const finalizationLayer = (
   scopeId: CheckpointScopeId,
-  runId: RunId,
+  _runId: RunId,
   steps: string[],
   refresh: (typeof RunFinalization.RunFinalizationObserver)["Service"]["refresh"],
 ) => {
   const usedRepositoryScopeId = CheckpointScopeId.make(`${scopeId}_api`);
   const idleRepositoryScopeId = CheckpointScopeId.make(`${scopeId}_docs`);
-  const repositoryCheckpoint = (repositoryScopeId: CheckpointScopeId, checkpointRunId: RunId) => ({
-    id: CheckpointId.make(`${repositoryScopeId}:${checkpointRunId}`),
-    scopeId: repositoryScopeId,
-    runId: checkpointRunId,
-    ordinalWithinScope: 1,
-    appRunOrdinal: null,
-    status: "ready" as const,
-    ref: CheckpointRef.make(`refs/t3/test/${repositoryScopeId}`),
-  });
   return RunFinalization.layer.pipe(
     Layer.provide(
       Layer.mergeAll(
@@ -56,29 +45,22 @@ const finalizationLayer = (
             }),
         }),
         Layer.mock(ProjectionStore.ProjectionStoreV2)({
-          getCheckpointContext: () =>
+          getCheckpointRefresh: () =>
             Effect.succeed({
-              runs: [],
-              checkpointScopes: [
-                { id: scopeId, runId, kind: "root_run" as const, cwd: "/repo" },
+              scopes: [
+                { id: scopeId, cwd: "/repo", hasCheckpointForRun: false, checkpointStatus: null },
                 {
                   id: usedRepositoryScopeId,
-                  runId,
-                  kind: "manual" as const,
                   cwd: "/api",
-                  repositoryPath: "/api",
+                  hasCheckpointForRun: true,
+                  checkpointStatus: "ready",
                 },
                 {
                   id: idleRepositoryScopeId,
-                  runId,
-                  kind: "manual" as const,
                   cwd: "/docs",
-                  repositoryPath: "/docs",
+                  hasCheckpointForRun: false,
+                  checkpointStatus: null,
                 },
-              ],
-              checkpoints: [
-                repositoryCheckpoint(usedRepositoryScopeId, runId),
-                repositoryCheckpoint(idleRepositoryScopeId, RunId.make("run_before")),
               ],
             }),
         }),
@@ -135,7 +117,7 @@ it.effect("preserves checkpoint failures without refreshing the workspace", () =
           execute: () => Effect.fail(captureError),
         }),
         Layer.mock(ProjectionStore.ProjectionStoreV2)({
-          getCheckpointContext: () => Effect.die("capture failed before context lookup"),
+          getCheckpointRefresh: () => Effect.die("capture failed before refresh lookup"),
         }),
         Layer.succeed(RunFinalization.RunFinalizationObserver, {
           refresh,
@@ -154,7 +136,7 @@ it.effect("preserves checkpoint failures without refreshing the workspace", () =
   }).pipe(Effect.provide(layer));
 });
 
-it.effect("preserves checkpoint context read failures without refreshing the workspace", () => {
+it.effect("preserves checkpoint refresh read failures without refreshing the workspace", () => {
   const threadId = ThreadId.make("thread_context_failure");
   const runId = RunId.make("run_context_failure");
   const scopeId = CheckpointScopeId.make("scope_context_failure");
@@ -168,7 +150,7 @@ it.effect("preserves checkpoint context read failures without refreshing the wor
       Layer.mergeAll(
         Layer.mock(CheckpointCapture.CheckpointCaptureServiceV2)({ execute: () => Effect.void }),
         Layer.mock(ProjectionStore.ProjectionStoreV2)({
-          getCheckpointContext: () => Effect.fail(contextError),
+          getCheckpointRefresh: () => Effect.fail(contextError),
         }),
         Layer.succeed(RunFinalization.RunFinalizationObserver, {
           refresh,
@@ -197,19 +179,14 @@ it.effect("skips only the VCS refresh when the turn's workspace has no repositor
       Layer.mergeAll(
         Layer.mock(CheckpointCapture.CheckpointCaptureServiceV2)({ execute: () => Effect.void }),
         Layer.mock(ProjectionStore.ProjectionStoreV2)({
-          getCheckpointContext: () =>
+          getCheckpointRefresh: () =>
             Effect.succeed({
-              runs: [],
-              checkpointScopes: [{ id: scopeId, runId, kind: "root_run" as const, cwd: "/plain" }],
-              checkpoints: [
+              scopes: [
                 {
-                  id: CheckpointId.make(`checkpoint:${scopeId}`),
-                  scopeId,
-                  runId,
-                  ordinalWithinScope: 1,
-                  appRunOrdinal: 1,
-                  status: "missing" as const,
-                  ref: CheckpointRef.make("checkpoint-ref:non-git"),
+                  id: scopeId,
+                  cwd: "/plain",
+                  hasCheckpointForRun: false,
+                  checkpointStatus: "missing" as const,
                 },
               ],
             }),

@@ -7,7 +7,6 @@ import {
 import { useSyncExternalStore } from "react";
 
 import type { Thread } from "../../types";
-import { useMediaQuery } from "../../hooks/useMediaQuery";
 import { useClientSettings } from "../../hooks/useSettings";
 import type { PromptSuggestionCandidate } from "../../promptSuggestion.logic";
 import { useServerConfigs } from "../../state/entities";
@@ -84,11 +83,8 @@ export function usePromptSuggestion(input: {
   }));
   const nativeSupported =
     useServerConfigs().get(environmentId)?.environment.capabilities.promptSuggestions === true;
-  // Suggestions target keyboard and mouse setups, so skip devices with no mouse or trackpad at all.
-  const hasFinePointer = useMediaQuery("(any-pointer: fine)");
   const enabled =
     settings.enabled &&
-    hasFinePointer &&
     thread !== undefined &&
     !isDelegatedAppThread({
       lineage: thread.lineage,

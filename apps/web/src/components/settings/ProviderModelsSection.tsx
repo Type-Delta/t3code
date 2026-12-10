@@ -29,6 +29,7 @@ import { Switch } from "../ui/switch";
 import { CustomModelEditor } from "./CustomModelEditor";
 import { CustomModelMetadataDialog } from "./CustomModelMetadataDialog";
 import { deriveProviderModelDetails } from "./providerModelDetails";
+import { useFormattingLocale } from "../../i18n/I18nProvider";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
 const CUSTOM_MODEL_PLACEHOLDER_BY_KIND: Partial<Record<ProviderDriverKind, string>> = {
@@ -195,13 +196,13 @@ export function ProviderModelsSection({
   ).length;
   const flagMissingReasoning = models.some(hasReasoningControl);
   const showFilter = models.length > FILTER_THRESHOLD;
-  const normalizedFilter = filter.trim().toLowerCase();
+  const normalizedFilter = filter.trim().normalize("NFC").toLowerCase();
   const isFiltering = showFilter && normalizedFilter.length > 0;
   const visibleModels = isFiltering
     ? displayModels.filter(
         (model) =>
-          model.name.toLowerCase().includes(normalizedFilter) ||
-          model.slug.toLowerCase().includes(normalizedFilter),
+          model.name.normalize("NFC").toLowerCase().includes(normalizedFilter) ||
+          model.slug.normalize("NFC").toLowerCase().includes(normalizedFilter),
       )
     : displayModels;
 
@@ -602,6 +603,7 @@ const ProviderModelRow = memo(function ProviderModelRow({
 }) {
   const gt = useGT();
   const m = useMessages();
+  const formattingLocale = useFormattingLocale();
   const capLabels = describeModelCapabilities(model, flagMissingReasoning, m);
   const nameClassName = cn("text-xs", isHidden ? "text-muted-foreground" : "text-foreground/90");
   const pickerTooltip = model.isCustom
@@ -728,6 +730,7 @@ const ProviderModelRow = memo(function ProviderModelRow({
                   capabilityLabels: capLabels,
                 },
                 m,
+                formattingLocale,
               ).map((detail) => (
                 <div key={detail.label} className="contents">
                   <span className="text-muted-foreground">{detail.label}</span>

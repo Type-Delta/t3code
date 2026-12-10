@@ -1,4 +1,5 @@
 import { type PointerEvent as ReactPointerEvent, type RefObject } from "react";
+import { flushSync } from "react-dom";
 import { useStableCallback } from "../hooks/useStableCallback";
 import { attachSidebarTree } from "../lib/sidebarTree";
 import { createSidebarListMotion } from "./Sidebar.motion";
@@ -19,6 +20,7 @@ type Options = {
   onCancelDrag?: () => void;
   /** Return true when the release was consumed elsewhere, so the sort is cancelled. */
   onDrop?: (point: { x: number; y: number }) => boolean;
+  commitReleasePosition?: boolean;
 };
 
 export class SidebarPointerSensor {
@@ -80,10 +82,10 @@ export class SidebarPointerSensor {
   private move = (event: PointerEvent) => {
     if (this.phase === "finished" || event.pointerId !== this.pointer.pointerId) return;
     const coordinates = { x: event.clientX, y: event.clientY };
-    // Desktop may report buttons=0 before pointerup: a pending press is released like pointerup so its
-    // click lands; an active drag drops context before cancelling sort.
+    // Desktop can report release on the final move. A missed release must not apply a sweep.
     if ((event.buttons & 1) === 0) {
-      if (this.phase === "pending") return this.finish(false);
+      if (this.phase === "pending" || this.props.options.commitReleasePosition)
+        return this.end(event);
       this.props.options.onDrop?.(coordinates);
       return this.cancel();
     }
@@ -123,15 +125,18 @@ export class SidebarPointerSensor {
 
   private end = (event: PointerEvent) => {
     if (event.pointerId !== this.pointer.pointerId) return;
-    const point = { x: event.clientX, y: event.clientY };
-    const contextDrop =
-      this.phase === "dragging" &&
-      this.props.options.onDrop?.({ x: event.clientX, y: event.clientY }) === true;
-    const splitDrop =
-      !contextDrop &&
-      this.phase === "dragging" &&
-      this.props.options.onRelease?.(String(this.props.active), point) === true;
-    this.finish(contextDrop || splitDrop);
+    let consumed = false;
+    if (this.phase === "dragging") {
+      const point = { x: event.clientX, y: event.clientY };
+      consumed =
+        this.props.options.onDrop?.(point) === true ||
+        this.props.options.onRelease?.(String(this.props.active), point) === true;
+      // A fast release can beat React's last pointermove commit. Measure the release before dnd-kit ends.
+      if (!consumed && this.props.options.commitReleasePosition) {
+        flushSync(() => this.props.onMove(point));
+      }
+    }
+    this.finish(consumed);
   };
   private pointerCancel = (event: PointerEvent) => {
     if (event.pointerId === this.pointer.pointerId) this.cancel();
