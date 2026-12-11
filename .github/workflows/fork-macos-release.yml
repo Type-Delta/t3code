@@ -53,17 +53,19 @@ jobs:
         uses: voidzero-dev/setup-vp@250f29ce396baf5e8f24498e17c0dfdebabc26eb # v1.15.0
         with:
           node-version-file: package.json
-          # Restoring the 1.5 GB macOS store takes longer than this filtered install.
-          # Keep the macOS release off the repository cache so it cannot evict Linux and Windows entries.
           cache: false
           run-install: false
 
       - name: Resolve package cache path
+        if: inputs.fleet != true
         id: package_cache_path
         shell: bash
         run: echo "path=$(vp pm cache dir)" >> "$GITHUB_OUTPUT"
 
       - name: Restore packages
+        # The fleet runners keep their package store between jobs. Restoring the multi-GB
+        # GitHub archive takes longer than installing from that local store.
+        if: inputs.fleet != true
         id: packages_cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -74,7 +76,7 @@ jobs:
             vite-plus-macOS-arm64-pnpm-
 
       - name: Save packages
-        if: github.ref == 'refs/heads/main' && steps.packages_cache.outputs.cache-hit != 'true'
+        if: inputs.fleet != true && github.ref == 'refs/heads/main' && steps.packages_cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ steps.package_cache_path.outputs.path }}
