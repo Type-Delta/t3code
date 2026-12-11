@@ -485,9 +485,9 @@ Fork macOS builds are signed with one persistent self-signed certificate (`Type-
 
 **Last updated:** 2026-10-30
 
-### DL031 — Durable management API keys for external MCP clients
+### DL031 — Static management API keys alongside OAuth MCP access
 
-Sharing & access settings can select any known environment and create named read-only, thread-orchestration or custom management API keys with explicit expiration. The selected environment supplies the URL, relay route and current authorization for listing or mutation. A disconnected environment stays selectable with mutations disabled. Cookie requests include the session cookie. Bearer and DPoP requests omit cookies so the browser cannot send a stale session ahead of the selected credential. Invalid credentials get one renewal attempt. Scope denials return immediately. Direct pairing keeps the scopes of its grant, so administrative links can create keys on the paired environment. Key requests run with the services of the web connection runtime, because only it can authorize a T3 Connect (DPoP) environment; on the plain web runtime they failed in the browser before any request was sent, and Settings reported that as HTTP 500. The section renders inside upstream's Sharing & access page through a `children` slot on `ConnectionsSettings`, so the page keeps a single scroll container.
+Upstream's OAuth MCP flow covers ordinary external-client access. Its Use in another app flow signs a client into `/mcp` with browser approval or a one-time code, grants one of upstream's access levels, and lets users revoke authorized clients from Sharing & access. DL031 adds a separate static credential for automation. Sharing & access can select any known environment and create named `t3mgmt_...` keys with custom scopes and explicit expiration. The selected environment supplies the URL, relay route and current authorization for listing or mutation. A disconnected environment stays selectable with mutations disabled. Cookie requests include the session cookie. Bearer and DPoP requests omit cookies so the browser cannot send a stale session ahead of the selected credential. Invalid credentials get one renewal attempt. Scope denials return immediately. Direct pairing keeps the scopes of its grant, so administrative links can create keys on the paired environment. Key requests run with the services of the web connection runtime, because only it can authorize a T3 Connect (DPoP) environment; on the plain web runtime they failed in the browser before any request was sent, and Settings reported that as HTTP 500. The section renders inside upstream's Sharing & access page through a `children` slot on `ConnectionsSettings`, so the page keeps a single scroll container.
 
 The secret is shown once after creation or rotation. Settings retains the secret only in the dialog and offers copyable HTTP MCP and Codex configuration examples. The database stores the token hash, display prefix and metadata. Expiry and revocation apply on authentication. Last-used writes are throttled, and rotation and revocation coordinate with concurrent resolution.
 
@@ -499,7 +499,7 @@ The HTTP MCP endpoint accepts management keys alongside provider-session credent
 
 On 2026-12-01, a key list from a T3 Connect environment failed with HTTP 500 while the environment's own endpoint returned `200 []` to a local bearer token. A browser test for a DPoP environment reproduced the same error and passes with the connection runtime. A paired web client showed Sharing & access with one scroll container that includes the key section.
 
-**Last updated:** 2026-12-01
+**Last updated:** 2026-12-11
 
 ### DL032 — Automatic resume after native provider usage limits
 
