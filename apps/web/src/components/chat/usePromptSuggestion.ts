@@ -7,7 +7,6 @@ import {
 import { useSyncExternalStore } from "react";
 
 import type { Thread } from "../../types";
-import { useMediaQuery } from "../../hooks/useMediaQuery";
 import { useClientSettings } from "../../hooks/useSettings";
 import type { PromptSuggestionCandidate } from "../../promptSuggestion.logic";
 import { useServerConfigs } from "../../state/entities";
@@ -32,7 +31,7 @@ const dismissKey = (environmentId: EnvironmentId, runId: RunId) => `${environmen
  * the comparison skips to the last run that ran. Detail can lag the shell, so it skips only once
  * the runs include that cancelled run.
  */
-export function offeredPromptSuggestion<Suggestion extends { readonly runId: RunId }>(
+function offeredPromptSuggestion<Suggestion extends { readonly runId: RunId }>(
   suggestion: Suggestion | null | undefined,
   latestRun: Thread["latestRun"] | undefined,
   runs: ReadonlyArray<OrchestrationV2Run>,
@@ -84,11 +83,8 @@ export function usePromptSuggestion(input: {
   }));
   const nativeSupported =
     useServerConfigs().get(environmentId)?.environment.capabilities.promptSuggestions === true;
-  // Suggestions target keyboard and mouse setups, so skip devices with no mouse or trackpad at all.
-  const hasFinePointer = useMediaQuery("(any-pointer: fine)");
   const enabled =
     settings.enabled &&
-    hasFinePointer &&
     thread !== undefined &&
     !isDelegatedAppThread({
       lineage: thread.lineage,

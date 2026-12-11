@@ -24,12 +24,13 @@ function reasoningDescriptor(
   );
 }
 
-export function formatModelTokenCount(value: number, resolve: MessageResolver = m): string {
+export function formatModelTokenCount(
+  value: number,
+  resolve: MessageResolver = m,
+  locale?: string,
+): string {
   return resolve(
-    msg("{value} tokens ({formatted})", {
-      value: value.toLocaleString("en-US"),
-      formatted: formatContextWindowTokens(value),
-    }),
+    msg`${{ value: value.toLocaleString("en-US") }} tokens (${{ formatted: formatContextWindowTokens(value, locale) }})`,
   );
 }
 
@@ -61,7 +62,7 @@ function formatMergedMetadataSource(
   const formattedSource = formatMetadataSource(detectedSource, resolve);
   return formattedSource === resolve(msg("Manual override"))
     ? resolve(msg("Manual override"))
-    : resolve(msg("Manual override + {source}", { source: formattedSource }));
+    : resolve(msg`Manual override + ${{ source: formattedSource }}`);
 }
 
 export function deriveProviderModelDetails(
@@ -71,6 +72,7 @@ export function deriveProviderModelDetails(
     readonly capabilityLabels: ReadonlyArray<string>;
   },
   resolve: MessageResolver = m,
+  locale?: string,
 ): ReadonlyArray<ProviderModelDetailRow> {
   const { model, override } = input;
   const descriptor = reasoningDescriptor(model);
@@ -97,7 +99,7 @@ export function deriveProviderModelDetails(
       ? [
           {
             label: resolve(msg("Usable context")),
-            value: formatModelTokenCount(contextWindowTokens, resolve),
+            value: formatModelTokenCount(contextWindowTokens, resolve, locale),
           },
         ]
       : []),
@@ -105,7 +107,7 @@ export function deriveProviderModelDetails(
       ? [
           {
             label: resolve(msg("Maximum context")),
-            value: formatModelTokenCount(maxContextWindowTokens, resolve),
+            value: formatModelTokenCount(maxContextWindowTokens, resolve, locale),
           },
         ]
       : []),
@@ -113,7 +115,7 @@ export function deriveProviderModelDetails(
       ? [
           {
             label: resolve(msg("Maximum output")),
-            value: formatModelTokenCount(maxOutputTokens, resolve),
+            value: formatModelTokenCount(maxOutputTokens, resolve, locale),
           },
         ]
       : []),

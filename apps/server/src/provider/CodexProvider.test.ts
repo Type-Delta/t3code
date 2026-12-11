@@ -52,6 +52,7 @@ function makeFakeCodexAppServers() {
       return ChildProcessSpawner.makeHandle({
         pid: ChildProcessSpawner.ProcessId(900_000_000 + helpers.length),
         exitCode: Deferred.await(exited),
+        exitStatus: Effect.map(Deferred.await(exited), (code) => ({ _tag: "Exited", code })),
         isRunning: Effect.map(Deferred.isDone(exited), (done) => !done),
         kill: () => crash,
         unref: Effect.succeed(Effect.void),
@@ -428,7 +429,6 @@ function createReasoningCapabilities(currentValue: string) {
     ],
   };
 }
-
 it("reports native quota only for an OpenAI login on a native route", () => {
   const chatgpt = { type: "chatgpt", email: "a@example.com", planType: "pro" } as const;
   const hub = {

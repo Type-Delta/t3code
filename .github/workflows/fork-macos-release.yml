@@ -36,8 +36,7 @@ jobs:
           - arch: arm64
             rust_target: aarch64-apple-darwin
             cli_archive: true
-          # Build x64 natively on the Intel runner. This avoids the multi-minute Rosetta
-          # server bytecode generation and DMG packaging penalty on an Apple Silicon host.
+          # Both architectures share the runner above; x64 runs under Rosetta (see its install step).
           - arch: x64
             rust_target: x86_64-apple-darwin
             cli_archive: false

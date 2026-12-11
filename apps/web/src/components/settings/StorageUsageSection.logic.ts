@@ -84,11 +84,11 @@ export function storageUsageSummary(usage: StorageUsage, resolve: MessageResolve
     .join(", ");
   if (usage.diskFreeBytes === null) {
     return parts
-      ? resolve(msg("T3 Code uses {total}: {parts}", { total, parts }))
-      : resolve(msg("T3 Code uses {total}", { total }));
+      ? resolve(msg`T3 Code uses ${{ total }}: ${{ parts }}`)
+      : resolve(msg`T3 Code uses ${{ total }}`);
   }
   const free = formatBytes(usage.diskFreeBytes);
   return parts
-    ? resolve(msg("T3 Code uses {total}: {parts}. {free} free on disk", { total, parts, free }))
-    : resolve(msg("T3 Code uses {total}. {free} free on disk", { total, free }));
+    ? resolve(msg`T3 Code uses ${{ total }}: ${{ parts }}. ${{ free }} free on disk`)
+    : resolve(msg`T3 Code uses ${{ total }}. ${{ free }} free on disk`);
 }

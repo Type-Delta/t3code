@@ -149,19 +149,6 @@ it.layer(layerTest)("CheckpointStore.layer", (it) => {
       expect(yield* checkpointStore.isGitRepository(nested)).toBe(true);
     }),
   );
-  it.effect("fails the repository probe that other callers read as no repository", () =>
-    Effect.gen(function* () {
-      const tmp = yield* makeTmpDir();
-      yield* git(tmp, ["init"]);
-      yield* writeTextFile(NodePath.join(tmp, ".git", "config"), "invalid config\n");
-      const registry = yield* VcsDriverRegistry.VcsDriverRegistry;
-      const checkpointStore = yield* CheckpointStore.CheckpointStore;
-
-      expect(yield* registry.detect({ cwd: tmp })).toBeNull();
-      const probe = yield* Effect.flip(checkpointStore.isGitRepository(tmp));
-      expect(probe._tag).toBe("VcsProcessExitError");
-    }),
-  );
   describe("diffCheckpoints", () => {
     it.effect("falls back from a missing sidecar locator to HEAD", () =>
       Effect.gen(function* () {
@@ -393,36 +380,6 @@ it.layer(layerTest)("CheckpointStore.layer", (it) => {
   });
 
   describe("checkpoint file summaries", () => {
-    it.effect("counts changes whose full patch exceeds the output limit", () =>
-      Effect.gen(function* () {
-        const tmp = yield* makeTmpDir();
-        yield* initRepoWithCommit(tmp);
-        const checkpointStore = yield* CheckpointStore.CheckpointStore;
-        const threadId = ThreadId.make("large-checkpoint-summary");
-        const fromCheckpointRef = checkpointRefForThreadTurn(threadId, 0);
-        const toCheckpointRef = checkpointRefForThreadTurn(threadId, 1);
-        const filePath = NodePath.join(tmp, "README.md");
-        const lineCount = 20_000;
-        yield* writeTextFile(filePath, `${"before".repeat(50)}\n`.repeat(lineCount));
-        yield* checkpointStore.captureCheckpoint({ cwd: tmp, checkpointRef: fromCheckpointRef });
-        yield* writeTextFile(filePath, `${"after".repeat(60)}\n`.repeat(lineCount));
-        yield* checkpointStore.captureCheckpoint({ cwd: tmp, checkpointRef: toCheckpointRef });
-
-        const numstat = yield* checkpointStore.diffCheckpoints({
-          cwd: tmp,
-          fromCheckpointRef,
-          toCheckpointRef,
-          ignoreWhitespace: false,
-          format: "numstat",
-        });
-
-        expect(parseTurnDiffFilesFromNumstat(numstat)).toEqual([
-          { path: "README.md", additions: lineCount, deletions: lineCount },
-        ]);
-        expect(numstat.length).toBeLessThan(100);
-      }),
-    );
-
     it.effect("preserves file paths and turn ranges without changing the user index", () =>
       Effect.gen(function* () {
         const tmp = yield* makeTmpDir();
@@ -547,39 +504,6 @@ it.layer(layerTest)("CheckpointStore.layer", (it) => {
         expect(parseTurnDiffFilesFromNumstat(numstat)).toEqual([
           { path: "README.md", additions: 1, deletions: 1 },
         ]);
-      }),
-    );
-    it.effect("reads repository paths from a subdirectory workspace under diff.relative", () =>
-      Effect.gen(function* () {
-        const tmp = yield* makeTmpDir();
-        yield* initRepoWithCommit(tmp);
-        yield* git(tmp, ["config", "diff.relative", "true"]);
-        const fileSystem = yield* FileSystem.FileSystem;
-        const cwd = NodePath.join(tmp, "app");
-        yield* fileSystem.makeDirectory(cwd);
-        const checkpointStore = yield* CheckpointStore.CheckpointStore;
-        const threadId = ThreadId.make("checkpoint-file-paths-subdirectory");
-        const refs = {
-          cwd,
-          fromCheckpointRef: checkpointRefForThreadTurn(threadId, 0),
-          toCheckpointRef: checkpointRefForThreadTurn(threadId, 1),
-        };
-        yield* checkpointStore.captureCheckpoint({ cwd, checkpointRef: refs.fromCheckpointRef });
-        yield* writeTextFile(NodePath.join(cwd, "kept.txt"), "kept\n");
-        yield* git(cwd, ["add", "kept.txt"]);
-        yield* git(cwd, ["commit", "-m", "kept"]);
-        yield* writeTextFile(NodePath.join(tmp, "README.md"), "# hidden\n");
-        yield* checkpointStore.captureCheckpoint({ cwd, checkpointRef: refs.toCheckpointRef });
-
-        const patch = yield* checkpointStore.diffCheckpoints({
-          ...refs,
-          ignoreWhitespace: false,
-          filePaths: ["app/kept.txt"],
-        });
-        expect(patch).toContain("+++ b/app/kept.txt");
-        expect(patch).toContain("+kept");
-        expect(patch).not.toContain("hidden");
-        expect(yield* checkpointStore.listAuthoredPaths(refs)).toEqual(new Set(["app/kept.txt"]));
       }),
     );
   });

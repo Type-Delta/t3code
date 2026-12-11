@@ -32,9 +32,9 @@ import { isGitImport, parseTurnDiffFilesFromNumstat } from "../checkpointing/Dif
 import type { CheckpointStoreError } from "../checkpointing/Errors.ts";
 import * as CheckpointStore from "../checkpointing/CheckpointStore.ts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
+import { CHECKPOINT_REFS_PREFIX } from "../vcs/VcsDriver.ts";
 import * as WorkspaceFolders from "../workspace/WorkspaceFolders.ts";
 
-const CHECKPOINT_REFS_PREFIX = "refs/t3/orchestration-v2/checkpoints";
 const ROOT_CHECKPOINT_SCOPE_NAME = "root";
 // The provider turn waits on the baseline, so a workspace too slow for this starts without one.
 // It also bounds waiting on the lock; a baseline whose ref a capture is writing is skipped.
@@ -219,8 +219,9 @@ export interface CheckpointServiceV2Shape {
   readonly capturesSoFar: (cwd: string) => Effect.Effect<number>;
   /**
    * A tracked repository's checkpoint for a run, with the baseline before it unless that is
-   * already recorded. None when the run left the repository as it found it, which costs one
-   * status and writes nothing: a project can track dozens of repositories a turn never touches.
+   * already recorded. None when the run left the repository as it found it, which costs a status
+   * and, with uncommitted work in it, a copied ref instead of a capture: a project can track
+   * dozens of repositories a turn never touches.
    */
   readonly captureRepository: (input: {
     readonly scope: OrchestrationV2CheckpointScope;
@@ -522,7 +523,20 @@ export const layer: Layer.Layer<
       repositoryStates.set(scopeId, { ...state, seenAt });
     });
 
-    const captureScopeBaseline = Effect.fn("CheckpointService.captureScopeBaseline")(
+    const skipBaselineAfterRepeatedTimeouts = Effect.fnUntraced(function* (input: {
+      readonly scope: OrchestrationV2CheckpointScope;
+      readonly ordinalWithinScope: number;
+    }) {
+      const timeouts = yield* Cache.getOption(captureTimeouts, input.scope.cwd);
+      if (Option.isNone(timeouts) || timeouts.value < 2) return false;
+      yield* Effect.logWarning(
+        "orchestration V2 checkpoint baseline skipped after repeated capture timeouts",
+        { scopeId: input.scope.id, ordinalWithinScope: input.ordinalWithinScope },
+      );
+      return true;
+    });
+
+    const captureScopeBaselineLocked = Effect.fn("CheckpointService.captureScopeBaseline")(
       function* (input: {
         readonly scope: OrchestrationV2CheckpointScope;
         readonly ordinalWithinScope: number;
@@ -555,8 +569,7 @@ export const layer: Layer.Layer<
                   Effect.orElseSucceed(() => false),
                 ));
             if (copied) return;
-            const timeouts = yield* Cache.getOption(captureTimeouts, scope.cwd);
-            if (Option.isSome(timeouts) && timeouts.value >= 2) return;
+            if (yield* skipBaselineAfterRepeatedTimeouts(input)) return;
             yield* captureWorkspaceCheckpoint(
               {
                 cwd: scope.cwd,
@@ -591,6 +604,20 @@ export const layer: Layer.Layer<
           ),
         ),
     );
+
+    // With no ref to copy, the skip needs no lock: waiting on another thread's capture only to
+    // learn it would hold this turn start for that capture's whole timeout.
+    const captureScopeBaseline = Effect.fnUntraced(function* (
+      input: Parameters<typeof captureScopeBaselineLocked>[0],
+    ) {
+      if (
+        input.sourceOrdinalWithinScope === undefined &&
+        (yield* skipBaselineAfterRepeatedTimeouts(input))
+      ) {
+        return;
+      }
+      return yield* captureScopeBaselineLocked(input);
+    });
 
     // A clean repository is only noted, which costs one status. One with uncommitted work is
     // snapshotted now, before the turn can change it.
@@ -1083,6 +1110,9 @@ export const layer: Layer.Layer<
               ordinalWithinScope: input.ordinalWithinScope,
               excludePaths: input.nested.get(scope.id),
             }).pipe(
+              Effect.catchTags({
+                VcsUnsupportedOperationError: () => Effect.void,
+              }),
               Effect.catch((cause) =>
                 Effect.logWarning("orchestration V2 repository baseline capture failed", {
                   scopeId: scope.id,
@@ -1116,7 +1146,11 @@ export const layer: Layer.Layer<
           const stored = repositoryStates.get(id);
           const known = stored?.ordinal === baselineOrdinal ? stored : undefined;
           const cleanAtStart = known?.cleanHead ?? null;
-          const unchanged = { changed: false as const, cleanHead };
+          const unchanged = {
+            changed: false as const,
+            cleanHead,
+            ref: null as CheckpointRef | null,
+          };
           if (cleanHead !== null && cleanAtStart === cleanHead) return unchanged;
           let ref = known?.ref ?? null;
           if (known === undefined) {
@@ -1140,13 +1174,30 @@ export const layer: Layer.Layer<
                 Effect.orElseSucceed(() => null),
               );
           }
+          // Uncommitted work the turn left alone is the baseline's snapshot again, so its ref is
+          // copied instead of every file being staged: most repositories of a turn are untouched.
+          if (cleanHead === null && cleanAtStart === null && ref !== null) {
+            const toCheckpointRef = yield* sidecarRefFor(input.scope, input.ordinalWithinScope);
+            if (
+              yield* checkpointStore
+                .copyCheckpointRefIfUnchanged({
+                  cwd,
+                  fromCheckpointRef: ref,
+                  toCheckpointRef,
+                  ...(input.excludePaths === undefined ? {} : { excludePaths: input.excludePaths }),
+                })
+                .pipe(Effect.orElseSucceed(() => false))
+            ) {
+              return { changed: false as const, cleanHead, ref: toCheckpointRef };
+            }
+          }
           if (ref === null && known === undefined && cleanHead !== null) return unchanged;
           return { changed: true as const, cleanHead, ref };
         }).pipe(Effect.mapError((cause) => new CheckpointCaptureError({ scopeId: id, cause }))),
       );
       const settled = { ordinal: input.ordinalWithinScope, cleanHead: start.cleanHead };
       if (!start.changed) {
-        yield* noteRepositoryState(id, { ...settled, ref: null });
+        yield* noteRepositoryState(id, { ...settled, ref: start.ref });
         return Option.none();
       }
       const baseline = input.baselineRecorded

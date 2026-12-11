@@ -10,7 +10,7 @@ import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import type { ThreadStructureRuntime } from "@t3tools/client-runtime/state/shell";
 import * as Schema from "effect/Schema";
 import { msg } from "gt-react";
-import { sanitizeNewRefName } from "@t3tools/shared/git";
+import { refSearchMatches, sanitizeNewRefName } from "@t3tools/shared/git";
 import { workspaceRelativeFilePath } from "@t3tools/shared/path";
 import { toSortableTimestamp } from "@t3tools/client-runtime/state/thread-sort";
 import type { SubagentRunSummary } from "../session-logic";
@@ -34,6 +34,7 @@ export interface EnvironmentOption {
   projectId: ProjectId | null;
   label: string;
   isPrimary: boolean;
+  pinned?: boolean;
   machine: EnvironmentMachineKind;
 }
 
@@ -85,7 +86,7 @@ function resolveWorktreeDisplay(worktree: WorktreeRecord): WorktreeDisplay {
   return {
     isPrimary: worktree.isPrimary,
     label: worktree.isPrimary
-      ? m(msg("Main", { $context: "primary Git worktree" }))
+      ? m(msg({ context: "primary Git worktree" })`Main`)
       : (worktree.branch ?? `${worktree.head.slice(0, 7)} [detached]`),
   };
 }
@@ -141,7 +142,7 @@ export function resolveLockedWorktreeDisplay(input: {
   if (input.activeWorktreePath === null) {
     return {
       isPrimary: false,
-      label: input.branch ?? m(msg("Main", { $context: "primary Git worktree" })),
+      label: input.branch ?? m(msg({ context: "primary Git worktree" })`Main`),
     };
   }
   return { isPrimary: false, label: input.branch ?? "[detached]" };
@@ -327,7 +328,7 @@ export function resolvePreviousWorktreeLabel(
   resolve: MessageResolver = m,
 ): string {
   return seed.branch
-    ? resolve(msg("Previous worktree ({branch})", { branch: seed.branch }))
+    ? resolve(msg`Previous worktree (${{ branch: seed.branch }})`)
     : resolve(msg("Previous worktree"));
 }
 
@@ -366,13 +367,14 @@ export function resolveBranchToolbarValue(input: {
   envMode: EnvMode;
   activeWorktreePath: string | null;
   activeThreadBranch: string | null;
-  currentGitBranch: string | null;
+  /** `null` when the checkout has a detached HEAD, `undefined` until its status is known. */
+  currentGitBranch: string | null | undefined;
 }): string | null {
   const { envMode, activeWorktreePath, activeThreadBranch, currentGitBranch } = input;
   if (envMode === "worktree" && !activeWorktreePath) {
-    return activeThreadBranch ?? currentGitBranch;
+    return activeThreadBranch ?? currentGitBranch ?? null;
   }
-  return currentGitBranch ?? activeThreadBranch;
+  return currentGitBranch === undefined ? activeThreadBranch : currentGitBranch;
 }
 
 export interface BranchHold {
@@ -438,8 +440,8 @@ export function resolveBranchTriggerLabel(
   if (effectiveEnvMode === "worktree" && !activeWorktreePath) {
     // Only the server can determine a local branch's configured remote.
     return startFromOrigin && resolvedActiveBranchIsRemote === false
-      ? resolve(msg("From {branch} (remote)", { branch: resolvedActiveBranch }))
-      : resolve(msg("From {branch}", { branch: resolvedActiveBranch }));
+      ? resolve(msg`From ${{ branch: resolvedActiveBranch }} (remote)`)
+      : resolve(msg`From ${{ branch: resolvedActiveBranch }}`);
   }
   return resolvedActiveBranch;
 }
@@ -552,8 +554,7 @@ export function shouldIncludeBranchPickerItem(input: {
     return true;
   }
 
-  const lowerItemValue = itemValue.toLowerCase();
-  if (lowerItemValue.includes(normalizedQuery)) {
+  if (refSearchMatches(itemValue, normalizedQuery)) {
     return true;
   }
 
@@ -561,6 +562,6 @@ export function shouldIncludeBranchPickerItem(input: {
   return (
     sanitizedQuery.length > 0 &&
     sanitizedQuery !== normalizedQuery &&
-    lowerItemValue.includes(sanitizedQuery)
+    refSearchMatches(itemValue, sanitizedQuery)
   );
 }

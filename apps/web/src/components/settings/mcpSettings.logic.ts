@@ -26,23 +26,6 @@ const byName = (left: { readonly name: string }, right: { readonly name: string 
 
 // ── Rows ─────────────────────────────────────────────────────────────
 
-export interface T3McpServerRow {
-  readonly name: string;
-  readonly summary: string;
-  readonly config: McpServerConfig;
-}
-
-/** The environment's own servers, by name. */
-export function t3McpServerRows(servers: McpServers): ReadonlyArray<T3McpServerRow> {
-  return Object.entries(servers)
-    .map(([name, config]) => ({
-      name,
-      summary: mcpServerTransportSummary(config.transport),
-      config,
-    }))
-    .toSorted(byName);
-}
-
 export type ProjectMcpServerRow =
   | {
       /** An environment server; the project can only switch it. */
@@ -127,32 +110,6 @@ export function nativeMcpProviderGroups(
       })),
     unreadable: providers
       .filter((provider) => !provider.nativeMcpSupported)
-      .map((provider) => provider.instanceId),
-  };
-}
-
-/** Who T3's servers reach: `filtered` answers for the picked provider, `skipped` lists the rest that don't take them. */
-export function t3McpServerReach(
-  inventory: ToolsInventory | null,
-  providerFilter: ProviderInstanceId | null,
-  shown: ReadonlyArray<ProviderInstanceId>,
-):
-  | { readonly kind: "unknown" }
-  | { readonly kind: "filtered"; readonly receives: boolean }
-  | { readonly kind: "all"; readonly skipped: ReadonlyArray<ProviderInstanceId> } {
-  if (inventory === null) return { kind: "unknown" };
-  if (providerFilter !== null) {
-    const provider = inventory.providers.find(
-      (candidate) => candidate.instanceId === providerFilter,
-    );
-    return provider === undefined
-      ? { kind: "unknown" }
-      : { kind: "filtered", receives: provider.receivesT3McpServers };
-  }
-  return {
-    kind: "all",
-    skipped: inventory.providers
-      .filter((provider) => shown.includes(provider.instanceId) && !provider.receivesT3McpServers)
       .map((provider) => provider.instanceId),
   };
 }

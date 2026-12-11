@@ -1,4 +1,5 @@
 import { assert, it, describe } from "@effect/vitest";
+import { VcsProcessExitError } from "@t3tools/contracts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as Effect from "effect/Effect";
@@ -6,7 +7,6 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import { ChildProcessSpawner } from "effect/process";
-import { VcsProcessExitError } from "@t3tools/contracts";
 
 import * as VcsProcess from "./VcsProcess.ts";
 import * as VcsProjectConfig from "./VcsProjectConfig.ts";
@@ -128,7 +128,11 @@ describe("VcsDriverRegistry", () => {
 
         yield* fs.makeDirectory(path.join(repoDir, ".git"));
 
-        assert.equal((yield* registry.detect({ cwd: repoDir }))?.repository.rootPath, repoDir);
+        assert.equal(
+          (yield* registry.detect({ cwd: repoDir, requestedKind: "git" }))?.repository.rootPath,
+          repoDir,
+        );
+        assert.equal((yield* registry.resolve({ cwd: repoDir })).repository.rootPath, repoDir);
         assert.equal(calls.filter((call) => call === DETECT_COMMAND).length, 1);
       }).pipe(Effect.provide(makeDiskBackedLayer(repoDir, calls)));
     }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),

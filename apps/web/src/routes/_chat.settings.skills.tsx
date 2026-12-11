@@ -16,8 +16,8 @@ function SettingsSkillsRoute() {
     return (
       <p className="p-8 text-sm text-muted-foreground">
         {scope.kind === "environment"
-          ? gt("Reconnect {label} to see its skills.", { label: scope.label })
-          : gt("Connect an environment to see its skills.")}
+          ? gt`Reconnect ${{ label: scope.label }} to see its skills.`
+          : gt`Connect an environment to see its skills.`}
       </p>
     );
   }
@@ -29,15 +29,11 @@ function SettingsSkillsRoute() {
     return (
       <SettingsPageContainer>
         <p className="px-3 text-xs text-muted-foreground sm:px-4">
-          {gt("Showing skills for {project}. Choose All projects to manage machine-wide skills.", {
-            project: scope.group.displayName,
-          })}
+          {gt`Showing skills for ${{ project: scope.group.displayName }}. Choose All projects to manage machine-wide skills.`}
         </p>
         {member && members.length > 1 ? (
           <p className="px-3 text-xs text-muted-foreground sm:px-4">
-            {gt("Changes apply to the checkout at {path}. Choose a checkout to edit another.", {
-              path: member.workspaceRoot,
-            })}
+            {gt`Changes apply to the checkout at ${{ path: member.workspaceRoot }}. Choose a checkout to edit another.`}
           </p>
         ) : null}
         {member ? (

@@ -10,7 +10,7 @@ import {
   type ServerProviderSkill,
 } from "@t3tools/contracts";
 import { Atom } from "effect/reactivity";
-import { T, useGT, Var } from "gt-react";
+import { part, plural, T, useGT, Var } from "gt-react";
 import { findSearchTokenRanges } from "@t3tools/shared/paletteSearch";
 import { ChevronRightIcon, SearchIcon } from "lucide-react";
 import { useState, type ReactNode } from "react";
@@ -202,7 +202,7 @@ export function SkillsSettings(props: {
             />
           </div>
         </div>
-        <ToolsSearchInput value={query} onChange={setQuery} label={gt("Search skills")} />
+        <ToolsSearchInput value={query} onChange={setQuery} label={gt`Search skills`} />
       </div>
       {missingScope !== null && providers !== null ? (
         <MissingScopeNote scope={missingScope} />
@@ -215,13 +215,13 @@ export function SkillsSettings(props: {
         </p>
       ) : null}
       {providers === null ? (
-        <SettingsSection title={gt("Skills")} hideTitle>
+        <SettingsSection title={gt`Skills`} hideTitle>
           <EmptyRow>
             <T>Loading providers…</T>
           </EmptyRow>
         </SettingsSection>
       ) : visible.length === 0 ? (
-        <SettingsSection title={gt("Skills")} hideTitle>
+        <SettingsSection title={gt`Skills`} hideTitle>
           <EmptyRow>
             {searching ? (
               <T>
@@ -246,10 +246,13 @@ export function SkillsSettings(props: {
                 query={query}
                 note={
                   state.kind === "switch" && shared > 0
-                    ? gt(
-                        "{count, plural, one {Also switches it for {count} other provider} other {Also switches it for {count} other providers}}",
+                    ? gt`${plural(
                         { count: shared },
-                      )
+                        {
+                          one: part`Also switches it for ${{ count: shared }} other provider`,
+                          other: part`Also switches it for ${{ count: shared }} other providers`,
+                        },
+                      )}`
                     : null
                 }
                 control={
@@ -260,7 +263,7 @@ export function SkillsSettings(props: {
                       checked={state.on}
                       disabled={missingScope !== null || lock.saving || applies === undefined}
                       onCheckedChange={(checked) => setSkillOn(skill.name, Boolean(checked))}
-                      aria-label={gt("Enable skill {name}", { name: skill.name })}
+                      aria-label={gt`Enable skill ${{ name: skill.name }}`}
                     />
                   ) : null
                 }
@@ -434,9 +437,13 @@ export function ProviderSkillsGroup(props: {
         </h2>
         {props.count === null ? null : (
           <span className="text-xs text-muted-foreground tabular-nums">
-            {gt("{count, plural, one {{count} skill} other {{count} skills}}", {
-              count: props.count,
-            })}
+            {gt`${plural(
+              { count: props.count },
+              {
+                one: part`${{ count: props.count }} skill`,
+                other: part`${{ count: props.count }} skills`,
+              },
+            )}`}
           </span>
         )}
       </div>

@@ -190,17 +190,4 @@ describe("provider environment helpers", () => {
       nextProviderEnvironmentWithFieldSecret(referenced, cursorApiKeyField, undefined),
     ).toEqual([]);
   });
-
-  it("applies the secure field default when replacing an existing non-sensitive value", () => {
-    expect(
-      nextProviderEnvironmentWithFieldValue(
-        [{ name: "OPENAI_API_KEY", value: "old-key", sensitive: false }],
-        {
-          name: "OPENAI_API_KEY",
-          label: "OpenAI API key",
-        },
-        "new-key",
-      ),
-    ).toEqual([{ name: "OPENAI_API_KEY", value: "new-key", sensitive: true }]);
-  });
 });

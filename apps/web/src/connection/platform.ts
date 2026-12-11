@@ -24,6 +24,7 @@ import { fetchRemoteSessionState } from "@t3tools/client-runtime/authorization";
 import { fetchRemoteEnvironmentDescriptor } from "@t3tools/client-runtime/environment";
 import { managedRelayAccountChanges, managedRelaySessionAtom } from "@t3tools/client-runtime/relay";
 import { EnvironmentRpcRequestObserver } from "@t3tools/client-runtime/rpc";
+import { clearIssueCommentDraftsEnvironment } from "@t3tools/client-runtime/state/issues";
 import {
   AuthStandardClientScopes,
   type DesktopBridge,
@@ -196,7 +197,7 @@ function sshPreparationError(cause: unknown) {
   }
   return new ConnectionTransientError({
     reason: "remote-unavailable",
-    detail: m(msg("Could not prepare the SSH environment: {message}", { message })),
+    detail: m(msg`Could not prepare the SSH environment: ${{ message }}`),
   });
 }
 
@@ -304,10 +305,7 @@ const authenticateDesktopSshEnvironment = Effect.fn(
     return yield* new ConnectionBlockedError({
       reason: "configuration",
       detail: m(
-        msg(
-          "That host reaches {label}, a different machine. Add it as its own environment instead.",
-          { label: descriptor.label },
-        ),
+        msg`That host reaches ${{ label: descriptor.label }}, a different machine. Add it as its own environment instead.`,
       ),
     });
   }
@@ -327,14 +325,7 @@ const authenticateDesktopSshEnvironment = Effect.fn(
       return new ConnectionBlockedError({
         reason: "configuration",
         detail: m(
-          msg(
-            "{label} runs T3 Code {serverVersion}, but this desktop is {appVersion}, and that server could not accept its pairing. Restart the T3 server on {label} so it runs {appVersion}, then retry.",
-            {
-              label: descriptor.label,
-              serverVersion: descriptor.serverVersion,
-              appVersion: APP_VERSION,
-            },
-          ),
+          msg`${{ label: descriptor.label }} runs T3 Code ${{ serverVersion: descriptor.serverVersion }}, but this desktop is ${{ appVersion: APP_VERSION }}, and that server could not accept its pairing. Restart the T3 server on ${{ label: descriptor.label }} so it runs ${{ appVersion: APP_VERSION }}, then retry.`,
         ),
       });
     },
@@ -372,10 +363,7 @@ export const prepareDesktopSshEnvironment = Effect.fn("web.connectionPlatform.ss
         return yield* new ConnectionBlockedError({
           reason: "configuration",
           detail: m(
-            msg(
-              "That host reaches {label}, a different machine. Add it as its own environment instead.",
-              { label: descriptor.label },
-            ),
+            msg`That host reaches ${{ label: descriptor.label }}, a different machine. Add it as its own environment instead.`,
           ),
         });
       }
@@ -461,9 +449,7 @@ const layerCapabilities = Layer.effectContext(
           new ConnectionTransientError({
             reason: "remote-unavailable",
             detail: m(
-              msg("Could not load the desktop primary credential: {cause}", {
-                cause: String(cause),
-              }),
+              msg`Could not load the desktop primary credential: ${{ cause: String(cause) }}`,
             ),
           }),
       }).pipe(Effect.map(Option.fromNullishOr)),
@@ -503,9 +489,7 @@ const layerCapabilities = Layer.effectContext(
           catch: (cause) =>
             new ConnectionTransientError({
               reason: "remote-unavailable",
-              detail: m(
-                msg("Could not disconnect the SSH environment: {cause}", { cause: String(cause) }),
-              ),
+              detail: m(msg`Could not disconnect the SSH environment: ${{ cause: String(cause) }}`),
             }),
         });
       }),
@@ -549,7 +533,7 @@ export const loadSecondaryConnectionRegistration = Effect.fn(
   if (entry.httpBaseUrl === null || entry.wsBaseUrl === null) {
     return yield* new ConnectionTransientError({
       reason: "endpoint-unavailable",
-      detail: m(msg("Desktop-local backend {id} is not ready yet.", { id: entry.id })),
+      detail: m(msg`Desktop-local backend ${{ id: entry.id }} is not ready yet.`),
     });
   }
   const httpBaseUrl = entry.httpBaseUrl;
@@ -652,7 +636,7 @@ function readPrimaryEnvironmentTargetResult(
   }
 }
 
-export function primaryRegistrationToRetainAfterTopologyRead(
+function primaryRegistrationToRetainAfterTopologyRead(
   previous: ReadonlyMap<string, CachedPlatformRegistration>,
   topologyRead: PrimaryEnvironmentTargetRead,
 ): CachedPlatformRegistration | undefined {
@@ -716,7 +700,7 @@ export function nextRejectedSecondaryBootstrap(
   return { signature, retryAtEpochMs: nowEpochMs + delayMs, delayMs };
 }
 
-export function isRejectedBootstrapCredentialError(error: ConnectionAttemptError): boolean {
+function isRejectedBootstrapCredentialError(error: ConnectionAttemptError): boolean {
   return error._tag === "ConnectionBlockedError" && error.reason === "authentication";
 }
 
@@ -908,6 +892,7 @@ const layerEnvironmentOwnedDataCleanup = Layer.succeed(
     clear: Effect.fn("Persistence.EnvironmentOwnedDataCleanup.clear")(function (environmentId) {
       return Effect.sync(() => {
         clearComposerDraftsEnvironment(environmentId);
+        clearIssueCommentDraftsEnvironment(appAtomRegistry, environmentId);
       }).pipe(
         Effect.andThen(
           Effect.ignore(browserThreadTriageOutboxStore.clearEnvironment(environmentId)),

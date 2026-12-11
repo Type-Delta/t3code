@@ -10,12 +10,19 @@ import { useComposerMenuItems } from "./useComposerMenuItems";
 import { useTimelineRewind } from "./useTimelineRewind";
 
 vi.mock(import("../../state/entities"), () => ({
+  useProjects: () => [],
   useVisibleThreadShells: () => [],
   waitForThreadShell: vi.fn(),
 }));
 vi.mock(import("../../state/queries"), () => ({
   useDebouncedValue: <T,>(value: T) => value,
-  useThreadSearch: () => ({ matches: [], query: "", isPending: false, failed: false }),
+  useThreadSearch: () => ({
+    matches: [],
+    query: "",
+    isPending: false,
+    isSettled: false,
+    failed: false,
+  }),
   useComposerPathSearch: (target) => ({
     entries: [],
     searchedTarget: { ...target, kind: undefined, imageOnly: undefined },
@@ -32,6 +39,7 @@ vi.mock(import("../../state/pullRequests"), () => ({
     data: null,
     error: null,
     isPending: false,
+    failed: [],
     observations: [],
     refresh: () => {},
     retry: () => {},

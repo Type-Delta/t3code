@@ -57,11 +57,11 @@ export function LinkedDeviceHostEditor(props: {
       holder,
       link,
       unavailable: holder.hosts.some((host) => host.environmentId === link.environmentId)
-        ? gt("Already added")
+        ? gt`Already added`
         : link.access !== "full-access"
-          ? gt("Needs a full-access link")
+          ? gt`Needs a full-access link`
           : link.status === "expired"
-            ? gt("Link expired")
+            ? gt`Link expired`
             : undefined,
     }));
   });
@@ -96,7 +96,7 @@ export function LinkedDeviceHostEditor(props: {
           }}
         >
           <DialogHeader>
-            <DialogTitle>{gt("Add linked environment")}</DialogTitle>
+            <DialogTitle>{gt`Add linked environment`}</DialogTitle>
             <DialogDescription>
               <T>
                 Use the simulators and emulators of a machine this environment links to, over that
@@ -113,7 +113,7 @@ export function LinkedDeviceHostEditor(props: {
               </p>
             ) : choices.length === 0 && failed ? (
               <p className="text-sm text-destructive-foreground">
-                {gt("Could not load linked environments")}
+                {gt`Could not load linked environments`}
               </p>
             ) : choices.length === 0 ? (
               <p className="text-sm text-muted-foreground">
@@ -132,11 +132,11 @@ export function LinkedDeviceHostEditor(props: {
                   onValueChange={(key) => setSelected(key)}
                   disabled={props.busy}
                 >
-                  <SelectTrigger aria-label={gt("Linked environment")}>
+                  <SelectTrigger aria-label={gt`Linked environment`}>
                     <SelectValue>
                       {(key: string | null) => {
                         const entry = choices.find((candidate) => candidate.key === key);
-                        return entry ? nameOf(entry) : gt("Choose a linked environment");
+                        return entry ? nameOf(entry) : gt`Choose a linked environment`;
                       }}
                     </SelectValue>
                   </SelectTrigger>

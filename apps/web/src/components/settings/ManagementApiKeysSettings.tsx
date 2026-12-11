@@ -8,7 +8,7 @@ import {
   RotateCwIcon,
   Trash2Icon,
 } from "lucide-react";
-import { msg, T, useGT, useMessages, Var } from "gt-react";
+import { msg, type Msg, T, useGT, useMessages, Var } from "gt-react";
 import { useEffect, useId, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { useStableCallback } from "../../hooks/useStableCallback";
@@ -101,12 +101,12 @@ type SecretRevealState = NonNullable<ManagementApiKeyRevealState<ManagementApiKe
 
 const EXPIRATION_OPTIONS: ReadonlyArray<{
   readonly value: ManagementApiKeyExpiration;
-  readonly label: string;
+  readonly label: string | Msg;
 }> = [
   { value: "30-days", label: msg("30 days") },
   { value: "90-days", label: msg("90 days") },
   { value: "1-year", label: msg("1 year") },
-  { value: "never", label: msg("Never", { $context: "API key expiration choice" }) },
+  { value: "never", label: msg({ context: "API key expiration choice" })`Never` },
 ];
 
 const dateFormatter = new Intl.DateTimeFormat(undefined, {
@@ -122,8 +122,8 @@ function formatLastUsed(value: string | null, nowMs: number, resolve: MessageRes
   if (value === null) return resolve(msg("Not used yet"));
   const elapsed = formatElapsedDurationLabel(value, nowMs, resolve);
   return elapsed === resolve(msg("just now"))
-    ? resolve(msg("Used {elapsed}", { elapsed }))
-    : resolve(msg("Used {elapsed} ago", { elapsed }));
+    ? resolve(msg`Used ${{ elapsed }}`)
+    : resolve(msg`Used ${{ elapsed }} ago`);
 }
 
 const isManagementApiKeyRequestError = Schema.is(ManagementApiKeyRequestError);
@@ -202,7 +202,7 @@ function KeyRow({
               variant="outline"
               disabled={isBusy || !canMutate}
               onClick={onRotate}
-              aria-label={gt("Rotate {name}", { name: keyRecord.name })}
+              aria-label={gt`Rotate ${{ name: keyRecord.name }}`}
             >
               <RotateCwIcon aria-hidden />
               {busyAction === "rotate" ? <T>Rotating…</T> : <T>Rotate</T>}
@@ -213,7 +213,7 @@ function KeyRow({
             variant="destructive-outline"
             disabled={isBusy || !canMutate}
             onClick={onRevoke}
-            aria-label={gt("Revoke {name}", { name: keyRecord.name })}
+            aria-label={gt`Revoke ${{ name: keyRecord.name }}`}
           >
             <Trash2Icon aria-hidden />
             {busyAction === "revoke" ? <T>Revoking…</T> : <T>Revoke</T>}
@@ -338,10 +338,9 @@ function CreateManagementApiKeyDialog({
                   id="management-api-key-name"
                   value={name}
                   onValueChange={setName}
-                  placeholder={gt("My {protocol} client", {
-                    protocol: "MCP",
-                    $context: "API key name example",
-                  })}
+                  placeholder={gt({
+                    context: "API key name example",
+                  })`My ${{ protocol: "MCP" }} client`}
                   autoFocus
                   required
                 />
@@ -761,7 +760,6 @@ export function ManagementApiKeysSettings() {
         generation: (previousConnection?.generation ?? 0) + 1,
       });
     }
-    // oxlint-disable-next-line react/set-state-in-effect -- Switching environment or connection resets its list before the fetch that the connection generation guards.
     setStateByEnvironment((current) => ({
       ...current,
       [effectiveEnvironmentId]: EMPTY_ENVIRONMENT_STATE,
@@ -890,7 +888,7 @@ export function ManagementApiKeysSettings() {
     <>
       <SettingsSection
         id="management-api-keys"
-        title={gt("Management API keys")}
+        title={gt`Management API keys`}
         icon={<KeyRoundIcon className="size-4 text-muted-foreground" aria-hidden />}
         headerAction={
           <Button
@@ -910,11 +908,8 @@ export function ManagementApiKeysSettings() {
           disabled={mutationInFlight}
         />
         <SettingsRow
-          title={gt("External {protocol} access", { protocol: "MCP" })}
-          description={gt(
-            "Create a separate credential for a third-party {protocol} client that cannot use a normal {product} connection. Each key belongs to this machine and only exposes the thread tools selected below.",
-            { protocol: "MCP", product: "T3" },
-          )}
+          title={gt`External ${{ protocol: "MCP" }} access`}
+          description={gt`Create a separate credential for a third-party ${{ protocol: "MCP" }} client that cannot use a normal ${{ product: "T3" }} connection. Each key belongs to this machine and only exposes the thread tools selected below.`}
         />
         {selectedState.error && !isCreateDialogOpen ? (
           <div
@@ -994,7 +989,7 @@ export function ManagementApiKeysSettings() {
         environmentLabel={
           createTarget?.environmentLabel ??
           selectedEnvironment?.label ??
-          gt("the selected environment")
+          gt`the selected environment`
         }
         isSubmitting={mutationInFlight}
         error={
@@ -1044,7 +1039,7 @@ export function ManagementApiKeysSettings() {
               ) : (
                 <T>
                   Revoke this management API key on{" "}
-                  <Var>{pendingAction?.target.environmentLabel ?? gt("this environment")}</Var>?
+                  <Var>{pendingAction?.target.environmentLabel ?? gt`this environment`}</Var>?
                 </T>
               )}
             </AlertDialogTitle>
@@ -1056,8 +1051,8 @@ export function ManagementApiKeysSettings() {
                 </T>
               ) : (
                 <T>
-                  All clients using “<Var>{pendingAction?.key.name ?? gt("this key")}</Var>” will
-                  lose access immediately. This cannot be undone.
+                  All clients using “<Var>{pendingAction?.key.name ?? gt`this key`}</Var>” will lose
+                  access immediately. This cannot be undone.
                 </T>
               )}
             </AlertDialogDescription>

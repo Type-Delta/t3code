@@ -1,4 +1,4 @@
-import { msg, T, useGT, useMessages, Var } from "gt-react-native";
+import { msg, part, plural, T, useGT, useMessages, Var, type Msg } from "gt-react-native";
 import { useNavigation } from "@react-navigation/native";
 import { SettingsRow } from "./components/SettingsRow";
 import { AuthSettingsWriteScope } from "@t3tools/contracts";
@@ -50,8 +50,8 @@ import { supportsSharedSettingsSync } from "@t3tools/client-runtime/state/shared
 
 type SettingsPage = "threads" | "source-control" | "worktrees" | "maintenance";
 
-const PAGE_TITLES: Record<SettingsPage, string> = {
-  threads: msg("Threads", { $context: "settings page title" }),
+const PAGE_TITLES: Record<SettingsPage, string | Msg> = {
+  threads: msg({ context: "settings page title" })`Threads`,
   "source-control": msg("Source control & issues"),
   worktrees: msg("Worktrees"),
   maintenance: msg("Maintenance"),
@@ -81,17 +81,17 @@ const PAGE_PROJECT_KEYS: Record<SettingsPage, readonly ProjectScopedServerSettin
 
 const SUBMODULE_CHOICES: ReadonlyArray<{
   readonly mode: WorktreeSubmodules | null;
-  readonly label: string;
+  readonly label: string | Msg;
   readonly description: string;
 }> = [
   {
     mode: null,
-    label: msg("Inherit", { $context: "use the inherited value" }),
+    label: msg({ context: "use the inherited value" })`Inherit`,
     description: msg("Use the repository's t3.json, or initialize recursively."),
   },
   {
     mode: "recursive",
-    label: msg("Recursive", { $context: "initialize submodules recursively" }),
+    label: msg({ context: "initialize submodules recursively" })`Recursive`,
     description: msg("Initialize nested submodules too."),
   },
   {
@@ -101,19 +101,19 @@ const SUBMODULE_CHOICES: ReadonlyArray<{
   },
   {
     mode: "none",
-    label: msg("Skip", { $context: "do not initialize submodules" }),
+    label: msg({ context: "do not initialize submodules" })`Skip`,
     description: msg("Leave submodules empty for a setup script."),
   },
 ];
 
 const WORKSPACE_CHOICES: ReadonlyArray<{
   readonly mode: ThreadEnvMode | null;
-  readonly label: string;
+  readonly label: string | Msg;
   readonly description: string;
 }> = [
   {
     mode: null,
-    label: msg("Inherit", { $context: "use the inherited value" }),
+    label: msg({ context: "use the inherited value" })`Inherit`,
     description: msg("Use the repository's t3.json, or the current checkout."),
   },
   {
@@ -291,7 +291,7 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
   // A locked row keeps its explanation and says who manages it.
   const managedSubtitle = (key: string, subtitle: string) => {
     const reason = managed(key);
-    return reason === undefined ? subtitle : gt("{subtitle} {reason}", { subtitle, reason });
+    return reason === undefined ? subtitle : gt`${{ subtitle }} ${{ reason }}`;
   };
   const runtimeModeChoices = withManagedRuntimeModeLimits(
     RUNTIME_MODE_CHOICES,
@@ -318,15 +318,15 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
         {!hasConnectedSelection || reference === null ? (
           <Text className="px-2 text-base text-foreground-muted">
             {projectSelected
-              ? gt("Select a project with a checkout on a connected environment.")
-              : gt("Use the filter above to select a connected environment.")}
+              ? gt`Select a project with a checkout on a connected environment.`
+              : gt`Use the filter above to select a connected environment.`}
           </Text>
         ) : (
           <>
             <ManagedPolicyNotice targets={targets} />
             {projectSelected ? (
               <SettingsProjectOverridesSection
-                projectLabel={selectedProject?.label ?? gt("Unavailable project")}
+                projectLabel={selectedProject?.label ?? gt`Unavailable project`}
                 hasOverrides={targets.some((target) =>
                   PAGE_PROJECT_KEYS[props.page].some((key) => target.sources[key] === "project"),
                 )}
@@ -338,7 +338,7 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
             {props.page === "threads" ? (
               <>
                 <SettingsSection
-                  title={gt("Default workspace")}
+                  title={gt`Default workspace`}
                   footer={managed("defaultThreadEnvMode")}
                   trailing={
                     pendingWrites === 0 && isMixed("defaultThreadEnvMode") ? (
@@ -364,7 +364,7 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
                   ))}
                 </SettingsSection>
                 <SettingsSection
-                  title={gt("Default permissions")}
+                  title={gt`Default permissions`}
                   footer={managed("defaultRuntimeMode")}
                   trailing={
                     pendingWrites === 0 && uniform("defaultRuntimeMode") === null ? (
@@ -387,7 +387,7 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
                   ))}
                 </SettingsSection>
                 <SettingsSection
-                  title={gt("Response streaming")}
+                  title={gt`Response streaming`}
                   footer={managed("responseStreamingMode")}
                   trailing={
                     pendingWrites === 0 && uniform("responseStreamingMode") === null ? (
@@ -407,13 +407,13 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
                     />
                   ))}
                 </SettingsSection>
-                <SettingsSection title={gt("Preview browser")}>
+                <SettingsSection title={gt`Preview browser`}>
                   <SettingsSwitchRow
                     icon="globe"
-                    label={gt("Agent browser access")}
+                    label={gt`Agent browser access`}
                     subtitle={managedSubtitle(
                       "enableAgentBrowserAccess",
-                      gt("Allow agents to use the in-app preview browser."),
+                      gt`Allow agents to use the in-app preview browser.`,
                     )}
                     value={uniform("enableAgentBrowserAccess")}
                     disabled={disabledFor("enableAgentBrowserAccess")}
@@ -433,42 +433,37 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
                   />
                 )}
                 {projectSelected ? null : <IssueTrackerSection environments={selectedTargets} />}
-                <SettingsSection title={gt("Pull requests")}>
+                <SettingsSection title={gt`Pull requests`}>
                   <SettingsSwitchRow
                     icon={PullRequestGlyph.merged}
-                    label={gt("Remove agent credits when merging")}
+                    label={gt`Remove agent credits when merging`}
                     subtitle={managedSubtitle(
                       "removeAgentCreditsOnMerge",
-                      gt(
-                        "Remove recognized agent credits from merge and squash messages on hosts that support it, keeping human co-authors. Includes auto-merge. Excludes merge queues, stack merges, and existing commits.",
-                      ),
+                      gt`Remove recognized agent credits from merge and squash messages on hosts that support it, keeping human co-authors. Includes auto-merge. Excludes merge queues, stack merges, and existing commits.`,
                     )}
                     value={uniform("removeAgentCreditsOnMerge")}
                     disabled={disabledFor("removeAgentCreditsOnMerge")}
                     onValueChange={(value) => write({ removeAgentCreditsOnMerge: value })}
                   />
                 </SettingsSection>
-                <SettingsSection title={gt("Default branch")}>
+                <SettingsSection title={gt`Default branch`}>
                   <SettingsSwitchRow
                     icon="arrow.down.circle"
-                    label={gt("Automatically pull")}
+                    label={gt`Automatically pull`}
                     subtitle={managedSubtitle(
                       "defaultAutoPull",
-                      gt("Keep the default branch current when there are no local changes."),
+                      gt`Keep the default branch current when there are no local changes.`,
                     )}
                     value={uniform("defaultAutoPull")}
                     disabled={disabledFor("defaultAutoPull")}
                     onValueChange={(value) => write({ defaultAutoPull: value })}
                   />
                 </SettingsSection>
-                <SettingsSection title={gt("Clones")}>
+                <SettingsSection title={gt`Clones`}>
                   <SettingsSwitchRow
                     icon="folder"
-                    label={gt("Clone into host folders")}
-                    subtitle={gt("Clones go to {path} under the Add project folder, like {tool}.", {
-                      path: "github.com/owner/repo",
-                      tool: "ghq",
-                    })}
+                    label={gt`Clone into host folders`}
+                    subtitle={gt`Clones go to ${{ path: "github.com/owner/repo" }} under the Add project folder, like ${{ tool: "ghq" }}.`}
                     value={uniform("ghqCloneLayout")}
                     disabled={disabledFor("ghqCloneLayout")}
                     onValueChange={(value) => write({ ghqCloneLayout: value })}
@@ -479,15 +474,13 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
 
             {props.page === "worktrees" ? (
               <>
-                <SettingsSection title={gt("New worktrees")}>
+                <SettingsSection title={gt`New worktrees`}>
                   <SettingsSwitchRow
                     icon="arrow.triangle.branch"
-                    label={gt("Start from remote")}
+                    label={gt`Start from remote`}
                     subtitle={managedSubtitle(
                       "newWorktreesStartFromOrigin",
-                      gt(
-                        "Uses the latest commit of the base branch’s tracked remote branch, even if its name differs. Otherwise uses the same-named branch on origin. Uses your local branch if that remote branch is missing.",
-                      ),
+                      gt`Uses the latest commit of the base branch’s tracked remote branch, even if its name differs. Otherwise uses the same-named branch on origin. Uses your local branch if that remote branch is missing.`,
                     )}
                     value={uniform("newWorktreesStartFromOrigin")}
                     disabled={disabledFor("newWorktreesStartFromOrigin")}
@@ -495,7 +488,7 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
                   />
                 </SettingsSection>
                 <SettingsSection
-                  title={gt("Worktree submodules")}
+                  title={gt`Worktree submodules`}
                   footer={managed("worktreeSubmodules")}
                   trailing={
                     pendingWrites === 0 && isMixed("worktreeSubmodules") ? (
@@ -546,13 +539,13 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
                   />
                 ) : null}
                 {!projectSelected ? (
-                  <SettingsSection title={gt("Manage environments")}>
+                  <SettingsSection title={gt`Manage environments`}>
                     {selectedTargets.map((target) => (
                       <SettingsRow
                         key={target.environmentId}
                         icon="server.rack"
                         label={target.label}
-                        value={gt("Server and provider updates")}
+                        value={gt`Server and provider updates`}
                         onPress={() =>
                           navigation.navigate("SettingsEnvironmentDetail", {
                             environmentId: target.environmentId,
@@ -563,7 +556,7 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
                   </SettingsSection>
                 ) : null}
                 <SettingsSection
-                  title={gt("Snapshots")}
+                  title={gt`Snapshots`}
                   trailing={
                     pendingWrites === 0 && snapshotsMixed ? (
                       <MixedValuesLabel projectSelected={projectSelected} />
@@ -572,13 +565,11 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
                 >
                   <SettingsSwitchRow
                     icon="internaldrive"
-                    label={gt("Online Snapshots")}
+                    label={gt`Online Snapshots`}
                     subtitle={
                       projectSelected
-                        ? gt("Environment-wide setting. Select All projects to change it.")
-                        : gt(
-                            "Delete local copies of file versions your Git remote already has. Undo and diffs download them again when needed.",
-                          )
+                        ? gt`Environment-wide setting. Select All projects to change it.`
+                        : gt`Delete local copies of file versions your Git remote already has. Undo and diffs download them again when needed.`
                     }
                     value={uniform("onlineSnapshots")}
                     disabled={disabledFor("onlineSnapshots")}
@@ -587,10 +578,8 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
                   <View className="border-t border-border-subtle">
                     <SettingsSwitchRow
                       icon="clock"
-                      label={gt("Delete snapshots of idle threads")}
-                      subtitle={gt(
-                        "Deleted threads' snapshots are always removed. Undo and diffs stop working for those threads.",
-                      )}
+                      label={gt`Delete snapshots of idle threads`}
+                      subtitle={gt`Deleted threads' snapshots are always removed. Undo and diffs stop working for those threads.`}
                       value={snapshotsMixed ? null : snapshotRetention !== null}
                       disabled={disabledFor("storageCleanup.snapshotsAfterDays")}
                       onValueChange={(value) =>
@@ -605,17 +594,21 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
                       <View className="flex-row items-center gap-4 px-4 py-4 android:min-h-14 android:py-3">
                         <View className="w-[22px] android:w-6" />
                         <Text className="flex-1 text-foreground text-lg android:text-base">
-                          {gt("Idle days")}
+                          {gt`Idle days`}
                         </Text>
                         <NumberField
-                          label={gt("Days before snapshot cleanup")}
+                          label={gt`Days before snapshot cleanup`}
                           value={snapshotRetention}
                           min={1}
                           max={3650}
                           formatValue={(value) =>
-                            gt("{count, plural, one {{count} day} other {{count} days}}", {
-                              count: value,
-                            })
+                            gt`${plural(
+                              { count: value },
+                              {
+                                one: part`${{ count: value }} day`,
+                                other: part`${{ count: value }} days`,
+                              },
+                            )}`
                           }
                           disabled={disabledFor("storageCleanup.snapshotsAfterDays")}
                           onValueChange={(value) =>
@@ -626,17 +619,15 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
                     ) : null}
                   </View>
                 </SettingsSection>
-                <SettingsSection title={gt("Updates")}>
+                <SettingsSection title={gt`Updates`}>
                   <SettingsSwitchRow
                     icon="arrow.clockwise"
-                    label={gt("Check provider updates")}
+                    label={gt`Check provider updates`}
                     subtitle={managedSubtitle(
                       "enableProviderUpdateChecks",
                       projectSelected
-                        ? gt("Environment-wide setting. Select All projects to change it.")
-                        : gt(
-                            "Check installed provider CLIs for newer versions and fetch model catalog updates. When off, new models may not appear.",
-                          ),
+                        ? gt`Environment-wide setting. Select All projects to change it.`
+                        : gt`Check installed provider CLIs for newer versions and fetch model catalog updates. When off, new models may not appear.`,
                     )}
                     value={uniform("enableProviderUpdateChecks")}
                     disabled={disabledFor("enableProviderUpdateChecks")}
@@ -645,10 +636,10 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
                   <View className="border-t border-border-subtle">
                     <SettingsSwitchRow
                       icon="arrow.uturn.forward"
-                      label={gt("Continue after restart")}
+                      label={gt`Continue after restart`}
                       subtitle={managedSubtitle(
                         "continueThreadsAfterServerUpdate",
-                        gt("Resume interrupted threads after an update or restart."),
+                        gt`Resume interrupted threads after an update or restart.`,
                       )}
                       value={uniform("continueThreadsAfterServerUpdate")}
                       disabled={disabledFor("continueThreadsAfterServerUpdate")}
@@ -658,14 +649,12 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
                   <View className="border-t border-border-subtle">
                     <SettingsSwitchRow
                       icon="bolt.circle"
-                      label={gt("Keep awake while agents work")}
+                      label={gt`Keep awake while agents work`}
                       subtitle={managedSubtitle(
                         "keepAwakeWhileAgentsWork",
                         projectSelected
-                          ? gt("Environment-wide setting. Select All projects to change it.")
-                          : gt(
-                              "Stop the computer from sleeping while agents work. Closing a laptop lid still sleeps it.",
-                            ),
+                          ? gt`Environment-wide setting. Select All projects to change it.`
+                          : gt`Stop the computer from sleeping while agents work. Closing a laptop lid still sleeps it.`,
                       )}
                       value={uniform("keepAwakeWhileAgentsWork")}
                       disabled={disabledFor("keepAwakeWhileAgentsWork")}
@@ -688,8 +677,8 @@ function MixedValuesLabel(props: { readonly projectSelected: boolean }) {
     <Text
       accessibilityLabel={
         props.projectSelected
-          ? gt("Selected project checkouts use different values")
-          : gt("Selected environments use different values")
+          ? gt`Selected project checkouts use different values`
+          : gt`Selected environments use different values`
       }
       className="px-2 text-sm text-foreground-muted android:px-4"
     >

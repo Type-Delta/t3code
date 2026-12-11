@@ -85,15 +85,11 @@ function SharedRuntimeDialog({
     >
       <DialogPopup className="max-w-md">
         <DialogHeader>
-          <DialogTitle>
-            {join ? gt("Use shared T3 Code?") : gt("Leave shared T3 Code?")}
-          </DialogTitle>
+          <DialogTitle>{join ? gt`Use shared T3 Code?` : gt`Leave shared T3 Code?`}</DialogTitle>
           <DialogDescription>
             {join
-              ? gt(
-                  "This computer runs T3 Code for everyone who uses it. This app will use your own server there instead of starting one, and it keeps running when the app is closed. Your projects and history stay. T3 Code will restart.",
-                )
-              : gt("Your projects and history stay. T3 Code will restart with its own server.")}
+              ? gt`This computer runs T3 Code for everyone who uses it. This app will use your own server there instead of starting one, and it keeps running when the app is closed. Your projects and history stay. T3 Code will restart.`
+              : gt`Your projects and history stay. T3 Code will restart with its own server.`}
           </DialogDescription>
         </DialogHeader>
         {askPassword || error ? (
@@ -153,10 +149,10 @@ export function SharedRuntimeSetting() {
   if (!state) return null;
   const mode = state.enrolled ? "leave" : "join";
   const status = state.attached
-    ? gt("In use", { $context: "shared T3 Code status" })
+    ? gt({ context: "shared T3 Code status" })`In use`
     : state.enrolled
-      ? gt("Joined", { $context: "shared T3 Code status" })
-      : gt("Not joined", { $context: "shared T3 Code status" });
+      ? gt({ context: "shared T3 Code status" })`Joined`
+      : gt({ context: "shared T3 Code status" })`Not joined`;
   const version = state.runtimeVersion;
 
   return (
@@ -165,16 +161,13 @@ export function SharedRuntimeSetting() {
         {...searchableSetting("shared-runtime")}
         description={
           state.selfService
-            ? gt("{status} · version {version}", { status, version })
-            : gt("{status} · version {version}. Ask an administrator to change this.", {
-                status,
-                version,
-              })
+            ? gt`${{ status }} · version ${{ version }}`
+            : gt`${{ status }} · version ${{ version }}. Ask an administrator to change this.`
         }
         control={
           state.selfService ? (
             <Button size="sm" variant="outline" onClick={() => setDialogOpen(true)}>
-              {state.enrolled ? gt("Leave") : gt("Join")}
+              {state.enrolled ? gt`Leave` : gt`Join`}
             </Button>
           ) : undefined
         }
@@ -183,7 +176,7 @@ export function SharedRuntimeSetting() {
         mode={mode}
         open={dialogOpen}
         needsPassword={state.joinNeedsPassword}
-        cancelLabel={gt("Cancel")}
+        cancelLabel={gt`Cancel`}
         onCancel={() => setDialogOpen(false)}
         // Leaving is an answer: the relaunched app should not offer joining again.
         {...(mode === "leave" ? { onConfirm: () => setPromptDismissed(true) } : {})}
@@ -209,7 +202,7 @@ export function SharedRuntimeJoinPrompt() {
       mode="join"
       open
       needsPassword={state.joinNeedsPassword}
-      cancelLabel={gt("Not now")}
+      cancelLabel={gt`Not now`}
       onCancel={() => setDismissed(true)}
     />
   );

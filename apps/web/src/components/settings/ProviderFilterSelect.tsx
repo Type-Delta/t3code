@@ -31,7 +31,7 @@ export function ProviderFilterSelect(props: {
         props.onChange(entry?.instanceId ?? null);
       }}
     >
-      <SelectTrigger size="sm" aria-label={gt("Filter by provider")}>
+      <SelectTrigger size="sm" aria-label={gt`Filter by provider`}>
         <SelectValue>
           {selected ? (
             <span className="flex min-w-0 items-center gap-2">
@@ -46,7 +46,7 @@ export function ProviderFilterSelect(props: {
               <span className="truncate">{selected.displayName}</span>
             </span>
           ) : (
-            gt("All providers")
+            gt`All providers`
           )}
         </SelectValue>
       </SelectTrigger>

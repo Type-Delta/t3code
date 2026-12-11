@@ -53,7 +53,7 @@ export function EnvironmentSettingsTabs({
       className="mx-3 h-11 min-w-0 flex-1 sm:mx-4"
     >
       <ToggleGroup
-        aria-label={gt("Devices")}
+        aria-label={gt`Devices`}
         variant="segmented"
         className="my-2"
         value={selectedEnvironmentId ? [selectedEnvironmentId] : []}

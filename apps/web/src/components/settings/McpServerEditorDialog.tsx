@@ -70,19 +70,17 @@ export function McpServerEditorDialog({
   const issueMessage = (issue: McpServerDraftIssue) => {
     switch (issue) {
       case "name-empty":
-        return gt("Enter a name.");
+        return gt`Enter a name.`;
       case "name-invalid":
-        return gt(
-          "Use up to 48 lowercase letters, digits, - or _, starting with a letter. t3-code and t3-code-direct are reserved.",
-        );
+        return gt`Use up to 48 lowercase letters, digits, - or _, starting with a letter. t3-code and t3-code-direct are reserved.`;
       case "name-taken":
-        return gt("Another server already uses this name.");
+        return gt`Another server already uses this name.`;
       case "command-empty":
-        return gt("Enter the command that starts the server.");
+        return gt`Enter the command that starts the server.`;
       case "url-empty":
-        return gt("Enter the server's URL.");
+        return gt`Enter the server's URL.`;
       case "url-invalid":
-        return gt("Enter a full URL, such as https://example.com/mcp.");
+        return gt`Enter a full URL, such as https://example.com/mcp.`;
     }
   };
   const nameError = serverIssues.find((issue) => issue.startsWith("name-"));
@@ -114,7 +112,7 @@ export function McpServerEditorDialog({
       <DialogPopup className="max-w-lg">
         <DialogHeader>
           <DialogTitle>
-            {existing ? gt("Edit {name}", { name: existing.name }) : gt("Add MCP server")}
+            {existing ? gt`Edit ${{ name: existing.name }}` : gt`Add MCP server`}
           </DialogTitle>
           <DialogDescription>{description}</DialogDescription>
         </DialogHeader>
@@ -156,7 +154,7 @@ export function McpServerEditorDialog({
               >
                 {nameError !== undefined
                   ? issueMessage(nameError)
-                  : gt("Agents see its tools under this name.")}
+                  : gt`Agents see its tools under this name.`}
               </p>
             </div>
             <div className="grid gap-1.5">
@@ -171,7 +169,7 @@ export function McpServerEditorDialog({
               >
                 <SelectTrigger id="mcp-server-type">
                   <SelectValue>
-                    {isStdio ? gt("Local command (stdio)") : gt("Remote URL (HTTP)")}
+                    {isStdio ? gt`Local command (stdio)` : gt`Remote URL (HTTP)`}
                   </SelectValue>
                 </SelectTrigger>
                 <SelectPopup>
@@ -263,7 +261,7 @@ export function McpServerEditorDialog({
             <fieldset className="grid min-w-0 gap-2">
               <div className="flex items-center justify-between gap-2">
                 <legend className="text-sm font-medium">
-                  {isStdio ? gt("Environment variables") : gt("Headers")}
+                  {isStdio ? gt`Environment variables` : gt`Headers`}
                 </legend>
                 <Button
                   type="button"
@@ -272,7 +270,7 @@ export function McpServerEditorDialog({
                   onClick={() => updateVariables([...variables, newMcpVariableDraft()])}
                 >
                   <PlusIcon aria-hidden />
-                  {isStdio ? gt("Add variable") : gt("Add header")}
+                  {isStdio ? gt`Add variable` : gt`Add header`}
                 </Button>
               </div>
               {variables.map((variable, index) => {
@@ -296,8 +294,8 @@ export function McpServerEditorDialog({
                         autoComplete="off"
                         aria-label={
                           isStdio
-                            ? gt("Variable name {number}", { number: index + 1 })
-                            : gt("Header name {number}", { number: index + 1 })
+                            ? gt`Variable name ${{ number: index + 1 }}`
+                            : gt`Header name ${{ number: index + 1 }}`
                         }
                         aria-invalid={issue !== undefined}
                       />
@@ -308,7 +306,7 @@ export function McpServerEditorDialog({
                             font="mono"
                             className="min-w-0 flex-1"
                             // The stock "stored" placeholder truncates here; the hint below explains replacing.
-                            {...(variable.stored ? { placeholder: gt("Stored secret") } : {})}
+                            {...(variable.stored ? { placeholder: gt`Stored secret` } : {})}
                             value={variable.value}
                             onChange={(event) =>
                               updateVariable(variable.id, {
@@ -316,23 +314,23 @@ export function McpServerEditorDialog({
                                 stored: variable.stored && event.target.value.length === 0,
                               })
                             }
-                            aria-label={gt("Value of {name}", { name: label })}
+                            aria-label={gt`Value of ${{ name: label }}`}
                           />
                         ) : (
                           <Input
                             size="sm"
                             font="mono"
                             className="min-w-0 flex-1"
-                            placeholder={gt("value", {
-                              $context: "placeholder for an environment variable value",
-                            })}
+                            placeholder={gt({
+                              context: "placeholder for an environment variable value",
+                            })`value`}
                             value={variable.value}
                             onChange={(event) =>
                               updateVariable(variable.id, { value: event.target.value })
                             }
                             spellCheck={false}
                             autoComplete="off"
-                            aria-label={gt("Value of {name}", { name: label })}
+                            aria-label={gt`Value of ${{ name: label }}`}
                           />
                         )}
                         <SharedTooltipTrigger
@@ -346,15 +344,13 @@ export function McpServerEditorDialog({
                                 updateVariable(variable.id, { sensitive: !variable.sensitive })
                               }
                               aria-pressed={variable.sensitive}
-                              aria-label={gt("Mark {name} as sensitive", { name: label })}
+                              aria-label={gt`Mark ${{ name: label }} as sensitive`}
                             >
                               {variable.sensitive ? <LockIcon /> : <LockOpenIcon />}
                             </Button>
                           }
                           label={
-                            variable.sensitive
-                              ? gt("Sensitive, stored separately")
-                              : gt("Plain text")
+                            variable.sensitive ? gt`Sensitive, stored separately` : gt`Plain text`
                           }
                         />
                         <Button
@@ -366,7 +362,7 @@ export function McpServerEditorDialog({
                               variables.filter((candidate) => candidate.id !== variable.id),
                             )
                           }
-                          aria-label={gt("Remove {name}", { name: label })}
+                          aria-label={gt`Remove ${{ name: label }}`}
                         >
                           <XIcon />
                         </Button>
@@ -375,8 +371,8 @@ export function McpServerEditorDialog({
                     {issue !== undefined ? (
                       <p role="alert" className="text-xs text-destructive">
                         {issue === "name-empty"
-                          ? gt("Enter a name.")
-                          : gt("This name is already used above.")}
+                          ? gt`Enter a name.`
+                          : gt`This name is already used above.`}
                       </p>
                     ) : null}
                   </div>
@@ -385,10 +381,8 @@ export function McpServerEditorDialog({
               {variables.length > 0 ? (
                 <p className="text-xs text-muted-foreground">
                   {variables.some((variable) => variable.stored)
-                    ? gt(
-                        "Sensitive values are stored separately and never returned to the app. Enter a new value to replace a saved one.",
-                      )
-                    : gt("Sensitive values are stored separately and never returned to the app.")}
+                    ? gt`Sensitive values are stored separately and never returned to the app. Enter a new value to replace a saved one.`
+                    : gt`Sensitive values are stored separately and never returned to the app.`}
                 </p>
               ) : null}
             </fieldset>
@@ -413,7 +407,7 @@ export function McpServerEditorDialog({
             form="mcp-server-form"
             disabled={saving || (submitted && !result.ok)}
           >
-            {existing ? gt("Save changes") : gt("Add server")}
+            {existing ? gt`Save changes` : gt`Add server`}
           </Button>
         </DialogFooter>
       </DialogPopup>

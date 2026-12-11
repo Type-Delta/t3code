@@ -21,7 +21,6 @@ import {
   projectMcpServerRows,
   projectMcpServerSavePatch,
   projectMcpSettingsPatch,
-  t3McpServerReach,
   withInheritedMcpServerSwitch,
   withProjectMcpServer,
 } from "./mcpSettings.logic";
@@ -214,19 +213,6 @@ describe("nativeMcpProviderGroups", () => {
       groups: [],
       unreadable: [],
     });
-  });
-});
-
-describe("t3McpServerReach", () => {
-  it("answers for the filtered provider or lists the providers that skip T3 servers", () => {
-    const shown = [codex, claude];
-    expect(t3McpServerReach(inventory, claude, shown)).toEqual({
-      kind: "filtered",
-      receives: false,
-    });
-    expect(t3McpServerReach(inventory, null, shown)).toEqual({ kind: "all", skipped: [claude] });
-    expect(t3McpServerReach(inventory, null, [codex])).toEqual({ kind: "all", skipped: [] });
-    expect(t3McpServerReach(null, null, shown)).toEqual({ kind: "unknown" });
   });
 });
 

@@ -112,7 +112,7 @@ export function ProjectSkillsSection(props: {
     <section className="space-y-2.5">
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-3 sm:px-4">
         <div className="min-w-0 flex-1 basis-56">
-          <h2 className="text-base font-semibold text-foreground">{gt("Skills")}</h2>
+          <h2 className="text-base font-semibold text-foreground">{gt`Skills`}</h2>
           <p className="text-xs text-muted-foreground">
             <T>Skills in this project. A switch here applies to this project only.</T>
           </p>
@@ -126,7 +126,7 @@ export function ProjectSkillsSection(props: {
           />
         </div>
         <div className="basis-full">
-          <ToolsSearchInput value={query} onChange={setQuery} label={gt("Search skills")} />
+          <ToolsSearchInput value={query} onChange={setQuery} label={gt`Search skills`} />
         </div>
       </div>
       {missingScope !== null && listed.length > 0 ? (
@@ -260,18 +260,16 @@ function ProjectProviderSkills(props: {
                 status={
                   <span className="text-2xs text-muted-foreground">
                     {override === undefined
-                      ? gt("Inherited", { $context: "setting source" })
-                      : gt("Project override")}
+                      ? gt({ context: "setting source" })`Inherited`
+                      : gt`Project override`}
                   </span>
                 }
                 control={
                   <>
                     {override !== undefined ? (
                       <SettingResetButton
-                        ariaLabel={gt("Reset {name} to the environment setting", {
-                          name: skill.name,
-                        })}
-                        tooltip={gt("Reset to the environment setting")}
+                        ariaLabel={gt`Reset ${{ name: skill.name }} to the environment setting`}
+                        tooltip={gt`Reset to the environment setting`}
                         disabled={props.isLocked(skill.name, null, state.on)}
                         onClick={() => props.onSwitch(skill.name, null, state.on)}
                       />
@@ -282,7 +280,7 @@ function ProjectProviderSkills(props: {
                       onCheckedChange={(checked) =>
                         props.onSwitch(skill.name, Boolean(checked), state.on)
                       }
-                      aria-label={gt("Enable skill {name} in this project", { name: skill.name })}
+                      aria-label={gt`Enable skill ${{ name: skill.name }} in this project`}
                     />
                   </>
                 }
