@@ -3230,6 +3230,116 @@ it.layer(layerTest)("OrchestrationV2LayerLive", (it) => {
     }),
   );
 
+  it.effect("replays an answered live question when delivery fails", () =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const eventSink = yield* EventSink.EventSinkV2;
+      const threadId = ThreadId.make("runtime-live-question-delivery-failure");
+      yield* orchestrator.dispatch({
+        type: "thread.create",
+        commandId: CommandId.make("runtime-live-question-delivery-failure-create"),
+        createdBy: "user",
+        creationSource: "web",
+        threadId,
+        projectId: ProjectId.make("runtime-live-question-delivery-failure-project"),
+        title: "Live question",
+        modelSelection,
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        branch: null,
+        worktreePath: process.cwd(),
+      });
+      const { requestId } = yield* seedPendingQuestion(threadId, null, {
+        type: "live",
+        providerSessionId: ProviderSessionId.make("live-question-delivery-failure-session"),
+      });
+      const now = yield* DateTime.now;
+      yield* eventSink.write({
+        commandId: CommandId.make("runtime-live-question-delivery-failure-session"),
+        events: [
+          {
+            id: EventId.make("runtime-live-question-delivery-failure-session-event"),
+            type: "provider-session.attached",
+            threadId,
+            occurredAt: now,
+            payload: {
+              id: ProviderSessionId.make("live-question-delivery-failure-session"),
+              driver,
+              providerInstanceId: modelSelection.instanceId,
+              status: "ready",
+              cwd: process.cwd(),
+              model: modelSelection.model,
+              capabilities: CodexProviderCapabilitiesV2,
+              createdAt: now,
+              updatedAt: now,
+              lastError: null,
+            },
+          },
+        ],
+      });
+      yield* orchestrator.dispatch({
+        type: "runtime-request.respond",
+        commandId: CommandId.make("runtime-live-question-delivery-failure-answer"),
+        threadId,
+        requestId,
+        answers: { color: "", sizes: ["Small"], note: "Keep going" },
+        attachmentsByQuestionId: {
+          color: [
+            {
+              type: "image",
+              id: createAttachmentId(threadId)!,
+              name: "screen.png",
+              mimeType: "image/png",
+              sizeBytes: 3,
+            },
+          ],
+        },
+      });
+
+      const beforeFailure = yield* orchestrator.getThreadProjection(threadId);
+      assert.equal(beforeFailure.messages.length, 0);
+      assert.equal(beforeFailure.runtimeRequests[0]?.status, "resolved");
+
+      yield* orchestrator.dispatch({
+        type: "runtime-request.delivery.fail",
+        commandId: CommandId.make("runtime-live-question-delivery-failure-record"),
+        threadId,
+        requestId,
+      });
+
+      const afterFailure = yield* orchestrator.getThreadProjection(threadId);
+      assert.equal(afterFailure.messages.length, 1);
+      assert.equal(afterFailure.runs.length, 1);
+      assert.equal(afterFailure.messages[0]?.id, MessageId.make(`async-answer:${requestId}`));
+      assert.equal(
+        afterFailure.messages[0]?.text,
+        "Which color?\n\nWhich sizes?\nSmall\n\nAnything else?\nKeep going",
+      );
+      assert.equal(afterFailure.messages[0]?.attachments.length, 1);
+      assert.equal(
+        afterFailure.turnItems.filter(
+          (item) => item.type === "user_message" && item.messageId === `async-answer:${requestId}`,
+        ).length,
+        1,
+      );
+
+      yield* orchestrator.dispatch({
+        type: "runtime-request.delivery.fail",
+        commandId: CommandId.make("runtime-live-question-delivery-failure-duplicate"),
+        threadId,
+        requestId,
+      });
+      const repeatedFailure = yield* orchestrator.getThreadProjection(threadId);
+      assert.lengthOf(repeatedFailure.messages, 1);
+      assert.lengthOf(
+        repeatedFailure.turnItems.filter(
+          (item) => item.type === "user_message" && item.messageId === `async-answer:${requestId}`,
+        ),
+        1,
+      );
+    }),
+  );
+
   it.effect.each(["departing"] as const)(
     "does not start a turn on the source if a question is answered while %s",
     (state) =>

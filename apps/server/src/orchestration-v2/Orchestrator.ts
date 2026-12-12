@@ -13254,14 +13254,16 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       { readonly type: "runtime-request.delivery.fail" }
     >,
     events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+    effects: Ref.Ref<Array<PendingOrchestrationEffectV2>>,
   ) {
     const thread = yield* projectionStore
       .getThread(command.threadId)
       .pipe(mapDispatchError(command));
     if (thread.deletedAt !== null) return;
-    const node = (yield* projectionStore
+    const responseContext = yield* projectionStore
       .getRuntimeResponseContext(command.threadId, command.requestId)
-      .pipe(mapDispatchError(command))).node;
+      .pipe(mapDispatchError(command));
+    const node = responseContext.node;
     if (node === undefined) return;
     const now = yield* DateTime.now;
     yield* emit(
@@ -13298,6 +13300,56 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         },
       },
     });
+    const request = responseContext.request;
+    const item = responseContext.item;
+    const answer = item?.type === "user_input_request" ? item.questionAnswer : undefined;
+    if (
+      request?.kind === "user_input" &&
+      answer !== undefined &&
+      item?.type === "user_input_request"
+    ) {
+      const text = item.questions
+        .flatMap((question) => {
+          const value = answer.answers[question.id];
+          if (
+            question.multiSelect === true &&
+            question.required !== true &&
+            Array.isArray(value) &&
+            value.length === 0
+          ) {
+            return [`${question.question}\nNone selected`];
+          }
+          const rendered = Array.isArray(value) ? value.join(", ") : value;
+          const hasAttachments = (answer.attachmentsByQuestionId[question.id]?.length ?? 0) > 0;
+          if (typeof rendered !== "string" || rendered.trim() === "") {
+            return hasAttachments ? [`${question.question}`] : [];
+          }
+          return [`${question.question}\n${rendered.trim()}`];
+        })
+        .join("\n\n");
+      const attachments = Object.values(answer.attachmentsByQuestionId).flat();
+      if (text !== "" || attachments.length > 0) {
+        const messageId = MessageId.make(`async-answer:${command.requestId}`);
+        const messages = yield* projectionStore
+          .getMessagesById(command.threadId, [messageId])
+          .pipe(mapDispatchError(command));
+        if (!messages.has(messageId)) {
+          const replay = {
+            type: "message.dispatch" as const,
+            commandId: command.commandId,
+            threadId: command.threadId,
+            messageId,
+            text,
+            attachments,
+            createdBy: "user" as const,
+            creationSource: "server" as const,
+            dispatchMode: { type: "queue_after_active" as const },
+          };
+          yield* dispatchMessage(replay, events, effects);
+          yield* recordSubagentFollowup(replay, events).pipe(mapDispatchError(replay));
+        }
+      }
+    }
   });
 
   const dispatchThreadUserInputDismiss = Effect.fn("Orchestrator.dispatchThreadUserInputDismiss")(
@@ -18562,7 +18614,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         yield* dispatchCheckpointRollbackFail(command, events);
         break;
       case "runtime-request.delivery.fail":
-        yield* dispatchRuntimeRequestDeliveryFail(command, events);
+        yield* dispatchRuntimeRequestDeliveryFail(command, events, effects);
         break;
       case "thread.background-work.settle":
         yield* dispatchBackgroundWorkSettle(command, events, effects);
@@ -19089,7 +19141,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           : dispatch,
       );
     // Answering a message-mode question can also start a follow-up.
-    return yield* command.type === "runtime-request.respond"
+    return yield* command.type === "runtime-request.respond" ||
+    command.type === "runtime-request.delivery.fail"
       ? withSubagentParentLock(command.threadId, dispatch)
       : dispatch;
   });

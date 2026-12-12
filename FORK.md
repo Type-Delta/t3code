@@ -1082,6 +1082,16 @@ Packaged local desktop artifacts include the official Stable or Nightly GitHub u
 
 **Last updated:** 2026-12-08
 
+### DL079 — Replay answered live questions after provider delivery failure
+
+When a live provider question is answered, T3 records the answer on the question before delivering it to the provider session. If that delivery exhausts its retry budget because the provider session failed, the orchestration layer now converts the recorded answer into one persisted `async-answer:<requestId>` user message. The next provider run can replay that message through the normal turn-start path. Successful live delivery still goes directly to the provider and does not create a duplicate message.
+
+**Implementation evidence:** `apps/server/src/orchestration-v2/Orchestrator.ts` and `apps/server/src/orchestration-v2/runtimeLayer.test.ts` (`replays an answered live question when delivery fails`).
+
+**Recorded validation:** The regression test passes with the delivery-failure command, queues a follow-up run, and creates exactly one replayable user message. Focused runtime-layer and effect-worker tests pass. An orchestration control-read suite also has an unrelated existing `statement.stat is not a function` failure. `git diff --check` passes. The repository-wide typecheck remains blocked by pre-existing missing `koffi` types and mobile `iosRenderer` errors.
+
+**Last updated:** 2026-12-11
+
 ## Sync Checklist
 
 Project-specific checks every upstream sync runs, in addition to the full test suite, lint, typecheck, builds, and a smoke test of upstream and fork features.
