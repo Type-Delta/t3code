@@ -125,14 +125,13 @@ export function resolveSplitPaneDropPosition(
 export function resolveSplitRightPanelOwner(input: {
   paneKeys: readonly string[];
   activePaneKey: string | null;
-  currentOwnerKey: string | null;
   openPanelKeys: ReadonlySet<string>;
 }): string | null {
-  const paneHasOpenPanel = (paneKey: string | null): paneKey is string =>
-    paneKey !== null && input.paneKeys.includes(paneKey) && input.openPanelKeys.has(paneKey);
-  if (paneHasOpenPanel(input.activePaneKey)) return input.activePaneKey;
-  if (paneHasOpenPanel(input.currentOwnerKey)) return input.currentOwnerKey;
-  return input.paneKeys.find((paneKey) => input.openPanelKeys.has(paneKey)) ?? null;
+  return input.activePaneKey !== null &&
+    input.paneKeys.includes(input.activePaneKey) &&
+    input.openPanelKeys.has(input.activePaneKey)
+    ? input.activePaneKey
+    : null;
 }
 
 /** Only the focused owner can fill the split, so moving focus away always restores the panes. */
@@ -447,7 +446,6 @@ export function SplitThreadWorkspace({
   const [headerSlot, setHeaderSlot] = useState<HTMLDivElement | null>(null);
   const [rightPanelSlot, setRightPanelSlot] = useState<HTMLDivElement | null>(null);
   const rightPanelStateByThreadKey = useRightPanelStore((state) => state.byThreadKey);
-  const [rightPanelOwnerThreadKey, setRightPanelOwnerThreadKey] = useState<string | null>(null);
   const [dropTarget, setDropTarget] = useState<SplitPaneDropTarget | null>(null);
   const bottomPaneKeys = activeGroup?.bottomPaneKeys ?? [];
   const paneSlots = resolveSplitPaneSlots(paneRefs, bottomPaneKeys);
@@ -516,72 +514,55 @@ export function SplitThreadWorkspace({
   }, [background, allProjectSnapshotsReady, availablePaneRefs, navigateToPane]);
 
   const activePaneKey = activePane ? scopedThreadKey(activePane) : null;
-  const rightPanelOpen = paneRefs.some(
-    (paneRef) => rightPanelStateByThreadKey[scopedThreadKey(paneRef)]?.isOpen === true,
+  const openPanelKeys = new Set(
+    paneRefs.flatMap((paneRef) => {
+      const paneKey = scopedThreadKey(paneRef);
+      return rightPanelStateByThreadKey[paneKey]?.isOpen ? [paneKey] : [];
+    }),
   );
+  const rightPanelOwnerThreadKey = resolveSplitRightPanelOwner({
+    paneKeys: paneRefs.map(scopedThreadKey),
+    activePaneKey,
+    openPanelKeys,
+  });
+  const rightPanelOpen = rightPanelOwnerThreadKey !== null;
   const toggleRightPanel = () => {
     const state = useRightPanelStore.getState();
-    const openPaneRefs = paneRefs.filter(
-      (paneRef) => state.byThreadKey[scopedThreadKey(paneRef)]?.isOpen === true,
-    );
-    if (openPaneRefs.length > 0) {
-      const visibleOwnerKey = resolveSplitRightPanelOwner({
-        paneKeys: paneRefs.map(scopedThreadKey),
-        activePaneKey,
-        currentOwnerKey: rightPanelOwnerThreadKey,
-        openPanelKeys: new Set(openPaneRefs.map(scopedThreadKey)),
-      });
-      for (const paneRef of openPaneRefs) {
-        const panelState = state.byThreadKey[scopedThreadKey(paneRef)];
-        const activeSurface = panelState?.surfaces.find(
-          (surface) => surface.id === panelState.activeSurfaceId,
-        );
-        if (
-          scopedThreadKey(paneRef) === visibleOwnerKey &&
-          activeSurface?.kind === "preview" &&
-          activeSurface.resourceId
-        ) {
-          usePreviewMiniPlayerStore
-            .getState()
-            .open(paneRef, browserMiniPlayerSource(activeSurface.resourceId));
-        } else if (
-          scopedThreadKey(paneRef) === visibleOwnerKey &&
-          activeSurface?.kind === "device" &&
-          activeSurface.target
-        ) {
-          usePreviewMiniPlayerStore.getState().open(paneRef, {
-            kind: "device",
-            ...activeSurface.target,
-          });
-        }
+    const targetRef = activePane ?? paneRefs[0];
+    if (!targetRef) return;
+    const targetKey = scopedThreadKey(targetRef);
+    const targetState = state.byThreadKey[targetKey];
+    if (targetState?.isOpen) {
+      const activeSurface = targetState.surfaces.find(
+        (surface) => surface.id === targetState.activeSurfaceId,
+      );
+      if (activeSurface?.kind === "preview" && activeSurface.resourceId) {
+        usePreviewMiniPlayerStore
+          .getState()
+          .open(targetRef, browserMiniPlayerSource(activeSurface.resourceId));
+      } else if (activeSurface?.kind === "device" && activeSurface.target) {
+        usePreviewMiniPlayerStore.getState().open(targetRef, {
+          kind: "device",
+          ...activeSurface.target,
+        });
+      }
+      state.setMaximized(targetRef, false);
+      state.close(targetRef);
+      return;
+    }
+    for (const paneRef of paneRefs) {
+      if (scopedThreadKey(paneRef) !== targetKey) {
         state.setMaximized(paneRef, false);
         state.close(paneRef);
       }
-      return;
     }
-    const targetRef = activePane ?? paneRefs[0];
-    if (targetRef) state.toggleVisibility(targetRef);
+    state.show(targetRef);
   };
-  // The owner is sticky: it only moves when the active pane opens its panel or the owner closes.
-  const resolvedRightPanelOwnerThreadKey = resolveSplitRightPanelOwner({
-    paneKeys: paneRefs.map(scopedThreadKey),
-    activePaneKey,
-    currentOwnerKey: rightPanelOwnerThreadKey,
-    openPanelKeys: new Set(
-      paneRefs.flatMap((paneRef) => {
-        const paneKey = scopedThreadKey(paneRef);
-        return rightPanelStateByThreadKey[paneKey]?.isOpen ? [paneKey] : [];
-      }),
-    ),
-  });
-  if (resolvedRightPanelOwnerThreadKey !== rightPanelOwnerThreadKey) {
-    setRightPanelOwnerThreadKey(resolvedRightPanelOwnerThreadKey);
-  }
   const rightPanelMaximized = isSplitRightPanelMaximized({
     activePaneKey,
-    ownerKey: resolvedRightPanelOwnerThreadKey,
-    ownerPanel: resolvedRightPanelOwnerThreadKey
-      ? rightPanelStateByThreadKey[resolvedRightPanelOwnerThreadKey]
+    ownerKey: rightPanelOwnerThreadKey,
+    ownerPanel: rightPanelOwnerThreadKey
+      ? rightPanelStateByThreadKey[rightPanelOwnerThreadKey]
       : undefined,
   });
   const currentRouteKey = currentRouteRef ? scopedThreadKey(currentRouteRef) : null;
@@ -771,7 +752,7 @@ export function SplitThreadWorkspace({
                       active={threadKey === activePaneKey}
                       background={background}
                       isRightPanelOwner={threadKey === rightPanelOwnerThreadKey}
-                      rightPanelOpen={rightPanelOpen}
+                      rightPanelOpen={threadKey === rightPanelOwnerThreadKey && rightPanelOpen}
                       onToggleRightPanel={toggleRightPanel}
                       paneIndex={paneIndex}
                       slot={slot}

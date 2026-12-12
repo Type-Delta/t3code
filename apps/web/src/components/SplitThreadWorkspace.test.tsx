@@ -116,15 +116,14 @@ describe("splitThreadGridColumnClassName", () => {
     ).toBe("above");
   });
 
-  it("keeps an open right panel visible when a pane without one becomes active", () => {
+  it("only owns the right panel when the focused pane has one open", () => {
     expect(
       resolveSplitRightPanelOwner({
         paneKeys: ["thread-a", "thread-b"],
         activePaneKey: "thread-b",
-        currentOwnerKey: "thread-a",
         openPanelKeys: new Set(["thread-a"]),
       }),
-    ).toBe("thread-a");
+    ).toBeNull();
   });
 
   it("hands the right panel to the active pane when that pane has one open", () => {
@@ -132,7 +131,6 @@ describe("splitThreadGridColumnClassName", () => {
       resolveSplitRightPanelOwner({
         paneKeys: ["thread-a", "thread-b"],
         activePaneKey: "thread-b",
-        currentOwnerKey: "thread-a",
         openPanelKeys: new Set(["thread-a", "thread-b"]),
       }),
     ).toBe("thread-b");
