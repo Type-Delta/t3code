@@ -92,12 +92,67 @@ describe.each([false, true])("composer list keys (Markdown completion: %s)", (co
   });
 });
 
+describe.each([false, true])("prompt suggestion keys (rich text: %s)", (richText) => {
+  it.each(["Tab", "ArrowRight"])("accepts the suggestion with plain %s", (key) => {
+    const { input, applyPromptReplacement, submitComposer } = setup("", richText);
+    const onKey = composerCommandKeyHandler({ ...input, promptSuggestion: "Run the checks" });
+
+    expect(onKey(key, keyEvent(key, false))).toBe(true);
+    expect(applyPromptReplacement).toHaveBeenCalledWith(0, 0, "Run the checks");
+    expect(submitComposer).not.toHaveBeenCalled();
+  });
+
+  it("leaves right arrow navigation and composition to the editor", () => {
+    const { input, applyPromptReplacement } = setup("", richText);
+    const onKey = composerCommandKeyHandler({ ...input, promptSuggestion: "Run the checks" });
+    for (const modifier of ["shiftKey", "ctrlKey", "altKey", "metaKey", "isComposing"]) {
+      expect(onKey("ArrowRight", { ...keyEvent("ArrowRight", false), [modifier]: true })).toBe(
+        false,
+      );
+    }
+    expect(onKey("ArrowRight", { ...keyEvent("ArrowRight", false), keyCode: 229 })).toBe(false);
+    expect(input.onSelectComposerItem).not.toHaveBeenCalled();
+    expect(applyPromptReplacement).not.toHaveBeenCalled();
+
+    for (const overrides of [
+      { promptSuggestion: null },
+      { promptRef: { current: "my draft" } },
+      {
+        resolveActiveComposerTrigger: () => ({
+          trigger: { kind: "slash-command" as const, query: "", rangeStart: 0, rangeEnd: 1 },
+        }),
+      },
+    ]) {
+      const guarded = composerCommandKeyHandler({
+        ...input,
+        promptSuggestion: "Run the checks",
+        ...overrides,
+      });
+      expect(guarded("ArrowRight", keyEvent("ArrowRight", false))).toBe(false);
+    }
+    expect(applyPromptReplacement).not.toHaveBeenCalled();
+  });
+});
+
+describe.each([false, true])("composer list keys (rich text: %s)", (richText) => {
+  it.each([{ prompt: "1. item", key: "Enter", shift: true }])(
+    "edits lists only in rich text for $key on $prompt",
+    ({ prompt, key, shift }) => {
+      const { onKey, applyPromptReplacement, submitComposer } = setup(prompt, richText);
+      onKey(key, keyEvent(key, shift));
+      expect(applyPromptReplacement).toHaveBeenCalledTimes(richText ? 1 : 0);
+      expect(submitComposer).not.toHaveBeenCalled();
+    },
+  );
+});
+
 describe("composer menu arrows", () => {
-  function setupOpenMenu() {
-    const { input } = setup("/\nSecond paragraph", true);
+  function setupOpenMenu(overrides: Partial<Parameters<typeof composerCommandKeyHandler>[0]> = {}) {
+    const { input, submitComposer } = setup("/\nSecond paragraph", true);
     const nudgeComposerMenuHighlight = vi.fn();
     const onKey = composerCommandKeyHandler({
       ...input,
+      ...overrides,
       composerMenuItemsRef: {
         current: [
           {
@@ -114,7 +169,12 @@ describe("composer menu arrows", () => {
       }),
       nudgeComposerMenuHighlight,
     });
-    return { onKey, nudgeComposerMenuHighlight };
+    return {
+      onKey,
+      nudgeComposerMenuHighlight,
+      onSelectComposerItem: input.onSelectComposerItem,
+      submitComposer,
+    };
   }
 
   it("moves the highlight on a plain arrow", () => {
@@ -131,6 +191,22 @@ describe("composer menu arrows", () => {
         expect(onKey(key, { ...keyEvent(key, false), [modifier]: true })).toBe(false);
       }
       expect(nudgeComposerMenuHighlight).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(["ctrlKey", "metaKey"] as const)(
+    "sends on a %s Enter instead of picking the item when sending needs the modifier",
+    (modifier) => {
+      const { onKey, onSelectComposerItem, submitComposer } = setupOpenMenu({
+        sendShortcut: "mod-enter",
+        routeKind: "server",
+      });
+      expect(onKey("Enter", { ...keyEvent("Enter", false), [modifier]: true })).toBe(true);
+      expect(onSelectComposerItem).not.toHaveBeenCalled();
+      expect(submitComposer).toHaveBeenCalledWith(undefined, "auto", "foreground");
+
+      expect(onKey("Enter", keyEvent("Enter", false))).toBe(true);
+      expect(onSelectComposerItem).toHaveBeenCalledTimes(1);
     },
   );
 });

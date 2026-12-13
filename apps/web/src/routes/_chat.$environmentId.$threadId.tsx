@@ -21,7 +21,7 @@ export function reconcileSplitViewThreadRoute(
   prepareSplitViewThreadNavigation(threadRef);
 }
 
+// _chat owns ChatView; omitting component avoids fetching an empty code-split chunk on entry.
 export const Route = createFileRoute("/_chat/$environmentId/$threadId")({
   beforeLoad: ({ params, preload }) => reconcileSplitViewThreadRoute(params, preload),
-  component: () => null,
 });

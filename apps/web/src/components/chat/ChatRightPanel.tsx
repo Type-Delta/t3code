@@ -8,6 +8,7 @@ type ChatRightPanelProps = Omit<RightPanelTabsProps, "mode" | "inlineSize" | "ma
   readonly workspaceLayoutElement: HTMLElement | null;
   readonly widthStorageKey: string;
   readonly sheetAnimationDurationMs: number;
+  readonly animationsActive?: boolean;
   readonly onCloseSheet: () => void;
 };
 
@@ -22,6 +23,7 @@ export function ChatRightPanel(props: ChatRightPanelProps) {
     workspaceLayoutElement,
     widthStorageKey,
     sheetAnimationDurationMs,
+    animationsActive = true,
     onCloseSheet,
     maximized,
     layoutControls,
@@ -32,7 +34,15 @@ export function ChatRightPanel(props: ChatRightPanelProps) {
     widthStorageKey,
   });
   if (!sheet) {
-    return <RightPanelTabs {...tabs} mode="inline" maximized={maximized} inlineSize={inlineSize} />;
+    return (
+      <RightPanelTabs
+        {...tabs}
+        mode="inline"
+        maximized={maximized}
+        inlineSize={inlineSize}
+        animationsActive={animationsActive}
+      />
+    );
   }
   return (
     <RightPanelSheet
@@ -44,6 +54,7 @@ export function ChatRightPanel(props: ChatRightPanelProps) {
         {...tabs}
         mode="sheet"
         inlineSize={inlineSize}
+        animationsActive={animationsActive}
         layoutControls={layoutControls}
       />
     </RightPanelSheet>

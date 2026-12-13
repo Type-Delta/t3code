@@ -7,6 +7,7 @@ import {
   type OrchestrationV2Run,
   type OrchestrationV2AppThread,
   type OrchestrationV2CheckpointScope,
+  type OrchestrationV2ProviderThread,
   type OrchestrationV2ThreadShell,
   type ThreadId,
   type TaskFolderError,
@@ -21,6 +22,9 @@ import type * as ProjectStore from "./ProjectStore.ts";
 
 const RESTORE_OUTSIDE_CHECKOUT_MESSAGE =
   "File restore only works for checkpoints taken in this thread's current Git checkout. Rewind the conversation without restoring files instead.";
+const UNFINISHED_RUN_STATUSES = new Set(["queued", "preparing", "starting", "running", "waiting"]);
+// Failed stays out: errored sessions can keep streaming into the worktree.
+const STOPPED_SUBAGENT_STATUSES = new Set(["completed", "interrupted", "cancelled"]);
 
 interface CheckpointRestoreDependencies {
   readonly fileSystem: FileSystem.FileSystem;
@@ -229,10 +233,103 @@ export const assessCheckpointRestore = Effect.fn("orchestrationV2.assessCheckpoi
     const shell = yield* projections.getShellSnapshot();
     const threads = [...shell.threads, ...shell.archivedThreads];
     const threadsById = new Map(threads.map((other) => [other.id, other]));
+    const subagentAncestors = (candidate: OrchestrationV2ThreadShell) => {
+      const ancestors: ThreadId[] = [];
+      const seen = new Set<string>();
+      let current: OrchestrationV2ThreadShell | undefined = candidate;
+      while (current !== undefined && !seen.has(current.id)) {
+        seen.add(current.id);
+        if (current.lineage.relationshipToParent !== "subagent") return undefined;
+        const parentId: ThreadId | null = current.lineage.parentThreadId;
+        if (parentId === null) return undefined;
+        ancestors.push(parentId);
+        if (parentId === thread.id) return ancestors;
+        current = threadsById.get(parentId);
+      }
+      return undefined;
+    };
+    const ancestorProviders = new Map<ThreadId, ReadonlyArray<OrchestrationV2ProviderThread>>();
     const noticeThreadIds: ThreadId[] = [];
     for (const other of threads) {
       if (other.id === thread.id || other.deletedAt !== null) continue;
       const listed = isListedThreadLineage(other.lineage);
+      const nativeSubagent = isProviderNativeSubagentThread(other);
+      const ancestors = subagentAncestors(other);
+      // A stopped child can leave stale shell background work behind.
+      // Inspect its raw records and provider ancestors before treating that state as live.
+      if (
+        other.lineage.relationshipToParent === "subagent" &&
+        other.lineage.parentThreadId !== null &&
+        other.forkedFrom?.type === "node" &&
+        ancestors !== undefined &&
+        other.activeRunId === null &&
+        !isLiveSubagentShell({
+          ...other,
+          pendingRuntimeRequest: other.pendingRuntimeRequest ?? null,
+        }) &&
+        (STOPPED_SUBAGENT_STATUSES.has(other.status) || (nativeSubagent && other.status === "idle"))
+      ) {
+        const { runs } = yield* projections.getCheckpointContext(other.id);
+        if (
+          (nativeSubagent || runs.length > 0) &&
+          !runs.some((run) => UNFINISHED_RUN_STATUSES.has(run.status))
+        ) {
+          const taskNodeId = other.forkedFrom.nodeId;
+          const { subagents } = yield* projections.getThreadRecords(
+            other.lineage.parentThreadId,
+            ["subagents"],
+            { subagentIds: [taskNodeId] },
+          );
+          const task = subagents.find(
+            (candidate) =>
+              candidate.id === taskNodeId &&
+              candidate.childThreadId === other.id &&
+              candidate.origin === (nativeSubagent ? "provider_native" : "app_owned"),
+          );
+          if (task !== undefined && STOPPED_SUBAGENT_STATUSES.has(task.status)) {
+            if (!nativeSubagent && task.status === "completed") continue;
+            const { providerThreads, turnItems } = yield* projections.getThreadRecords(
+              other.id,
+              ["providerThreads", "turnItems"],
+              {
+                turnItemTypes: ["command_execution", "file_change", "dynamic_tool", "subagent"],
+                turnItemStatuses: ["pending", "running", "waiting"],
+              },
+            );
+            if (
+              turnItems.length === 0 &&
+              !providerThreads.some(
+                (providerThread) =>
+                  providerThread.status === "active" ||
+                  (providerThread.pendingBackgroundTasks?.length ?? 0) > 0,
+              )
+            ) {
+              let pendingAncestorWork = false;
+              for (const ancestorId of ancestors) {
+                let providers = ancestorProviders.get(ancestorId);
+                if (providers === undefined) {
+                  const records = yield* projections.getThreadRecords(ancestorId, [
+                    "providerThreads",
+                  ]);
+                  providers = records.providerThreads;
+                  ancestorProviders.set(ancestorId, providers);
+                }
+                if (
+                  providers.some(
+                    (provider) =>
+                      provider.providerInstanceId === task.providerInstanceId &&
+                      (provider.pendingBackgroundTasks?.length ?? 0) > 0,
+                  )
+                ) {
+                  pendingAncestorWork = true;
+                  break;
+                }
+              }
+              if (!pendingAncestorWork) continue;
+            }
+          }
+        }
+      }
       const { providerSessions } = yield* projections.getThreadProviderContext(other.id);
       // Multiplexed sessions report other threads' turns and opening cwd.
       const sessions = providerSessions.filter(
@@ -285,7 +382,27 @@ export const assessCheckpointRestore = Effect.fn("orchestrationV2.assessCheckpoi
             candidate.origin ===
               (isProviderNativeSubagentThread(other) ? "provider_native" : "app_owned"),
         );
-        working = task?.status === "pending" || task?.status === "running";
+        working =
+          task?.status === "pending" ||
+          task?.status === "running" ||
+          // A failed native task can still stream into the worktree.
+          (task?.origin === "provider_native" && task.status === "failed");
+        if (!working && !nativeSubagent) {
+          const { providerThreads, turnItems } = yield* projections.getThreadRecords(
+            other.id,
+            ["providerThreads", "turnItems"],
+            {
+              turnItemTypes: ["command_execution", "file_change", "dynamic_tool", "subagent"],
+              turnItemStatuses: ["pending", "running", "waiting"],
+            },
+          );
+          working =
+            turnItems.length > 0 ||
+            providerThreads.some(
+              (provider) =>
+                provider.status === "active" || (provider.pendingBackgroundTasks?.length ?? 0) > 0,
+            );
+        }
         if (task?.origin === "provider_native") {
           const seen = new Set<ThreadId>();
           let parentId: ThreadId | null = other.lineage.parentThreadId;

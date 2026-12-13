@@ -3,7 +3,7 @@ import { defineConfig } from "vite-plus";
 import * as NodeProcess from "node:process";
 import * as NodeURL from "node:url";
 import { remoteCacheUrl } from "./infra/task-cache/src/remoteCache.ts";
-import { cachedTestTasks } from "./scripts/lib/cached-tests.ts";
+import { cachedTestInclude, cachedTestTasks } from "./scripts/lib/cached-tests.ts";
 import { cliTestFiles } from "./scripts/lib/cli-test-files.ts";
 
 const TEST_EXCLUDE = [
@@ -44,6 +44,7 @@ const ownedTestProjects = await (async () => {
   return new Set(files.map(owner));
 })();
 const includesTestProject = (project: string) => ownedTestProjects?.has(project) ?? true;
+const cachedInclude = await cachedTestInclude();
 
 const RESTRICTED_IMPORT_PATHS = [
   {
@@ -130,7 +131,8 @@ export default defineConfig({
   test: {
     environment: "node",
     // Fixture subprocesses must not inherit the outer task runner’s cache policy.
-    env: { VP_REMOTE_CACHE: "off", VP_REMOTE_CACHE_URL: "" },
+    env: { VP_REMOTE_CACHE: "off", VP_REMOTE_CACHE_URL: "", T3_CACHED_TEST_INCLUDE: "" },
+    ...(cachedInclude ? { include: cachedInclude } : {}),
     exclude: TEST_EXCLUDE,
     ...(NodeProcess.platform === "win32" ? { maxWorkers: 2 } : {}),
     hookTimeout: NodeProcess.platform === "win32" ? 180_000 : 60_000,
@@ -189,9 +191,6 @@ export default defineConfig({
   staged: {
     // In order, so lint reads the formatted file. CI lint failures cost a full round trip.
     "*": ["vp fmt --no-error-on-unmatched-pattern", "vp lint --no-error-on-unmatched-pattern"],
-    // knip checks the whole repo, so it takes no file list. Any code or manifest change can leave
-    // a file, export, or dependency unused.
-    "{*.{js,jsx,ts,tsx,mjs,cjs,mts,cts},package.json,knip.jsonc}": () => "vp run knip:check",
   },
   fmt: {
     ignorePatterns: [

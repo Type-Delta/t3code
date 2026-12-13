@@ -2375,6 +2375,16 @@ it("keeps management-key access scoped per consolidated thread action", () => {
     McpInvocationContext.managementKeyCanUseTool(read, "preview_act", { action: "click" }),
   ).toBe(false);
   expect(McpInvocationContext.managementKeyCanUseTool(read, "create_threads", {})).toBe(false);
+  expect(McpInvocationContext.managementKeyCanUseTool(read, "t3_thread_force_stop", {})).toBe(
+    false,
+  );
+  const message = {
+    ...read,
+    principal: { ...read.principal, scopes: new Set(["threads:message" as const]) },
+  };
+  expect(McpInvocationContext.managementKeyCanUseTool(message, "t3_thread_force_stop", {})).toBe(
+    true,
+  );
 });
 
 it.effect("lists optional tools to a deferring client only after tool_search loads them", () =>

@@ -27,6 +27,7 @@ interface PreviewPanelShellProps {
   mode: PreviewPanelMode;
   maximized?: boolean;
   inlineSize?: PreviewPanelInlineSize;
+  animationsActive?: boolean;
   open?: boolean;
   /** Resolve the return target after unmount, when controls hidden by the panel are visible again. */
   restoreFocusOnUnmount?: (origin: HTMLElement | null) => HTMLElement | null;
@@ -88,6 +89,7 @@ function PreviewPanelShellFrame(
   const restoreFocusOnUnmount = props.restoreFocusOnUnmount ?? collapsible;
   const open = props.open ?? true;
   const maximized = props.maximized ?? false;
+  const animationsActive = props.animationsActive ?? true;
   const hostRef = useRef<HTMLDivElement | null>(null);
   const returnedFocus = useRef(false);
   const focusOrigin = useRef<HTMLElement | null>(null);
@@ -196,6 +198,7 @@ function PreviewPanelShellFrame(
             : "shrink-0 border-l border-border"
           : "w-full",
         collapsible &&
+          animationsActive &&
           "[[data-panel-animations=true]_&]:transition-[width] [[data-panel-animations=true]_&]:duration-(--panel-animation-duration) [[data-panel-animations=true]_&]:ease-out",
         collapsible && open && "[[data-panel-animations=true]_&]:starting:w-0!",
         collapsible && !open && "pointer-events-none",
@@ -209,7 +212,7 @@ function PreviewPanelShellFrame(
                 : collapsible && !open
                   ? "0px"
                   : `var(${RESIZABLE_WIDTH_PROPERTY})`,
-              transitionDuration: suppressWidthTransition ? "0ms" : undefined,
+              transitionDuration: !animationsActive || suppressWidthTransition ? "0ms" : undefined,
             } as CSSProperties)
           : undefined
       }

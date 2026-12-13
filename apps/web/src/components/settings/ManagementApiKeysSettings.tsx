@@ -760,7 +760,6 @@ export function ManagementApiKeysSettings() {
         generation: (previousConnection?.generation ?? 0) + 1,
       });
     }
-    // oxlint-disable-next-line react/set-state-in-effect -- Switching environment or connection resets its list before the fetch that the connection generation guards.
     setStateByEnvironment((current) => ({
       ...current,
       [effectiveEnvironmentId]: EMPTY_ENVIRONMENT_STATE,

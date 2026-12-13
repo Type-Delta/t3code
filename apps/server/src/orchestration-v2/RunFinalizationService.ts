@@ -88,23 +88,19 @@ const make = Effect.gen(function* () {
           (cause) => new RunFinalizationError({ ...input, operation: "capture-checkpoint", cause }),
         ),
       );
-    const projection = yield* projections
-      .getCheckpointContext(input.threadId)
+    const refresh = yield* projections
+      .getCheckpointRefresh(input.threadId, input.runId)
       .pipe(
         Effect.mapError(
           (cause) => new RunFinalizationError({ ...input, operation: "refresh-workspace", cause }),
         ),
       );
-    const cwd = projection.checkpointScopes.find((scope) => scope.id === input.scopeId)?.cwd;
+    const scope = refresh.scopes.find((candidate) => candidate.id === input.scopeId);
+    const cwd = scope?.cwd;
     // A `missing` checkpoint means the workspace has no repository, so there is
     // no VCS status to refresh and no reason to spawn VCS processes for it.
     // The file search index still follows the turn's edits.
-    const nonRepository = projection.checkpoints.some(
-      (checkpoint) =>
-        checkpoint.runId === input.runId &&
-        checkpoint.scopeId === input.scopeId &&
-        checkpoint.status === "missing",
-    );
+    const nonRepository = scope?.checkpointStatus === "missing";
     if (cwd !== undefined) {
       // Retrying a display refresh after the checkpoint is durable blocks the next turn.
       yield* observer
@@ -125,16 +121,7 @@ const make = Effect.gen(function* () {
           FiberSet.run(refreshes),
         );
     }
-    const repositoryScopeIds = new Set(
-      projection.checkpoints.flatMap((checkpoint) =>
-        checkpoint.runId === input.runId ? [checkpoint.scopeId] : [],
-      ),
-    );
-    const cwds = projection.checkpointScopes.flatMap((scope) =>
-      typeof scope.repositoryPath === "string" && repositoryScopeIds.has(scope.id)
-        ? [scope.cwd]
-        : [],
-    );
+    const cwds = refresh.scopes.flatMap((scope) => (scope.hasCheckpointForRun ? [scope.cwd] : []));
     if (cwds.length > 0) yield* observer.refreshRepositories({ threadId: input.threadId, cwds });
   });
   const abandonCapture: RunFinalizationService["Service"]["abandonCapture"] = (input) =>
