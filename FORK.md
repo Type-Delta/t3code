@@ -53,6 +53,16 @@ formatting, lint, type-aware Effect checks, and types.
 
 **Last updated:** 2026-12-17
 
+### DL088 — Unofficial fork notices on public surfaces
+
+The repository README and fork-generated GitHub releases now place a prominent notice before the inherited content. The notice identifies this as an unofficial personal fork derived from the T3 Code source code, states that it is not affiliated with T3 Tools, Inc., and links readers to the official repository for official applications and releases.
+
+**Implementation evidence:** `README.md` and `.github/workflows/fork-release.yml`.
+
+**Recorded validation:** Markdown and workflow text were checked with `git diff --check` and the repository check.
+
+**Last updated:** 2026-12-22
+
 ### DL001 — Provider startup and artifact safeguards
 
 Windows Claude commands are resolved before the Agent SDK starts a session. The resolver follows npm and pnpm launcher shims (upstream #48615) to a native executable or JavaScript entry point and preserves explicit executable paths. Provider snapshots and DevTools expose sanitized resolver diagnostics. Startup provenance identifies installed web artifacts without exposing command output or environment values.
