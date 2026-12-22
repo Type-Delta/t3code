@@ -296,8 +296,12 @@ jobs:
         with:
           tag_name: ${{ needs.preflight.outputs.tag }}
           target_commitish: ${{ github.sha }}
-          name: T3 Code ${{ needs.preflight.outputs.tag }}
+          name: T3 Code (unofficial fork) ${{ needs.preflight.outputs.tag }}
           body: |
+            **Unofficial fork notice**
+
+            This is an unofficial personal fork derived from the [T3 Code source code](https://github.com/pingdotgg/t3code). It is not affiliated with, endorsed by, or maintained by T3 Tools, Inc. For the official T3 Code application and releases, visit [pingdotgg/t3code](https://github.com/pingdotgg/t3code).
+
             Windows and Linux builds are unsigned. macOS builds are self-signed and not notarized. On first install, use System Settings → Privacy & Security → Open Anyway. Later updates install in-app.
 
             CLI archives for macOS arm64, Linux x64 and Windows x64 are attached with `SHA256SUMS` for the install scripts and shared T3 Code updates. No `t3` npm package is published, and `t3 update` and remote server self-update still follow upstream releases.

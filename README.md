@@ -1,3 +1,17 @@
+> [!IMPORTANT]
+> **Unofficial fork notice**
+>
+> This repository and its releases are an unofficial personal fork derived from the [T3 Code source code](https://github.com/pingdotgg/t3code). It is not affiliated with, endorsed by, or maintained by T3 Tools, Inc.
+> **For the official T3 Code application and releases, visit [pingdotgg/t3code](https://github.com/pingdotgg/t3code).**
+>
+> This fork does not fully comply with [trademark and branding policy](./TRADEMARK.md), due to its purpose as a personal fork that relies heavily on the official stacks (official T3 Connect, mobile apps, etc.) and that it needs close upstream-tracking. I will not be changing the branding, logos, etc. in this fork as it would be too expensive to maintain.
+>
+> If you are here to make original T3 Code or its authors look bad, fuck you. You made OSS harder for the rest of us.
+>
+> If you are the original author and want me to rebrand this fork. I'm sorry, but the most I would do is change the repo name or delete this fork.
+>
+> Below is the original README.md from the official T3 Code repository.
+
 <p align="center">
   <a href="https://t3.codes">
     <img src="./assets/prod/t3-black-web-icon-192x192.png" width="80" height="80" alt="T3 Code logo" />
