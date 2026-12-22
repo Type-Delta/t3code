@@ -20,6 +20,7 @@ import {
   splitPromptIntoComposerSegments,
   type ComposerPromptSegment,
 } from "@t3tools/client-runtime/composer-editor/mentions";
+import { isMacPlatform } from "@t3tools/shared/keybindings";
 
 import {
   resolveShortcutCommand,
@@ -98,6 +99,27 @@ export function resolveCheckpointNavigationDisabledReason(
   return null;
 }
 export type ComposerSubmissionIntent = "foreground" | "background" | "next" | "alternate";
+
+export function isComposerScheduleShortcut(input: {
+  event: ShortcutEventLike & { isComposing?: boolean; keyCode?: number; repeat?: boolean };
+  platform: string;
+}): boolean {
+  const { event } = input;
+  if (
+    event.key !== "Enter" ||
+    !event.shiftKey ||
+    event.altKey ||
+    event.isComposing ||
+    event.keyCode === 229 ||
+    event.repeat
+  ) {
+    return false;
+  }
+  const mac = isMacPlatform(input.platform);
+  const primaryModifier = mac ? event.metaKey : event.ctrlKey;
+  const secondaryModifier = mac ? event.ctrlKey : event.metaKey;
+  return primaryModifier && !secondaryModifier;
+}
 
 export function isPathSuggestionCurrent(
   searchTarget: ComposerPathSearchTarget,

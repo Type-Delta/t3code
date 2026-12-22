@@ -16,6 +16,7 @@ import {
   type ComposerTrigger,
   collapseExpandedComposerCursor,
   composerSubmissionIntentForKey,
+  isComposerScheduleShortcut,
 } from "../../composer-logic";
 import { promptSuggestionToAccept } from "./usePromptSuggestion";
 import { type EnvironmentContextRecord, type ThreadContextRecord } from "@t3tools/contracts";
@@ -40,6 +41,7 @@ export function composerCommandKeyHandler(input: {
   readonly keybindings: ChatComposerProps["keybindings"];
   readonly getShortcutContext: ChatComposerProps["getShortcutContext"];
   readonly sendShortcut: ChatComposerProps["settings"]["sendShortcut"];
+  readonly platform: string;
   readonly composerMarkdownCompletionEnabled: ChatComposerProps["settings"]["composerMarkdownCompletionEnabled"];
   readonly routeKind: ChatComposerProps["routeKind"];
   readonly phase: ChatComposerProps["phase"];
@@ -91,6 +93,7 @@ export function composerCommandKeyHandler(input: {
     dispatchMode: ComposerDispatchMode,
     submissionIntent: ComposerSubmissionIntent,
   ) => void;
+  readonly openScheduleDialog: () => void;
   /** Predicted next prompt that Tab or ArrowRight fills into an empty composer; Escape dismisses it. */
   readonly promptSuggestion: string | null;
   readonly dismissPromptSuggestion: () => void;
@@ -99,6 +102,7 @@ export function composerCommandKeyHandler(input: {
     keybindings,
     getShortcutContext,
     sendShortcut,
+    platform,
     composerMarkdownCompletionEnabled,
     routeKind,
     phase,
@@ -129,6 +133,7 @@ export function composerCommandKeyHandler(input: {
     readComposerSnapshot,
     applyPromptReplacement,
     submitComposer,
+    openScheduleDialog,
     promptSuggestion,
     dismissPromptSuggestion,
   } = input;
@@ -236,6 +241,10 @@ export function composerCommandKeyHandler(input: {
   };
 
   const onComposerCommandKey = (key: string, event: KeyboardEvent, isTaskItem = false) => {
+    if (key === "Enter" && isComposerScheduleShortcut({ event, platform })) {
+      openScheduleDialog();
+      return true;
+    }
     const submissionIntent = composerSubmissionIntentForKey({
       event,
       keybindings,

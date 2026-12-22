@@ -41,6 +41,19 @@ export const formatRunningThreadCountStatus = (
       ? `${formatRunningThreadCount(count)} (last known)`
       : formatRunningThreadCount(count);
 
+export const formatTrayBackendStatus = (
+  label: string,
+  result: RunningThreadCountResult,
+): string => {
+  if (result.status === "stopped") return `${label}: stopped`;
+  if (result.status === "unavailable") return `${label}: thread count unavailable`;
+  if (result.status !== "fresh" && result.status !== "stale") return `${label}: unavailable`;
+  return `${label}: ${formatRunningThreadCountStatus(
+    result.count,
+    result.status === "fresh" ? "live" : "stale",
+  )}`;
+};
+
 export const activateFromTray = <E, R>(
   quitting: Ref.Ref<boolean>,
   activate: Effect.Effect<void, E, R>,
@@ -147,10 +160,11 @@ export const layer = Layer.effect(
       );
       let displayedLabel = "";
 
-      const updateMenu = (countLabel: string) =>
+      const updateMenu = (countLabel: string, backendLabels: ReadonlyArray<string>) =>
         Effect.sync(() => {
-          if (countLabel === displayedLabel) return;
-          displayedLabel = countLabel;
+          const menuLabel = [countLabel, ...backendLabels].join("\n");
+          if (menuLabel === displayedLabel) return;
+          displayedLabel = menuLabel;
           tray.setToolTip(`T3 Code: ${countLabel}`);
           tray.setContextMenu(
             Electron.Menu.buildFromTemplate([
@@ -163,6 +177,7 @@ export const layer = Layer.effect(
                 },
               },
               { label: countLabel, enabled: false },
+              ...backendLabels.map((label) => ({ label, enabled: false })),
               { type: "separator" },
               {
                 label: "Quit T3 Code",
@@ -187,39 +202,47 @@ export const layer = Layer.effect(
         const results = yield* Effect.forEach(
           instances,
           (instance) =>
-            loadCount(instance).pipe(
-              Effect.provideService(HttpClient.HttpClient, httpClient),
-              Effect.map((count) => {
-                if (Option.isNone(count)) {
-                  lastCounts.delete(instance.id);
-                  failedBackendIds.delete(instance.id);
-                  return { status: "stopped" as const };
-                }
-                lastCounts.set(instance.id, count.value);
-                failedBackendIds.delete(instance.id);
-                return { status: "fresh" as const, count: count.value };
-              }),
-              Effect.catchCause((cause) =>
-                Effect.gen(function* () {
-                  if (!failedBackendIds.has(instance.id)) {
-                    yield* logWarning("Failed to refresh tray thread count", {
-                      backendId: instance.id,
-                      cause: Cause.pretty(cause),
-                    });
+            Effect.gen(function* () {
+              const label = yield* instance.label;
+              return yield* loadCount(instance).pipe(
+                Effect.provideService(HttpClient.HttpClient, httpClient),
+                Effect.map((count) => {
+                  if (Option.isNone(count)) {
+                    lastCounts.delete(instance.id);
+                    failedBackendIds.delete(instance.id);
+                    return { label, status: "stopped" as const };
                   }
-                  failedBackendIds.add(instance.id);
-                  const count = lastCounts.get(instance.id);
-                  return count === undefined
-                    ? { status: "unavailable" as const }
-                    : { status: "stale" as const, count };
+                  lastCounts.set(instance.id, count.value);
+                  failedBackendIds.delete(instance.id);
+                  return { label, status: "fresh" as const, count: count.value };
                 }),
-              ),
-            ),
+                Effect.catchCause((cause) =>
+                  Effect.gen(function* () {
+                    if (!failedBackendIds.has(instance.id)) {
+                      yield* logWarning("Failed to refresh tray thread count", {
+                        backendId: instance.id,
+                        cause: Cause.pretty(cause),
+                      });
+                    }
+                    failedBackendIds.add(instance.id);
+                    const count = lastCounts.get(instance.id);
+                    return count === undefined
+                      ? { label, status: "unavailable" as const }
+                      : { label, status: "stale" as const, count };
+                  }),
+                ),
+              );
+            }),
           { concurrency: "unbounded" },
         );
-        const { count, freshness } = summarizeRunningThreadCounts(results);
+        const { count, freshness } = summarizeRunningThreadCounts(
+          results.map(({ label: _label, ...result }) => result),
+        );
         const countLabel = formatRunningThreadCountStatus(count, freshness);
-        yield* updateMenu(countLabel);
+        yield* updateMenu(
+          countLabel,
+          results.map((result) => formatTrayBackendStatus(result.label, result)),
+        );
       });
 
       yield* Effect.forkScoped(refresh.pipe(Effect.repeat(Schedule.spaced(REFRESH_INTERVAL))));

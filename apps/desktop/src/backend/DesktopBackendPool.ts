@@ -112,6 +112,7 @@ export class DesktopBackendPool extends Context.Service<
     readonly attachPrimary: (input: {
       readonly httpBaseUrl: URL;
       readonly mintCredential: Effect.Effect<string, Error>;
+      readonly label: Effect.Effect<string>;
     }) => Effect.Effect<void>;
   }
 >()("@t3tools/desktop/backend/DesktopBackendPool") {}
@@ -427,7 +428,7 @@ export const layer = Layer.effect(
     )(function* (input) {
       const attached = yield* DesktopBackendManager.makeAttachedBackendInstance({
         id: DesktopBackendManager.PRIMARY_INSTANCE_ID,
-        label: configuration.resolvePrimaryLabel,
+        label: input.label,
         httpBaseUrl: input.httpBaseUrl,
         mintCredential: input.mintCredential,
         onReady: (httpBaseUrl) =>

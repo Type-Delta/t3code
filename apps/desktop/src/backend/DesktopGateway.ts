@@ -445,6 +445,7 @@ export const attachAtStartup = Effect.fn("desktop.gateway.attachAtStartup")(func
     const pool = yield* DesktopBackendPool.DesktopBackendPool;
     yield* pool.attachPrimary({
       httpBaseUrl,
+      label: Effect.succeed(`Gateway · ${status.user}`),
       mintCredential: Ref.getAndSet(unused, Option.none()).pipe(
         Effect.flatMap((token) =>
           Option.isSome(token) ? Effect.succeed(token.value) : gateway.mintPairingToken(port),

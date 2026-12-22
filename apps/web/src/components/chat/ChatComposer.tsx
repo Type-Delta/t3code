@@ -3400,6 +3400,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       keybindings,
       getShortcutContext,
       sendShortcut: settings.sendShortcut,
+      platform: navigator.platform,
       composerMarkdownCompletionEnabled: settings.composerMarkdownCompletionEnabled,
       routeKind,
       phase,
@@ -3439,6 +3440,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
             !event.shiftKey &&
             !event.altKey,
         }),
+      openScheduleDialog,
       promptSuggestion: offeredPromptSuggestion,
       dismissPromptSuggestion,
     })(key, event, isTaskItem);

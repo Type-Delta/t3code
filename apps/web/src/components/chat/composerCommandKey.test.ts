@@ -18,6 +18,7 @@ function setup(prompt: string, composerMarkdownCompletionEnabled: boolean) {
       isDesktop: false,
     }),
     sendShortcut: "enter",
+    platform: "Linux",
     composerMarkdownCompletionEnabled,
     routeKind: "draft",
     phase: "ready",
@@ -67,6 +68,7 @@ function setup(prompt: string, composerMarkdownCompletionEnabled: boolean) {
     readComposerSnapshot: () => ({ value: prompt }),
     applyPromptReplacement,
     submitComposer,
+    openScheduleDialog: vi.fn(),
     promptSuggestion: null,
     dismissPromptSuggestion: vi.fn(),
   };
@@ -75,6 +77,7 @@ function setup(prompt: string, composerMarkdownCompletionEnabled: boolean) {
     onKey: composerCommandKeyHandler(input),
     applyPromptReplacement,
     submitComposer,
+    openScheduleDialog: input.openScheduleDialog,
   };
 }
 
@@ -229,4 +232,32 @@ describe("composer menu arrows", () => {
       expect(onSelectComposerItem).toHaveBeenCalledTimes(1);
     },
   );
+});
+
+describe("composer schedule shortcut", () => {
+  it("opens scheduling on Ctrl+Shift+Enter instead of inserting a newline", () => {
+    const { onKey, openScheduleDialog, submitComposer } = setup("schedule this", true);
+
+    expect(
+      onKey("Enter", {
+        ...keyEvent("Enter", true),
+        ctrlKey: true,
+      }),
+    ).toBe(true);
+    expect(openScheduleDialog).toHaveBeenCalledOnce();
+    expect(submitComposer).not.toHaveBeenCalled();
+  });
+
+  it("uses Command+Shift+Enter on macOS", () => {
+    const { input, openScheduleDialog } = setup("schedule this", true);
+    const onKey = composerCommandKeyHandler({ ...input, platform: "MacIntel" });
+
+    expect(
+      onKey("Enter", {
+        ...keyEvent("Enter", true),
+        metaKey: true,
+      }),
+    ).toBe(true);
+    expect(openScheduleDialog).toHaveBeenCalledOnce();
+  });
 });

@@ -7,6 +7,7 @@ import {
   activateFromTray,
   formatRunningThreadCount,
   formatRunningThreadCountStatus,
+  formatTrayBackendStatus,
   summarizeRunningThreadCounts,
 } from "./DesktopTray.ts";
 
@@ -41,6 +42,14 @@ describe("formatRunningThreadCount", () => {
     expect(formatRunningThreadCountStatus(2, "stale")).toBe("2 threads running (last known)");
     expect(formatRunningThreadCountStatus(0, "unavailable")).toBe(
       "Running thread count unavailable",
+    );
+  });
+});
+
+describe("formatTrayBackendStatus", () => {
+  it("names attached gateway backends beside their live count", () => {
+    expect(formatTrayBackendStatus("Gateway · alice", { status: "fresh", count: 2 })).toBe(
+      "Gateway · alice: 2 threads running",
     );
   });
 });
