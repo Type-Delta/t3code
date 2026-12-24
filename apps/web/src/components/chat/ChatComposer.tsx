@@ -3301,8 +3301,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         ? previousRequest.clientRequestId
         : randomUUID();
     scheduleRequestRef.current = { draft: draftBefore, choice, clientRequestId };
-    setIsSchedulingMessage(true);
-    try {
+    const schedule = async () => {
       const newAttachments = [...draftBefore.images, ...draftBefore.files];
       // Inline image bytes do not survive the RPC, so images upload like files do.
       let attachments: ContractChatAttachment[] = [];
@@ -3372,15 +3371,16 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         title: gt`Message scheduled`,
         description: gt`Sends ${{ when: formatUpcomingTimestamp(choice.sendAt, settings.timestampFormat) }}.`,
       });
-    } catch (error) {
+    };
+    setIsSchedulingMessage(true);
+    await schedule().catch((error: unknown) => {
       toastManager.add({
         type: "error",
         title: gt`Couldn't schedule the message`,
         description: thrownErrorMessage(error, m) ?? gt`Try again.`,
       });
-    } finally {
-      setIsSchedulingMessage(false);
-    }
+    });
+    setIsSchedulingMessage(false);
   };
   const handleSubmitMessage = (event: React.MouseEvent<HTMLButtonElement>) => {
     event.preventDefault();
