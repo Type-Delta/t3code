@@ -1,3 +1,4 @@
+import { formatAppDisplayName } from "@t3tools/shared/appDisplayName";
 import type {
   DesktopAppBranding,
   DesktopAppStageLabel,
@@ -110,7 +111,7 @@ export function resolveDesktopAppBranding(input: {
   return {
     baseName: APP_BASE_NAME,
     stageLabel,
-    displayName: `${APP_BASE_NAME} (${stageLabel})`,
+    displayName: formatAppDisplayName({ baseName: APP_BASE_NAME, stageLabel }),
   };
 }
 

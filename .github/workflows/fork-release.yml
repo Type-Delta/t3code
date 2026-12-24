@@ -296,7 +296,7 @@ jobs:
         with:
           tag_name: ${{ needs.preflight.outputs.tag }}
           target_commitish: ${{ github.sha }}
-          name: T3 Code (unofficial fork) ${{ needs.preflight.outputs.tag }}
+          name: T3 Code (${{ needs.preflight.outputs.prerelease == 'true' && 'Unofficial Nightly' || 'Unofficial' }}) ${{ needs.preflight.outputs.tag }}
           body: |
             **Unofficial fork notice**
 

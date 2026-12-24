@@ -72,11 +72,15 @@ The queued run carries `steerWhenReadyRunId`. When the thread resumes, automatic
 
 The repository README and fork-generated GitHub releases now place a prominent notice before the inherited content. The notice identifies this as an unofficial personal fork derived from the T3 Code source code, states that it is not affiliated with T3 Tools, Inc., and links readers to the official repository for official applications and releases.
 
-**Implementation evidence:** `README.md` and `.github/workflows/fork-release.yml`.
+Desktop builds show the fork's own name and publisher. The packaged app, its executable and installer, window titles, menus and the CLI sign-in page read **T3 Code (Unofficial)**, or **T3 Code (Unofficial Nightly)** for nightlies, and release titles match. Windows' publisher field, the Debian maintainer and the Linux app metadata name `Type-Delta`; the copyright line keeps T3 Tools Inc., as the MIT license requires.
 
-**Recorded validation:** Markdown and workflow text were checked with `git diff --check` and the repository check.
+The app ID, package name, install directory, user data directory, asset filenames and stage labels keep upstream's values, because updates and saved data depend on them. Electron's runtime name (`setName`) also stays `T3 Code Beta` or `T3 Code Nightly`: it names the OS keyring entry that encrypts saved credentials, so a rename would lose them.
 
-**Last updated:** 2026-12-22
+**Implementation evidence:** `README.md`, `.github/workflows/fork-release.yml`, `packages/shared/src/appDisplayName.ts`, `scripts/build-desktop-artifact.ts`, `apps/desktop/package.json`, and `apps/desktop/resources/installer.nsh`.
+
+**Recorded validation:** Markdown and workflow text were checked with `git diff --check` and the repository check. A Linux x64 `.deb` built from this change installs its files under `/opt/T3 Code (Unofficial)`, names `Type-Delta` as maintainer, and opens a window titled **T3 Code (Unofficial)**. A Windows nightly installer built around a placeholder app with the same installer script reports publisher `Type-Delta` and product **T3 Code (Unofficial Nightly)**. Updating an installed app across the rename has not been tested on any platform.
+
+**Last updated:** 2026-12-24
 
 ### DL001 — Provider startup and artifact safeguards
 
