@@ -11,6 +11,7 @@ import {
   isAntigravityConfigured,
   isMissingAntigravity,
   makeAttemptGuard,
+  withResolvedKeys,
 } from "./AntigravityAutoInstall.ts";
 import { deriveProviderInstanceConfigMap } from "./ProviderInstanceRegistryHydration.ts";
 
@@ -98,6 +99,16 @@ describe("Antigravity automatic installation", () => {
       isAntigravityConfigured(decode({ authMethod: "agent-platform", apiKey: "key" })),
       true,
     );
+  });
+
+  it("accepts an older gateway that keeps its key in the sign-in key", () => {
+    const gateway = decode({
+      authMethod: "gemini-api-key",
+      apiKey: { provider: "vault", reference: "antigravity" },
+      apiGateway: { enabled: true, baseUrl: "https://gateway.example" },
+    });
+    assert.isTrue(isAntigravityConfigured(withResolvedKeys(gateway, ["legacy-key"])));
+    assert.isFalse(isAntigravityConfigured(withResolvedKeys(gateway, [undefined])));
   });
 
   it("does not retry the same configuration after failure or while already installed or installing", () => {

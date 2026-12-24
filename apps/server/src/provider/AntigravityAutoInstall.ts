@@ -36,6 +36,20 @@ export const isAntigravityConfigured = (config: AntigravityConfig) =>
   !config.binaryPath.trim() &&
   antigravityAuthConfigIssue(resolveAntigravityAuthConfig(config), config.apiGateway) === null;
 
+/** `values` answers the config's secret references in order: sign-in key, then gateway key. */
+export const withResolvedKeys = (
+  config: AntigravityConfig,
+  values: ReadonlyArray<string | undefined>,
+): AntigravityConfig => {
+  let index = 0;
+  return {
+    ...config,
+    apiKey: isSecretReference(config.apiKey) ? (values[index++] ?? "") : config.apiKey,
+    // A missing gateway key stays missing: older gateways keep theirs in the sign-in key.
+    ...(isSecretReference(config.gatewayApiKey) ? { gatewayApiKey: values[index++] ?? "" } : {}),
+  };
+};
+
 export const isMissingAntigravity = (
   snapshot:
     | {
@@ -96,15 +110,7 @@ const watch = Effect.gen(function* () {
       if (Option.isNone(parsed) || parsed.value.binaryPath.trim()) continue;
       const config = parsed.value;
       const references = [config.apiKey, config.gatewayApiKey].filter(isSecretReference);
-      const values = yield* secrets.read(references);
-      let index = 0;
-      const resolved = {
-        ...config,
-        apiKey: isSecretReference(config.apiKey) ? (values[index++] ?? "") : config.apiKey,
-        gatewayApiKey: isSecretReference(config.gatewayApiKey)
-          ? (values[index++] ?? "")
-          : (config.gatewayApiKey ?? ""),
-      };
+      const resolved = withResolvedKeys(config, yield* secrets.read(references));
       if (!isAntigravityConfigured(resolved)) continue;
       active.add(id);
       const fingerprint = fingerprintOf(entry);
