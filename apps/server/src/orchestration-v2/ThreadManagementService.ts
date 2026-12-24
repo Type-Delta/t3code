@@ -715,6 +715,10 @@ const FORCE_STOP_RELEASE_WAIT = "10 seconds";
 const isForceStopThreadError = Schema.is(OrchestrationV2ForceStopThreadError);
 const isRuntimeRequestId = Schema.is(RuntimeRequestId);
 
+/** The run this one carries on, after a server restart or a usage limit. */
+const continuedRunId = (run: OrchestrationV2Run | undefined) =>
+  run?.restartContinuationOfRunId ?? run?.usageLimitContinuationOfRunId;
+
 const make = Effect.gen(function* () {
   const observe = yield* HistoryReads.HistoryReads;
   const threadDispatch = yield* ThreadCommandExecutor.ThreadCommandExecutor;
@@ -1492,9 +1496,9 @@ const make = Effect.gen(function* () {
       if (input.runId !== undefined) {
         const continued = new Set<RunId>();
         for (
-          let ancestor = anchorRun.restartContinuationOfRunId;
+          let ancestor = continuedRunId(anchorRun);
           ancestor !== undefined && !continued.has(ancestor);
-          ancestor = runsById.get(ancestor)?.restartContinuationOfRunId
+          ancestor = continuedRunId(runsById.get(ancestor))
         ) {
           continued.add(ancestor);
         }
@@ -1503,12 +1507,10 @@ const make = Effect.gen(function* () {
         }
       }
       for (const run of laterRuns) {
-        if (run.restartContinuationOfRunId !== undefined) {
-          const source = runsById.get(run.restartContinuationOfRunId);
-          if (
-            dropped.has(run.restartContinuationOfRunId) &&
-            (source === undefined || !carriesKeptWork(source))
-          )
+        const continuedId = continuedRunId(run);
+        if (continuedId !== undefined) {
+          const source = runsById.get(continuedId);
+          if (dropped.has(continuedId) && (source === undefined || !carriesKeptWork(source)))
             dropped.add(run.id);
           continue;
         }

@@ -641,6 +641,50 @@ it.effect.each([
   }).pipe(Effect.provide(makeLayer())),
 );
 
+it.effect("waitForThread answers with the run that continued a usage-limited one", () =>
+  Effect.gen(function* () {
+    const sink = yield* EventSink.EventSinkV2;
+    const threads = yield* ThreadManagementService.ThreadManagementService;
+    const now = yield* DateTime.now;
+    const thread = makeThread(ThreadId.make("thread:limit-continuation"), now);
+    const limited = makeRun(thread.id, RunId.make("limited"), now, {
+      ordinal: 1,
+      status: "failed",
+      completedAt: now,
+    });
+    const continuation = {
+      ...makeRun(thread.id, RunId.make("continuation"), now, {
+        ordinal: 2,
+        status: "completed",
+      }),
+      usageLimitContinuationOfRunId: limited.id,
+    };
+    yield* sink.write({
+      events: [
+        threadCreatedEvent("thread", thread),
+        runEvent("limited", "run.created", limited),
+        runEvent("continuation", "run.created", continuation),
+        messageUpdatedEvent(
+          "continue",
+          makeMessage(thread.id, continuation.userMessageId, now, {
+            runId: continuation.id,
+            role: "user",
+            text: "Continue",
+          }),
+        ),
+      ],
+    });
+    const waited = yield* threads.waitForThread({
+      threadId: thread.id,
+      projectId: thread.projectId,
+      runId: limited.id,
+      timeoutMs: 15_000,
+      untilDelegatedWorkSettled: true,
+    });
+    expect(waited.resultRun?.id).toBe(continuation.id);
+  }).pipe(Effect.provide(makeLayer())),
+);
+
 it.effect("waitForThread untilStarted settles on an ended host with an unread message", () =>
   Effect.gen(function* () {
     const { wait, active, endHost } = yield* promotedMessage;
