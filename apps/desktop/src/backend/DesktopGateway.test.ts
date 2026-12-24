@@ -4,11 +4,8 @@ import * as NodeSqlite from "node:sqlite";
 
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
-import {
-  AuthRelayConfigureScope,
-  AuthStandardClientScopes,
-  type GatewayHelperStatus,
-} from "@t3tools/contracts";
+import { AuthRelayConfigureScope, AuthStandardClientScopes } from "@t3tools/contracts/auth";
+import type { GatewayHelperStatus } from "@t3tools/contracts/gatewayHelper";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -22,7 +19,8 @@ import * as Stream from "effect/Stream";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
-import { type ChildProcess, ChildProcessSpawner } from "effect/process";
+import type * as ChildProcess from "effect/process/ChildProcess";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";

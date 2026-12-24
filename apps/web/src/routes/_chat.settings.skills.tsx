@@ -1,5 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { EnvironmentId, ProviderInstanceId } from "@t3tools/contracts";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { useGT } from "gt-react";
 
 import { ProjectSkillsSection } from "../components/settings/ProjectSkillsSection";

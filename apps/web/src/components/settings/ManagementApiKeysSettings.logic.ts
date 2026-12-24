@@ -1,5 +1,5 @@
-import { type ManagementApiKeyScope as ContractManagementApiKeyScope } from "@t3tools/contracts";
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { ManagementApiKeyScope as ContractManagementApiKeyScope } from "@t3tools/contracts/managementApiKeys";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { mSource, msg, part, plural } from "gt-react";
 
 import type { MessageResolver } from "~/i18n/messages";

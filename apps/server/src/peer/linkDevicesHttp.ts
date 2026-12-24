@@ -1,11 +1,11 @@
 import {
   type DeviceError,
   LOCAL_DEVICE_HOST_ID,
-  managedCapabilityDenial,
   PEER_LINK_DEVICES_ROUTE_PREFIX,
   PeerLinkDeviceRequest,
   PeerLinkDeviceShutdownRequest,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/device";
+import { managedCapabilityDenial } from "@t3tools/contracts/managedPolicy";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -15,14 +15,12 @@ import * as Ref from "effect/Ref";
 import * as Result from "effect/Result";
 import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
-import {
-  HttpClient,
-  HttpClientError,
-  HttpServerError,
-  HttpRouter,
-  HttpServerRequest,
-  HttpServerResponse,
-} from "effect/http";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientError from "effect/http/HttpClientError";
+import * as HttpServerError from "effect/http/HttpServerError";
+import * as HttpRouter from "effect/http/HttpRouter";
+import * as HttpServerRequest from "effect/http/HttpServerRequest";
+import * as HttpServerResponse from "effect/http/HttpServerResponse";
 
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
 import * as SessionStore from "../auth/SessionStore.ts";

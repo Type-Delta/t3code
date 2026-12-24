@@ -1,9 +1,6 @@
 import { mSource, msg } from "gt-react";
-import type {
-  ModelMetadataOverride,
-  ProviderOptionDescriptor,
-  ServerProviderModel,
-} from "@t3tools/contracts";
+import type { ModelMetadataOverride, ProviderOptionDescriptor } from "@t3tools/contracts/model";
+import type { ServerProviderModel } from "@t3tools/contracts/server";
 
 import type { MessageResolver } from "../../i18n/messages";
 import { formatContextWindowTokens } from "../../lib/contextWindow";

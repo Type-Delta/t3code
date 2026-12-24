@@ -1,9 +1,9 @@
+import { API_GATEWAY_API_KEY_ENVIRONMENT_VARIABLE } from "@t3tools/client-runtime/provider-instance-settings";
 import { describe, expect, it } from "vite-plus/test";
 import * as Schema from "effect/Schema";
-import { ClaudeSettings } from "@t3tools/contracts";
+import { ClaudeSettings } from "@t3tools/contracts/settings";
 
 import {
-  API_GATEWAY_API_KEY_ENVIRONMENT_VARIABLE,
   configAndEnvironmentWithApiGatewayApiKey,
   configWithApiGateway,
   hasApiGatewayValidationErrors,

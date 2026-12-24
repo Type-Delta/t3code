@@ -3,13 +3,11 @@ import {
   type AuthEnvironmentScope,
   AuthOrchestrationOperateScope,
   AuthProvidersManageScope,
-  type EnvironmentId,
-  type ProjectId,
-  type ProviderInstanceId,
-  type ServerProvider,
-  type ServerProviderSkill,
-} from "@t3tools/contracts";
-import { Atom } from "effect/reactivity";
+} from "@t3tools/contracts/auth";
+import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
+import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { ServerProvider, ServerProviderSkill } from "@t3tools/contracts/server";
+import * as Atom from "effect/reactivity/Atom";
 import { part, plural, T, useGT, Var } from "gt-react";
 import { findSearchTokenRanges } from "@t3tools/shared/paletteSearch";
 import { ChevronRightIcon, SearchIcon } from "lucide-react";
@@ -22,6 +20,7 @@ import { useProjects } from "../../state/entities";
 import { serverEnvironment } from "../../state/server";
 import { environmentSession, sessionHasScope } from "../../state/session";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
+import { textDirection } from "~/textDirection";
 import { HighlightedSearchText } from "../ThreadSearchMatch";
 import { useProviderWorkspaceSnapshotRefresh } from "../chat/useProviderWorkspaceSnapshotRefresh";
 import { Badge } from "../ui/badge";
@@ -372,6 +371,7 @@ export function HighlightedText(props: { text: string; query: string }) {
     <HighlightedSearchText
       markClassName="rounded-xs bg-primary/15 text-foreground"
       text={props.text}
+      direction={textDirection(props.text)}
       ranges={props.query.trim() === "" ? [] : findSearchTokenRanges(props.text, props.query)}
     />
   );

@@ -1,5 +1,5 @@
 import { RelayConnectionTarget } from "@t3tools/client-runtime/connection";
-import { EnvironmentId } from "@t3tools/contracts";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type * as Effect from "effect/Effect";
 import { expect, it, vi } from "vite-plus/test";
 

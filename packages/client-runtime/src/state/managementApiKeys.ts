@@ -5,7 +5,7 @@ import type {
   ManagementApiKeyListResponse,
   ManagementApiKeyRevokeResponse,
   ManagementApiKeyRotateResponse,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/managementApiKeys";
 import * as Effect from "effect/Effect";
 
 import { RemoteEnvironmentAuthorization } from "../authorization/service.ts";

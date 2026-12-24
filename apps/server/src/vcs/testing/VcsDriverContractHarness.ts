@@ -11,7 +11,7 @@ import type * as Scope from "effect/Scope";
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
 
-import type { VcsDriverKind } from "@t3tools/contracts";
+import type { VcsDriverKind } from "@t3tools/contracts/vcs";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as VcsDriver from "../VcsDriver.ts";
 

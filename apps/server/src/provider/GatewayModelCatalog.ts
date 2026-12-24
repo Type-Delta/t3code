@@ -1,12 +1,12 @@
 import type {
-  ApiGatewaySettings,
   CustomModelSetting,
   ModelMetadata,
   ModelMetadataOverride,
-  ProviderInstanceId,
   ProviderOptionDescriptor,
-  ServerProviderModel,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/model";
+import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { ServerProviderModel } from "@t3tools/contracts/server";
+import type { ApiGatewaySettings } from "@t3tools/contracts/settings";
 import { readCustomModelEntries } from "@t3tools/shared/model";
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- SHA-256 fingerprints are local cache keys; Effect Crypto does not expose synchronous hashing.
 import * as NodeCrypto from "node:crypto";
@@ -19,7 +19,9 @@ import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import * as Option from "effect/Option";
-import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientRequest from "effect/http/HttpClientRequest";
+import * as HttpClientResponse from "effect/http/HttpClientResponse";
 
 import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
 import { ServerConfig } from "../config.ts";

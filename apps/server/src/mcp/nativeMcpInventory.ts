@@ -2,11 +2,11 @@ import {
   ToolsInventoryError,
   type NativeMcpServer,
   type NativeMcpServerScope,
-  type ServerProvider,
-  type ServerSettings,
   type ToolsInventory,
   type ToolsInventoryInput,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/agentTools";
+import type { ServerProvider } from "@t3tools/contracts/server";
+import type { ServerSettings } from "@t3tools/contracts/settings";
 import { mergeProviderInstanceEnvironment } from "@t3tools/provider-core/server/instanceEnvironment";
 import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
 import * as HostProcess from "@t3tools/shared/HostProcess";

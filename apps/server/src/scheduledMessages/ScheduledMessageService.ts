@@ -1,22 +1,26 @@
 import {
-  ChatAttachment,
   CommandId,
   MessageId,
-  ModelSelection,
-  OrchestrationDispatchCommandError,
-  OrchestrationMessageContext,
   PlanId,
-  PromptSuggestionPreference,
-  ProviderInteractionMode,
-  RuntimeMode,
   ScheduledMessageId,
   ThreadId,
   TrimmedNonEmptyString,
-  type ScheduledMessage,
-  type ScheduledMessageDeliveryMode,
-  type ScheduledMessageStatus,
-  type ThreadScheduledMessagesScheduleInput,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/baseSchemas";
+import { ChatAttachment } from "@t3tools/contracts/chatAttachment";
+import { OrchestrationMessageContext } from "@t3tools/contracts/composerContext";
+import { ModelSelection } from "@t3tools/contracts/modelSelection";
+import { OrchestrationDispatchCommandError } from "@t3tools/contracts/orchestrationDispatch";
+import {
+  PromptSuggestionPreference,
+  ProviderInteractionMode,
+  RuntimeMode,
+} from "@t3tools/contracts/providerPolicy";
+import type {
+  ScheduledMessage,
+  ScheduledMessageDeliveryMode,
+  ScheduledMessageStatus,
+  ThreadScheduledMessagesScheduleInput,
+} from "@t3tools/contracts/scheduledMessage";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";

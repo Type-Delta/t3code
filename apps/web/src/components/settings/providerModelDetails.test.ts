@@ -1,4 +1,4 @@
-import type { ServerProviderModel } from "@t3tools/contracts";
+import type { ServerProviderModel } from "@t3tools/contracts/server";
 import { describe, expect, it } from "vite-plus/test";
 
 import { deriveProviderModelDetails, formatModelTokenCount } from "./providerModelDetails";

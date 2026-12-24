@@ -10,7 +10,7 @@ import {
 } from "./SplitThreadWorkspace";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { threadKey } from "@t3tools/client-runtime/state/entities";
-import { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { resolveSplitPaneSlots } from "../splitViewStore";
 
 function paneRefs(count: number) {

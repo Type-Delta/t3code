@@ -1,4 +1,4 @@
-import type { PromptSuggestionPreference } from "@t3tools/contracts";
+import type { PromptSuggestionPreference } from "@t3tools/contracts/providerPolicy";
 import type { ClientSettings } from "@t3tools/contracts/settings";
 
 /**

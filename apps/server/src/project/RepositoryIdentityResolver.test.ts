@@ -1,4 +1,7 @@
-import { SourceControlProviderError, SourceControlProviderKind } from "@t3tools/contracts";
+import {
+  SourceControlProviderError,
+  SourceControlProviderKind,
+} from "@t3tools/contracts/sourceControl";
 import * as Duration from "effect/Duration";
 import * as Layer from "effect/Layer";
 // oxlint-disable effecttsgo/node-builtin-import -- realpathSync.native resolves Windows 8.3 short names, which the Effect realPath does not.

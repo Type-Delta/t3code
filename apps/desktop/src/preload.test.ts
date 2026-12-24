@@ -1,5 +1,5 @@
 // oxlint-disable t3code/no-mock-soup-in-tests -- The electron module only loads inside Electron; these tests stub its native surface.
-import type { DesktopBridge } from "@t3tools/contracts";
+import type { DesktopBridge } from "@t3tools/contracts/ipc";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import * as IpcChannels from "./ipc/channels.ts";

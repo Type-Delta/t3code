@@ -11,7 +11,7 @@ import {
   GatewayHelperError,
   GatewayHelperStatus,
   GatewayHelperUpdateState,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/gatewayHelper";
 import { cliReleaseAssetUrl } from "@t3tools/shared/cliRelease";
 import { gatewayHostFiles } from "@t3tools/shared/gatewayHost";
 import * as HostProcess from "@t3tools/shared/HostProcess";
@@ -23,7 +23,8 @@ import * as Logger from "effect/Logger";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
-import { HttpClient, HttpClientResponse } from "effect/http";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientResponse from "effect/http/HttpClientResponse";
 
 import * as ProcessRunner from "../processRunner.ts";
 import { helperKeyPath, listenGatewayHelper } from "./gatewayHelper.ts";

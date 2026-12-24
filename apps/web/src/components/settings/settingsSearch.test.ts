@@ -83,24 +83,9 @@ describe("searchSettings", () => {
     }
   });
 
-  it("always shows the Tools page in nav and search regardless of the Labs MCP gateway flag", () => {
-    for (const enabled of [false, true]) {
-      const navPaths = settingsNavGroups(false, enabled).flatMap((group) => group.paths);
-      const searchPaths = searchSettings(
-        "mcp",
-        filterAvailableSettingsSearchItems({
-          hasCloudPublicConfig: false,
-          hasEnvironment: true,
-          hasProviderSettingsEnvironment: true,
-          canManageLocalBackend: false,
-          isWslSettingsRowVisible: false,
-          hasThreadAutoSettlement: false,
-          hasMcpGatewayEnvironment: enabled,
-        }),
-      ).map((item) => item.to);
-      expect(navPaths.includes("/settings/tools")).toBe(true);
-      expect(searchPaths.includes("/settings/tools")).toBe(true);
-    }
+  it("always shows the Tools page in nav and search", () => {
+    expect(settingsNavGroups(false).flatMap((group) => group.paths)).toContain("/settings/tools");
+    expect(searchSettings("mcp").map((item) => item.to)).toContain("/settings/tools");
   });
 
   it("finds settings by the section heading they sit under", () => {
@@ -115,6 +100,7 @@ describe("searchSettings", () => {
     expect(ids("confirmations")).toEqual(
       expect.arrayContaining(["unpin-confirmation", "terminal-close-confirmation"]),
     );
+    expect(ids("opening threads")).toEqual(["open-threads-at-last-user-message"]);
   });
 
   it("matches query words across fields and ranks the strongest result first", () => {
@@ -203,7 +189,6 @@ describe("searchSettings", () => {
       hasAgentFeedbackEnvironment: true,
       hasTextGeneratorsEnvironment: true,
       hasSecretProvidersEnvironment: true,
-      hasMcpGatewayEnvironment: true,
     }).filter((item) => item.to === "/settings/labs");
 
     const blockedInAllScope = labsItems

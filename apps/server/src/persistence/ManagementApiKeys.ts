@@ -6,7 +6,7 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as SqlSchema from "effect/sql/SqlSchema";
 
-import { ManagementApiKeyId, ManagementApiKeyScopes } from "@t3tools/contracts";
+import { ManagementApiKeyId, ManagementApiKeyScopes } from "@t3tools/contracts/managementApiKeys";
 
 import {
   type ManagementApiKeyRepositoryError,

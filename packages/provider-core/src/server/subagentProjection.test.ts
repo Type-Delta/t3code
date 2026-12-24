@@ -1,5 +1,5 @@
 import * as DateTime from "effect/DateTime";
-import { RunId } from "@t3tools/contracts";
+import { RunId } from "@t3tools/contracts/baseSchemas";
 import { describe, expect, it } from "vite-plus/test";
 
 import { delegatedTaskCurrentRun } from "./subagentProjection.ts";

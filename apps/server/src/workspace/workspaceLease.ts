@@ -21,15 +21,21 @@ interface Holder {
 
 const holders = new Set<Holder>();
 
+/** Resolves links on the nearest existing ancestor, so a removed checkout keeps one key. */
 const canonicalPath = (cwd: string): string => {
-  const resolved = NodePath.resolve(cwd);
-  let ancestor = resolved;
-  for (;;) {
+  let candidate = cwd;
+  const missing: Array<string> = [];
+  for (let links = 0; links <= 40;) {
     try {
-      return NodePath.join(
-        NodeFS.realpathSync.native(ancestor),
-        NodePath.relative(ancestor, resolved),
-      );
+      const ancestor = NodeFS.realpathSync.native(candidate);
+      // After missing/.. the next component may be a link. Resolve it before any later "..".
+      const up = missing.indexOf("..");
+      const rest = up < 0 ? [] : missing.splice(up + 1);
+      const resolved = NodePath.resolve(ancestor, ...missing);
+      if (rest.length === 0) return resolved;
+      candidate = [resolved, ...rest].join(NodePath.sep);
+      missing.length = 0;
+      continue;
     } catch (cause) {
       if (
         !(cause instanceof Error) ||
@@ -37,11 +43,26 @@ const canonicalPath = (cwd: string): string => {
         (cause.code !== "ENOENT" && cause.code !== "ENOTDIR")
       )
         throw cause;
-      const parent = NodePath.dirname(ancestor);
-      if (parent === ancestor) throw cause;
-      ancestor = parent;
+    }
+    const linkPath = candidate.replace(NodePath.sep === "/" ? /\/+$/ : /[/\\]+$/, "");
+    const parent = NodePath.dirname(linkPath);
+    if (!linkPath || parent === linkPath) break;
+    let target: string | undefined;
+    try {
+      target = NodeFS.readlinkSync(linkPath);
+    } catch {
+      target = undefined;
+    }
+    if (target === undefined) {
+      missing.unshift(NodePath.basename(linkPath));
+      candidate = parent;
+    } else {
+      links += 1;
+      // The filesystem follows links before interpreting any ".." components.
+      candidate = NodePath.isAbsolute(target) ? target : `${parent}${NodePath.sep}${target}`;
     }
   }
+  return NodePath.resolve(cwd);
 };
 const inside = (parent: string, child: string) => {
   const relative = NodePath.relative(parent, child);
@@ -129,11 +150,24 @@ const checkoutLease = makeKeyedLease();
 const terminalLease = makeKeyedLease();
 const turnStartLease = makeKeyedLease();
 
+// Aliases can name the same non-reentrant lease, and projects can list checkouts in opposite orders.
+export const withTurnStartLeases = <A, E, R>(
+  roots: ReadonlyArray<string>,
+  effect: Effect.Effect<A, E, R>,
+): Effect.Effect<A, E, R> =>
+  Effect.suspend(() => {
+    const keys = [...new Set(roots.map(canonicalPath))].sort();
+    return withWorkspaceLease(
+      keys,
+      keys.reduceRight((next, key) => turnStartLease(key, EXCLUSIVE, next), effect),
+      "shared",
+    );
+  });
+
 export const withTurnStartLease = <A, E, R>(
   cwd: string,
   effect: Effect.Effect<A, E, R>,
-): Effect.Effect<A, E, R> =>
-  withWorkspaceLease(cwd, turnStartLease(cwd, EXCLUSIVE, effect), "shared");
+): Effect.Effect<A, E, R> => withTurnStartLeases([cwd], effect);
 
 export type WithLocalChanges = <A, E, R>(effect: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>;
 

@@ -9,7 +9,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Result from "effect/Result";
-import { ExitCode } from "effect/process/ChildProcessSpawner";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as ProcessRunner from "../../processRunner.ts";
@@ -28,7 +28,7 @@ import { posixOwnership } from "./testing.ts";
 const output = (stdout = "", code = 0, stderr = "") => ({
   stdout,
   stderr,
-  code: ExitCode(code),
+  code: ChildProcessSpawner.ExitCode(code),
   timedOut: false,
   stdoutTruncated: false,
   stderrTruncated: false,

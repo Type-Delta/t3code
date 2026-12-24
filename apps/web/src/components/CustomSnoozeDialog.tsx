@@ -143,6 +143,7 @@ export function CustomSnoozeDialog({ kind }: { kind: CustomSnoozeKind }) {
                           }
                         >
                           {date.toLocaleDateString(locale, {
+                            calendar: "gregory",
                             month: "short",
                             day: "numeric",
                             year: "numeric",

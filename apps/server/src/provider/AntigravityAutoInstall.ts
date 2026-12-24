@@ -1,11 +1,10 @@
+import { ProviderDriverKind, type ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import {
   AntigravitySettings,
-  isSecretReference,
-  ProviderDriverKind,
   resolveProviderInstanceEnabled,
-  type ProviderInstanceId,
   type AntigravitySettings as AntigravityConfig,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/settings";
+import { isSecretReference } from "@t3tools/contracts/settingsSecretValue";
 import * as SecretResolver from "@t3tools/secret-provider-core/server/SecretResolver";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";

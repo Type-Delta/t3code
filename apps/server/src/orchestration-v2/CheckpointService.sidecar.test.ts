@@ -10,8 +10,8 @@ import {
   ProviderThreadId,
   RunId,
   ThreadId,
-  type OrchestrationV2CheckpointScope,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/baseSchemas";
+import type { OrchestrationV2CheckpointScope } from "@t3tools/contracts/orchestrationV2";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";

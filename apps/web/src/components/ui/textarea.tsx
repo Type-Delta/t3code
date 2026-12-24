@@ -51,6 +51,7 @@ function Textarea({
                   }
             }
             data-slot="textarea"
+            dir="auto"
             rows={rows}
             {...mergeProps(defaultProps, props)}
           />

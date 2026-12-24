@@ -1,14 +1,12 @@
+import type { McpServers, ToolsInventoryProvider } from "@t3tools/contracts/agentTools";
 import {
   AuthOrchestrationOperateScope,
   AuthProvidersManageScope,
   AuthSettingsWriteScope,
-  type McpServers,
-  type ProjectSettingsOverrides,
-  ProviderInstanceId,
-  type ServerProvider,
-  type ServerProviderSkill,
-  type ToolsInventoryProvider,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/auth";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { ServerProvider, ServerProviderSkill } from "@t3tools/contracts/server";
+import type { ProjectSettingsOverrides } from "@t3tools/contracts/settings";
 import { describe, expect, it } from "vite-plus/test";
 
 import {

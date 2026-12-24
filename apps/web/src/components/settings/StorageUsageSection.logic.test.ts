@@ -1,4 +1,4 @@
-import type { StorageUsage } from "@t3tools/contracts";
+import type { StorageUsage } from "@t3tools/contracts/settings";
 import { describe, expect, it } from "vite-plus/test";
 
 import {

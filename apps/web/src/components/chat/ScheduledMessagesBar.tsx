@@ -1,7 +1,8 @@
 import { useEffect, useRef } from "react";
 import { part, plural, T, useGT } from "gt-react";
 import { AlertCircleIcon, ArrowUpIcon, ClockIcon, XIcon } from "lucide-react";
-import type { EnvironmentId, ScheduledMessage, ThreadId } from "@t3tools/contracts";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ScheduledMessage } from "@t3tools/contracts/scheduledMessage";
 import type { TimestampFormat } from "@t3tools/contracts/settings";
 import { isAttachmentOnlyBootstrapPrompt } from "@t3tools/shared/composerContextReferences";
 import { composerFileLinksToPlainText } from "@t3tools/shared/composerInlineTokens";

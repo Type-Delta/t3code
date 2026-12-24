@@ -3,14 +3,16 @@ import {
   CheckpointRef,
   CheckpointScopeId,
   NodeId,
-  OrchestrationV2Checkpoint,
-  OrchestrationV2CheckpointScope,
-  type OrchestrationV2AppThread,
   type ProjectId,
   ProviderThreadId,
   RunId,
   ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/baseSchemas";
+import {
+  OrchestrationV2Checkpoint,
+  OrchestrationV2CheckpointScope,
+  type OrchestrationV2AppThread,
+} from "@t3tools/contracts/orchestrationV2";
 import * as Cache from "effect/Cache";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
@@ -963,6 +965,7 @@ export const layer: Layer.Layer<
           readonly folder: Omit<CheckpointStore.RestoreCheckpointInput, "fallbackToHead">;
           readonly target: RestoreTarget;
           readonly reused: boolean;
+          readonly putIndexBack: Effect.Effect<void>;
           applied: boolean;
         }> = [];
         const unrecovered = new Set<CheckpointRef>();
@@ -982,8 +985,11 @@ export const layer: Layer.Layer<
               });
               const snapshot = { ...folder, checkpointRef };
               const reused = yield* checkpointStore.hasCheckpointRef(snapshot);
+              const putIndexBack = reused
+                ? Effect.void
+                : yield* checkpointStore.saveIndex(folder.cwd);
               if (!reused) yield* checkpointStore.captureCheckpoint(snapshot);
-              return { folder: snapshot, reused };
+              return { folder: snapshot, reused, putIndexBack };
             }).pipe(Effect.catch((cause) => restoreFailure(target, cause)));
             snapshots.push({ ...snapshot, target, applied: false });
             yield* checkpointStore
@@ -1007,14 +1013,18 @@ export const layer: Layer.Layer<
           Effect.onError(() =>
             Effect.forEach(
               snapshots.toReversed().filter((snapshot) => snapshot.applied),
-              ({ folder }) =>
-                checkpointStore.restoreCheckpoint(folder).pipe(
-                  Effect.filterOrFail(Boolean, () => "Pre-restore snapshot is unavailable."),
+              (snapshot) =>
+                checkpointStore.restoreCheckpoint(snapshot.folder).pipe(
+                  Effect.flatMap((restored) =>
+                    restored
+                      ? snapshot.putIndexBack
+                      : Effect.fail("Pre-restore snapshot is unavailable."),
+                  ),
                   Effect.catchCause((cause) => {
-                    unrecovered.add(folder.checkpointRef);
+                    unrecovered.add(snapshot.folder.checkpointRef);
                     return Effect.logWarning("A failed rewind left a folder partly restored", {
-                      cwd: folder.cwd,
-                      preRewindRef: folder.checkpointRef,
+                      cwd: snapshot.folder.cwd,
+                      preRewindRef: snapshot.folder.checkpointRef,
                       cause,
                     });
                   }),

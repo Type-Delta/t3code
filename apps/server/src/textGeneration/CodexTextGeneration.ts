@@ -5,14 +5,12 @@ import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
-import { ChildProcessSpawner } from "effect/process";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
-import {
-  type CodexSettings,
-  DEFAULT_TEXT_GENERATION_REASONING_EFFORT,
-  type ServerProvider,
-  TextGenerationError,
-} from "@t3tools/contracts";
+import { TextGenerationError } from "@t3tools/contracts/git";
+import { DEFAULT_TEXT_GENERATION_REASONING_EFFORT } from "@t3tools/contracts/model";
+import type { ServerProvider } from "@t3tools/contracts/server";
+import type { CodexSettings } from "@t3tools/contracts/settings";
 import { spawnProviderProcess } from "@t3tools/provider-core/server/executableRecovery";
 import { compareSemverVersions, parseSemver } from "@t3tools/shared/semver";
 
@@ -100,7 +98,7 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
   }),
   resolveRuntime?: Effect.Effect<
     import("../provider/CodexManagedRuntime.ts").CodexEffectiveRuntime,
-    import("@t3tools/contracts").ProviderSetupError,
+    import("@t3tools/contracts/providerSetup").ProviderSetupError,
     Scope.Scope
   >,
   supportsHostedWebSearch?: (model: string) => boolean | undefined,

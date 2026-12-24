@@ -1,15 +1,13 @@
 import { useAtomValue } from "@effect/atom-react";
+import type { McpServerProjectOverrides, NativeMcpServer } from "@t3tools/contracts/agentTools";
 import {
   AuthOrchestrationOperateScope,
   AuthProvidersManageScope,
   AuthSettingsWriteScope,
-  type EnvironmentId,
-  type McpServerProjectOverrides,
-  type NativeMcpServer,
-  type ProjectId,
-  type ProviderInstanceId,
-  type ServerSettingsPatch,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/auth";
+import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
+import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { ServerSettingsPatch } from "@t3tools/contracts/settings";
 import { ChevronRightIcon, PlusIcon } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { T, useGT, Var } from "gt-react";

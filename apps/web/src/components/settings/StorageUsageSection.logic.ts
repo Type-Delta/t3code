@@ -1,4 +1,4 @@
-import type { StorageUsage, StorageUsageCategoryId } from "@t3tools/contracts";
+import type { StorageUsage, StorageUsageCategoryId } from "@t3tools/contracts/settings";
 
 import { mSource, msg } from "gt-react";
 

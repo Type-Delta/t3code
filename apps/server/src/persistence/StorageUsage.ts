@@ -2,7 +2,7 @@ import {
   StorageUsageError,
   type StorageUsage as StorageUsageResult,
   type StorageUsageCategoryId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/settings";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";

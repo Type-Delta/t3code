@@ -6,8 +6,8 @@ import type {
   ServerTraceDiagnosticsResult,
   ServerTraceDiagnosticsSpanOccurrence,
   ServerTraceDiagnosticsSpanSummary,
-} from "@t3tools/contracts";
-import { WsRpcGroup, WS_METHODS } from "@t3tools/contracts";
+} from "@t3tools/contracts/server";
+import { WS_METHODS } from "@t3tools/contracts/rpc";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -16,9 +16,10 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as PlatformError from "effect/PlatformError";
 import * as Result from "effect/Result";
-import * as RpcSchema from "effect/rpc/RpcSchema";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
+
+import { STREAMING_RPC_METHODS } from "../observability/RpcInstrumentation.ts";
 
 interface TraceEventLike {
   readonly name?: unknown;
@@ -64,12 +65,6 @@ const DEFAULT_SLOW_SPAN_THRESHOLD_MS = 1_000;
 const TOP_LIMIT = 10;
 const RECENT_LIMIT = 20;
 
-const STREAMING_RPC_METHODS: ReadonlySet<string> = new Set(
-  [...WsRpcGroup.requests.values()]
-    .filter((rpc) => RpcSchema.isStreamSchema(rpc.successSchema))
-    .map((rpc) => rpc._tag),
-);
-
 const EXPECTED_LONG_RUNNING_RPC_METHODS: ReadonlySet<string> = new Set([
   WS_METHODS.serverGetStorageUsage,
 ]);
@@ -102,12 +97,28 @@ function toNumberValue(value: unknown): number | null {
   return typeof value === "number" && Number.isFinite(value) ? value : null;
 }
 
-function unixNanoToDateTime(value: unknown): DateTime.Utc | null {
+const MAX_DATE_MILLIS = 8_640_000_000_000_000;
+// 21 digits keep the millisecond prefix exact and below MAX_DATE_MILLIS.
+const MAX_FAST_NANO_DIGITS = 21;
+
+/** Epoch milliseconds of a unix-nano string, truncated toward zero, or null if it is not a valid date. */
+function unixNanoToEpochMillis(value: unknown): number | null {
   const text = toStringValue(value);
   if (!text) return null;
+  if (text.length <= MAX_FAST_NANO_DIGITS) {
+    const millisDigits = text.length - 6;
+    let millis = 0;
+    let index = 0;
+    for (; index < text.length; index += 1) {
+      const digit = text.charCodeAt(index) - 48;
+      if (digit < 0 || digit > 9) break;
+      if (index < millisDigits) millis = millis * 10 + digit;
+    }
+    if (index === text.length) return millis;
+  }
   try {
     const millis = Number(BigInt(text) / 1_000_000n);
-    return Option.getOrNull(DateTime.make(millis));
+    return Math.abs(millis) <= MAX_DATE_MILLIS ? millis : null;
   } catch {
     return null;
   }
@@ -208,8 +219,8 @@ export function makeTraceDiagnosticsAggregator(
   let failureCount = 0;
   let interruptionCount = 0;
   let slowSpanCount = 0;
-  let firstSpanAt: DateTime.Utc | null = null;
-  let lastSpanAt: DateTime.Utc | null = null;
+  let firstSpanAtMs: number | null = null;
+  let lastSpanAtMs: number | null = null;
 
   const spansByName = new Map<
     string,
@@ -241,21 +252,23 @@ export function makeTraceDiagnosticsAggregator(
     const traceId = toStringValue(parsed.traceId);
     const spanId = toStringValue(parsed.spanId);
     const durationMs = toNumberValue(parsed.durationMs);
-    const endedAt = unixNanoToDateTime(parsed.endTimeUnixNano);
-    const startedAt = unixNanoToDateTime(parsed.startTimeUnixNano);
+    const endedAtMs = unixNanoToEpochMillis(parsed.endTimeUnixNano);
 
-    if (!name || !traceId || !spanId || durationMs === null || !endedAt) {
+    if (!name || !traceId || !spanId || durationMs === null || endedAtMs === null) {
       parseErrorCount += 1;
       return;
     }
 
     recordCount += 1;
-    firstSpanAt =
-      startedAt && (firstSpanAt === null || DateTime.isLessThan(startedAt, firstSpanAt))
-        ? startedAt
-        : firstSpanAt;
-    lastSpanAt =
-      lastSpanAt === null || DateTime.isGreaterThan(endedAt, lastSpanAt) ? endedAt : lastSpanAt;
+    const startedAtMs = unixNanoToEpochMillis(parsed.startTimeUnixNano);
+    if (startedAtMs !== null && (firstSpanAtMs === null || startedAtMs < firstSpanAtMs)) {
+      firstSpanAtMs = startedAtMs;
+    }
+    if (lastSpanAtMs === null || endedAtMs > lastSpanAtMs) {
+      lastSpanAtMs = endedAtMs;
+    }
+    // Most rows only feed counters, so their end date is built on first use.
+    let endedAt: DateTime.Utc | null = null;
 
     const exitTag = readExitTag(parsed.exit);
     const status = isRecordObject(parsed.status) ? parsed.status : {};
@@ -280,7 +293,6 @@ export function makeTraceDiagnosticsAggregator(
     if (isFailure) spanSummary.failureCount += 1;
     spansByName.set(name, spanSummary);
 
-    const spanItem = { name, durationMs, endedAt, traceId, spanId };
     const rpcMethod = toStringValue(attributes["rpc.method"]) ?? "";
     // A subscription's span lasts until the client unsubscribes, so its duration is not latency.
     const isClosedSubscription = isInterrupted && STREAMING_RPC_METHODS.has(rpcMethod);
@@ -292,19 +304,36 @@ export function makeTraceDiagnosticsAggregator(
       if (durationMs >= slowSpanThresholdMs) {
         slowSpanCount += 1;
       }
-      insertBounded(slowestSpans, spanItem, TOP_LIMIT, slowestFirst);
+      if (
+        slowestSpans.length < TOP_LIMIT ||
+        durationMs > slowestSpans[slowestSpans.length - 1]!.durationMs
+      ) {
+        endedAt ??= DateTime.makeUnsafe(endedAtMs);
+        insertBounded(
+          slowestSpans,
+          { name, durationMs, endedAt, traceId, spanId },
+          TOP_LIMIT,
+          slowestFirst,
+        );
+      }
     }
 
     if (isFailure) {
+      endedAt ??= DateTime.makeUnsafe(endedAtMs);
       const cause =
         exitTag === "Failure"
           ? readExitCause(parsed.exit)
           : (toStringValue(status.message)?.trim() ?? "Failure");
-      insertBounded(latestFailures, { ...spanItem, cause }, RECENT_LIMIT, latestEndedFirst);
+      insertBounded(
+        latestFailures,
+        { name, durationMs, endedAt, traceId, spanId, cause },
+        RECENT_LIMIT,
+        latestEndedFirst,
+      );
 
       const failureKey = `${name}\0${cause}`;
       const existing = failuresByKey.get(failureKey);
-      const isLatestFailure = !existing || DateTime.isGreaterThan(endedAt, existing.lastSeenAt);
+      const isLatestFailure = !existing || endedAtMs > DateTime.toEpochMillis(existing.lastSeenAt);
       failuresByKey.set(failureKey, {
         name,
         cause,
@@ -333,7 +362,11 @@ export function makeTraceDiagnosticsAggregator(
           continue;
         }
 
-        const seenAt = unixNanoToDateTime(rawEvent.timeUnixNano) ?? endedAt;
+        const seenAtMs = unixNanoToEpochMillis(rawEvent.timeUnixNano);
+        const seenAt =
+          seenAtMs === null
+            ? (endedAt ??= DateTime.makeUnsafe(endedAtMs))
+            : DateTime.makeUnsafe(seenAtMs);
         const message = toStringValue(rawEvent.name)?.trim() ?? "Log event";
         insertBounded(
           latestWarningAndErrorLogs,
@@ -372,8 +405,10 @@ export function makeTraceDiagnosticsAggregator(
       readAt: input.readAt,
       recordCount,
       parseErrorCount,
-      firstSpanAt: Option.fromNullishOr(firstSpanAt),
-      lastSpanAt: Option.fromNullishOr(lastSpanAt),
+      firstSpanAt:
+        firstSpanAtMs === null ? Option.none() : Option.some(DateTime.makeUnsafe(firstSpanAtMs)),
+      lastSpanAt:
+        lastSpanAtMs === null ? Option.none() : Option.some(DateTime.makeUnsafe(lastSpanAtMs)),
       failureCount,
       interruptionCount,
       slowSpanThresholdMs,

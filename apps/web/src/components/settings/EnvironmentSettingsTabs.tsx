@@ -1,5 +1,6 @@
 import { connectionStatusTitle } from "@t3tools/client-runtime/connection";
-import { resolveEnvironmentMachineKind, type EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { resolveEnvironmentMachineKind } from "@t3tools/contracts/server";
 import { mSource, msg, useGT, useMessages } from "gt-react";
 import { isDesktopLocalConnectionTarget } from "~/connection/desktopLocal";
 

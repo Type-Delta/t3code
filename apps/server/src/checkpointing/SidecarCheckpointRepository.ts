@@ -9,12 +9,12 @@ import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 
+import { CheckpointRef } from "@t3tools/contracts/baseSchemas";
 import {
-  CheckpointRef,
   VcsProcessExitError,
   VcsUnsupportedOperationError,
   type VcsError,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/vcs";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";

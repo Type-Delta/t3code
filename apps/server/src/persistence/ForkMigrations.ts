@@ -2,9 +2,9 @@
 import * as NodeCrypto from "node:crypto";
 
 import * as Effect from "effect/Effect";
-import type { SchemaError } from "effect/Schema";
+import type * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
-import type { SqlError } from "effect/sql/SqlError";
+import type * as SqlError from "effect/sql/SqlError";
 
 import CheckpointDurableState from "./Migrations/036_CheckpointDurableState.ts";
 import CheckpointLegacyMigration from "./Migrations/037_CheckpointLegacyMigration.ts";
@@ -176,7 +176,11 @@ type MigrationEntry = readonly [
   number,
   string,
   () => Promise<{
-    readonly default: Effect.Effect<unknown, SqlError | SchemaError, SqlClient.SqlClient>;
+    readonly default: Effect.Effect<
+      unknown,
+      SqlError.SqlError | Schema.SchemaError,
+      SqlClient.SqlClient
+    >;
   }>,
 ];
 type MigrationRow = {

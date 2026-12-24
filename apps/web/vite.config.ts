@@ -170,16 +170,7 @@ const browserTestProject = {
       "@pierre/diffs/worker",
       "@pierre/trees/react",
       "@tiptap/core",
-      "@tiptap/extension-blockquote",
-      "@tiptap/extension-bold",
-      "@tiptap/extension-code-block",
-      "@tiptap/extension-code",
-      "@tiptap/extension-heading",
-      "@tiptap/extension-horizontal-rule",
-      "@tiptap/extension-italic",
       "@tiptap/extension-list",
-      "@tiptap/extension-strike",
-      "@tiptap/extension-task-item",
       "@tiptap/extension-task-list",
       "@tiptap/pm/commands",
       "@tiptap/pm/history",
@@ -474,7 +465,21 @@ export default defineConfig(({ command, mode }) => {
       : pkg.version);
   return {
     run: {
-      tasks: {},
+      tasks: {
+        test: {
+          command: "vp test run --passWithNoTests --project unit --project browser",
+          cache: {
+            // Vitest reads and rewrites these caches while running otherwise unchanged tests.
+            input: [
+              { auto: true },
+              "!**/node_modules/.vite/**",
+              "!**/node_modules/.vitest-cache/**",
+            ],
+            output: [],
+            untrackedEnv: ["GITHUB_ACTIONS", "GITHUB_STEP_SUMMARY"],
+          },
+        },
+      },
     },
     assetsInclude: ["**/*.wasm"],
     plugins: [

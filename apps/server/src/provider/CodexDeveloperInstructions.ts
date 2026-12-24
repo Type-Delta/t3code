@@ -1,5 +1,6 @@
-import type { AgentFeedbackMode, RuntimeMode } from "@t3tools/contracts";
-import type { V2TurnStartParams__AdditionalContextEntry } from "effect-codex-app-server/schema";
+import type { RuntimeMode } from "@t3tools/contracts/providerPolicy";
+import type { AgentFeedbackMode } from "@t3tools/contracts/settings";
+import type { V2AdditionalContextEntry } from "effect-codex-app-server/schema";
 import { buildRuntimeInstructions } from "@t3tools/provider-core/server/runtimeInstructions";
 
 import {
@@ -21,7 +22,7 @@ export const CODEX_FULL_ACCESS_CONTEXT = {
 - For an explicit policy or access denial, respect the restriction. Do not disguise a rejected operation with reordered flags, another executable, a script, or a different execution channel. If no permitted approach works, report the concrete blocker.
 Do not repeat the same rejected request. Always honor an explicit user refusal or cancellation.`,
   },
-} satisfies Record<string, V2TurnStartParams__AdditionalContextEntry>;
+} satisfies Record<string, V2AdditionalContextEntry>;
 
 /** Keep transient provider failures from being mistaken for completed work. */
 export const CODEX_PROVIDER_RECOVERY_CONTEXT = {
@@ -33,7 +34,7 @@ T3 Code may automatically continue the same turn. Let that continuation finish b
 
 A 429 or explicit quota-limit response is different from transient overload. Do not loop on it. Preserve the work and report the limit and reset time when the provider supplies one. If T3 reports that continuation is exhausted or the failure is non-retryable, explain what completed and the exact remaining blocker without claiming the task finished.`,
   },
-} satisfies Record<string, V2TurnStartParams__AdditionalContextEntry>;
+} satisfies Record<string, V2AdditionalContextEntry>;
 
 /** Some Codex models end turns early with a plan or an unresolved error instead of finishing. */
 export const CODEX_TASK_PERSISTENCE_CONTEXT = {
@@ -45,7 +46,7 @@ When a command, test, build, or tool fails, read the error, find the cause, and 
 
 End the turn only when the work is done and verified, the user asked you to stop or wait, or a real blocker remains that only the user can resolve, such as missing credentials, a decision outside the request, or a denied permission. In that case, state what is done, what remains, and the exact blocker. Never claim success for work you did not finish.`,
   },
-} satisfies Record<string, V2TurnStartParams__AdditionalContextEntry>;
+} satisfies Record<string, V2AdditionalContextEntry>;
 
 const T3_CODE_THREAD_TOOL_INSTRUCTIONS = `
 
@@ -88,7 +89,7 @@ export interface CodexRuntimeInfo {
 export function buildCodexAdditionalContext(
   runtime: CodexRuntimeInfo,
   toolsAvailable: boolean | T3CodeToolAvailability = true,
-): Record<string, V2TurnStartParams__AdditionalContextEntry> {
+): Record<string, V2AdditionalContextEntry> {
   const availability = normalizeAvailability(toolsAvailable);
   const tools = toolInstructions(availability);
   // Split values to fit per-entry caps; number keys because Codex emits them in key order.

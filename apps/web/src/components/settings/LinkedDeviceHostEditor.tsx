@@ -1,7 +1,9 @@
 import { useAtomValue } from "@effect/atom-react";
-import type { EnvironmentId, LinkedDeviceHostConfig, PeerLinkSummary } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { LinkedDeviceHostConfig } from "@t3tools/contracts/device";
+import type { PeerLinkSummary } from "@t3tools/contracts/peerLink";
 import * as Option from "effect/Option";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { T, useGT } from "gt-react";
 import { useState } from "react";
 

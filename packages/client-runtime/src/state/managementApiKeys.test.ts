@@ -1,4 +1,5 @@
-import { EnvironmentId, ManagementApiKeyId } from "@t3tools/contracts";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { ManagementApiKeyId } from "@t3tools/contracts/managementApiKeys";
 import { describe, expect, it } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";

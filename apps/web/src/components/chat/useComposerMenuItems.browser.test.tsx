@@ -1,5 +1,5 @@
 import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
-import { ProviderDriverKind } from "@t3tools/contracts";
+import { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
 import { useState } from "react";
 import { expect, it, vi } from "vite-plus/test";
 
@@ -40,6 +40,7 @@ vi.mock(import("../../state/pullRequests"), () => ({
     error: null,
     isPending: false,
     failed: [],
+    awaitingFirstAnswer: false,
     observations: [],
     refresh: () => {},
     retry: () => {},
@@ -111,6 +112,7 @@ function OpenCheckpointMenu() {
   const menu = useComposerMenuItems({
     composerTrigger: { kind: "slash-command", query: "undo", rangeStart: 0, rangeEnd: 5 },
     slashCommandAtPromptStart: true,
+    secretAvailable: false,
     environmentId: thread.environmentId,
     linkedEnvironments: new Map(),
     questionAttachmentTarget: null,
@@ -142,6 +144,8 @@ function OpenCheckpointMenu() {
         isLoading={menu.isLoading}
         triggerKind="slash-command"
         activeItemId="slash:undo"
+        composerFormRef={{ current: null }}
+        onDismiss={() => {}}
         onHighlightedItemChange={() => {}}
         onSelect={() => {}}
       />

@@ -1,8 +1,12 @@
-import type { ProviderDriverKind, ProviderReplayTranscript } from "@t3tools/contracts";
+import type { ProviderReplayTranscript } from "@t3tools/contracts/orchestrationV2";
+import type { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
 
 import { CODEX_FULL_ACCESS_CONTEXT } from "../src/provider/CodexDeveloperInstructions.ts";
 
-import { buildRuntimeInstructions } from "@t3tools/provider-core/server/runtimeInstructions";
+import {
+  buildRuntimeInstructions,
+  PULL_REQUEST_LINKING_INSTRUCTIONS,
+} from "@t3tools/provider-core/server/runtimeInstructions";
 
 export function materializeReplayTranscriptRuntimeInstructions(
   transcript: ProviderReplayTranscript,
@@ -29,6 +33,33 @@ export function materializeReplayTranscriptRuntimeInstructions(
                 ...CODEX_FULL_ACCESS_CONTEXT,
               },
             },
+          },
+        };
+      }),
+    };
+  }
+  if (runtime.driver === "muse") {
+    return {
+      ...transcript,
+      entries: transcript.entries.map((entry) => {
+        if (entry.type !== "expect_outbound" || !isRecord(entry.frame)) return entry;
+        const { frame } = entry;
+        if (frame.method !== "turn/start" || !isRecord(frame.params)) return entry;
+        const { input } = frame.params;
+        if (!Array.isArray(input)) return entry;
+        const [notes, ...prompt]: ReadonlyArray<unknown> = input;
+        const text = promptPartText(notes);
+        if (text === undefined || !isRecord(notes)) return entry;
+        // Recordings keep the upstream wording of the pull request notes.
+        const current = text.replace(
+          /<pull_request_linking>[\s\S]*?<\/pull_request_linking>/,
+          () => PULL_REQUEST_LINKING_INSTRUCTIONS,
+        );
+        return {
+          ...entry,
+          frame: {
+            ...frame,
+            params: { ...frame.params, input: [{ ...notes, text: current }, ...prompt] },
           },
         };
       }),

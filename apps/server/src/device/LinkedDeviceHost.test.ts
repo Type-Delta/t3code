@@ -4,13 +4,9 @@ import * as NodeHttp from "node:http";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
 import { expect, it } from "@effect/vitest";
-import {
-  type DeviceHostId,
-  EnvironmentId,
-  PEER_LINK_DEVICES_ROUTE_PREFIX,
-  type PeerLink,
-  PeerLinkError,
-} from "@t3tools/contracts";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { type DeviceHostId, PEER_LINK_DEVICES_ROUTE_PREFIX } from "@t3tools/contracts/device";
+import { type PeerLink, PeerLinkError } from "@t3tools/contracts/peerLink";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";

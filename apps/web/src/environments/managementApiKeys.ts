@@ -1,15 +1,16 @@
-import {
-  EnvironmentHttpCommonError,
-  type ManagementApiKey,
-  type ManagementApiKeyCreateRequest,
-  type ManagementApiKeyId,
-  type ManagementApiKeyScope,
-} from "@t3tools/contracts";
+import { EnvironmentHttpCommonError } from "@t3tools/contracts/environmentHttp";
+import type {
+  ManagementApiKey,
+  ManagementApiKeyCreateRequest,
+  ManagementApiKeyId,
+  ManagementApiKeyScope,
+} from "@t3tools/contracts/managementApiKeys";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
-import { HttpClient, HttpClientError } from "effect/http";
-import { AtomRegistry } from "effect/reactivity";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientError from "effect/http/HttpClientError";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 
 import {
   createEnvironmentManagementApiKey as createAdapterManagementApiKey,

@@ -1,5 +1,6 @@
 import { fakeTimers, stubGlobal } from "../../test/render";
-import { Atom, AtomRegistry } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import type { AnyRouter } from "@tanstack/react-router";
 import type { ClientSettings } from "@t3tools/contracts/settings";
 import * as DateTime from "effect/DateTime";
@@ -509,7 +510,11 @@ describe("thread notifications", () => {
     await using screen = await setup();
     const { render, complete } = screen;
     const revealWindow = vi.fn(() => Promise.resolve());
-    vi.stubGlobal("desktopBridge", { revealWindow, onNotificationBadgeClear: () => () => {} });
+    vi.stubGlobal("desktopBridge", {
+      getClientPlatform: () => "linux",
+      revealWindow,
+      onNotificationBadgeClear: () => () => {},
+    });
     state.mode = "notifications";
     state.focused = false;
     await render();

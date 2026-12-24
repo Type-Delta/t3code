@@ -1,7 +1,10 @@
+import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
+import * as FileSystem from "effect/FileSystem";
 
 import {
   withGitActionLease,
@@ -66,4 +69,27 @@ it.effect.each<{
     yield* Fiber.join(request);
     assert.isTrue(yield* Deferred.isDone(entered));
   }),
+);
+
+it.effect.skipIf(HostProcess.Platform.defaultValue() === "win32")(
+  "a link to a removed checkout shares the checkout's lease",
+  () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const root = yield* fs.makeTempDirectoryScoped({ prefix: "t3-lease-link-" });
+      yield* fs.symlink(`${root}/removed`, `${root}/alias`);
+      const release = yield* Deferred.make<void>();
+      const entered = yield* Deferred.make<void>();
+      const holder = yield* withWorkspaceLease(`${root}/removed`, Deferred.await(release)).pipe(
+        Effect.forkChild({ startImmediately: true }),
+      );
+      const request = yield* withWorkspaceLease(
+        `${root}/alias`,
+        Deferred.succeed(entered, undefined),
+      ).pipe(Effect.forkChild({ startImmediately: true }));
+      assert.isFalse(yield* Deferred.isDone(entered));
+      yield* Deferred.succeed(release, undefined);
+      yield* Fiber.join(holder);
+      yield* Fiber.join(request);
+    }).pipe(Effect.provide(NodeServices.layer)),
 );

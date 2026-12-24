@@ -2,14 +2,12 @@ import * as ByteSize from "effect/ByteSize";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
-import {
-  HttpClient,
-  HttpClientRequest,
-  HttpMethod,
-  HttpIncomingMessage,
-  HttpServerRequest,
-  HttpServerResponse,
-} from "effect/http";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientRequest from "effect/http/HttpClientRequest";
+import * as HttpMethod from "effect/http/HttpMethod";
+import * as HttpIncomingMessage from "effect/http/HttpIncomingMessage";
+import * as HttpServerRequest from "effect/http/HttpServerRequest";
+import * as HttpServerResponse from "effect/http/HttpServerResponse";
 
 class AgentDaemonAccessEndedError extends Schema.TaggedError<
   AgentDaemonAccessEndedError,

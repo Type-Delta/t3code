@@ -1,14 +1,15 @@
+import type { McpServers, ToolsInventoryProvider } from "@t3tools/contracts/agentTools";
+import type { AuthEnvironmentScope } from "@t3tools/contracts/auth";
+import type {
+  ServerProvider,
+  ServerProviderSkill,
+  ServerProviderSlashCommand,
+} from "@t3tools/contracts/server";
 import {
-  type AuthEnvironmentScope,
-  type McpServers,
   type ProjectSettingsOverrides,
   requiredScopesForServerSettingsPatch,
-  type ServerProvider,
-  type ServerProviderSkill,
-  type ServerProviderSlashCommand,
   type ServerSettingsPatch,
-  type ToolsInventoryProvider,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/settings";
 import { resolveProviderSkillSourceKind } from "@t3tools/client-runtime/providerSkills";
 import { foldSearchQuery, rankSearchItems, scoreSearchTerms } from "@t3tools/shared/paletteSearch";
 import { isAgentMcpServerOff, isSkillDisabled } from "@t3tools/shared/agentTools";

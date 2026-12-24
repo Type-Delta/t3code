@@ -1,7 +1,8 @@
 import { RegistryContext } from "@effect/atom-react";
-import { type AssetCreateUrlResult, EnvironmentId, ThreadId } from "@t3tools/contracts";
+import type { AssetCreateUrlResult } from "@t3tools/contracts/assets";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import * as Effect from "effect/Effect";
-import { AtomRegistry } from "effect/reactivity";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { type ReactNode } from "react";
 import { act, render as renderClient } from "../../test/render";
 import { expect, it, vi } from "vite-plus/test";

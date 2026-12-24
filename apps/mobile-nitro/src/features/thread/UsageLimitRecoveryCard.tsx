@@ -4,8 +4,9 @@ import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell
 import {
   limitRecoveryOwnsSnooze,
   limitRecoveryResetAt,
+  threadLimitNoticeResetAt,
 } from "@t3tools/client-runtime/state/thread-execution";
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
   CHATGPT_USAGE_LIMIT_CODE,
   CHATGPT_USAGE_URL,
@@ -19,10 +20,10 @@ import { Text, View } from "nitro-ui-renderer";
 import { m as mNow, useMessages } from "../../i18n/messages.ts";
 import { copyText, t3Platform } from "../../platform/native.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
-import { useDeadlinePassed } from "../../state/threadList.ts";
+import { useDeadlinePassed, useNowAfter } from "../../state/threadList.ts";
 import { threadEnvironment } from "../../state/threads.ts";
 import { Pressable } from "../../ui/Pressable.tsx";
-import { useTheme } from "../../ui/theme.ts";
+import { colorWithAlpha, useTheme } from "../../ui/theme.ts";
 import { ProviderIcon } from "../modelPicker/ProviderIcon.tsx";
 
 const formatResetDate = (iso: string) =>
@@ -60,15 +61,19 @@ function UsageLimitRecoveryCardContent(props: {
   const runId = thread.latestRun?.runId;
   const recovery = thread.limitRecovery;
   const providerResetAt = thread.runtime?.usageLimitResetAt ?? null;
-  // Without a provider reset, a retry time the user armed stands in for it.
-  const armedAt = limitRecoveryResetAt({ runId, resetAt: providerResetAt, recovery });
-  const resetPassed = useDeadlinePassed(armedAt === null ? null : Date.parse(armedAt));
-  const resetAt = limitRecoveryResetAt({
-    runId,
-    resetAt: providerResetAt,
-    recovery,
-    nowMs: resetPassed && armedAt !== null ? Date.parse(armedAt) : undefined,
-  });
+  const nowMs = useNowAfter(thread.snoozedUntil ? Date.parse(thread.snoozedUntil) : null);
+  const noticeResetAt = threadLimitNoticeResetAt(thread, nowMs);
+  const noticePassed = useDeadlinePassed(noticeResetAt === null ? null : Date.parse(noticeResetAt));
+  // A retry time the user armed after the provider's reset passed replaces that reset.
+  const resetAt =
+    noticeResetAt !== null && noticePassed
+      ? limitRecoveryResetAt({
+          runId,
+          resetAt: noticeResetAt,
+          recovery,
+          nowMs: Date.parse(noticeResetAt),
+        })
+      : noticeResetAt;
   const manualRetry = providerResetAt === null;
   const code = thread.runtime?.lastErrorCode;
   // OpenAI's partner guidelines specify the ChatGPT notice and its action.
@@ -79,7 +84,11 @@ function UsageLimitRecoveryCardContent(props: {
   const canSchedule =
     thread.settledOverride !== "settled" &&
     resetAt !== null &&
-    Date.parse(resetAt) > Date.parse(thread.latestRun?.completedAt ?? thread.updatedAt);
+    Date.parse(resetAt) >
+      Date.parse(
+        thread.latestRun?.completedAt ?? thread.latestRun?.requestedAt ?? thread.updatedAt,
+      );
+  const resetPassed = useDeadlinePassed(resetAt === null ? null : Date.parse(resetAt));
   const scheduled =
     recovery?.runId === runId && recovery?.resetAt === resetAt && recovery?.autoResume;
   const displayAt =
@@ -98,11 +107,15 @@ function UsageLimitRecoveryCardContent(props: {
     !runId
   )
     return null;
-  const resumesUpcoming = canSchedule && scheduled && !displayPassed;
+  const resumes = canSchedule && scheduled;
+  const resumesUpcoming = resumes && !displayPassed;
+  const isRetry = resetAt !== (thread.runtime.usageLimitResetAt ?? null);
+  const retryPending = displayPassed && isRetry;
   const shownAt = resumesUpcoming ? displayAt : resetAt;
   const resetDate = shownAt ? formatResetDate(shownAt) : null;
-  const resetText =
-    resetDate === null
+  const resetText = retryPending
+    ? m(msg("Waiting to retry."))
+    : resetDate === null
       ? null
       : resumesUpcoming
         ? m(msg`Resumes ${{ date: resetDate }}.`)
@@ -230,32 +243,34 @@ function UsageLimitRecoveryCardContent(props: {
         )
     : chatGptLimit
       ? (resetText ?? m(msg("Review your usage settings in ChatGPT.")))
-      : resetDate !== null
-        ? resumesUpcoming
-          ? m(msg`Usage limit reached. Resumes ${{ date: resetDate }}.`)
-          : manualRetry
-            ? m(msg`Usage limit reached. Scheduled ${{ date: resetDate }}.`)
-            : resetPassed
-              ? m(msg`Usage limit reached. Reset ${{ date: resetDate }}.`)
-              : m(msg`Usage limit reached. Resets ${{ date: resetDate }}.`)
-        : canManualSchedule
-          ? m(
-              msg(
-                "Usage limit reached. The provider did not report a reset time. Retry manually or schedule a retry.",
-              ),
-            )
-          : m(
-              msg(
-                "Usage limit reached. The provider did not report a reset time. Retry manually when your limit is available.",
-              ),
-            );
+      : retryPending
+        ? m(msg("Usage limit reached. Waiting to retry."))
+        : resetDate !== null
+          ? resumesUpcoming
+            ? m(msg`Usage limit reached. Resumes ${{ date: resetDate }}.`)
+            : manualRetry
+              ? m(msg`Usage limit reached. Scheduled ${{ date: resetDate }}.`)
+              : resetPassed
+                ? m(msg`Usage limit reached. Reset ${{ date: resetDate }}.`)
+                : m(msg`Usage limit reached. Resets ${{ date: resetDate }}.`)
+          : canManualSchedule
+            ? m(
+                msg(
+                  "Usage limit reached. The provider did not report a reset time. Retry manually or schedule a retry.",
+                ),
+              )
+            : m(
+                msg(
+                  "Usage limit reached. The provider did not report a reset time. Retry manually when your limit is available.",
+                ),
+              );
 
   return (
     <View
       layout={{ flexDirection: "row", gap: 8, padding: 12, borderWidth: 1 }}
       style={{
         background: theme.screen,
-        borderColor: `${theme.warningForeground}40`,
+        borderColor: colorWithAlpha(theme.warningForeground, 0x40 / 255),
         cornerRadius: 12,
       }}
     >
@@ -273,6 +288,11 @@ function UsageLimitRecoveryCardContent(props: {
         <Text fontSize={14} color={chatGptLimit ? theme.muted : theme.warningForeground}>
           {message}
         </Text>
+        {workspaceLimit && isRetry && resumes && resetText !== null ? (
+          <Text fontSize={14} color={theme.muted}>
+            {resetText}
+          </Text>
+        ) : null}
         {chatGptLimit || canSchedule || canManualSchedule ? (
           // The margins cancel the 44 pt touch height so the links sit 8 pt under the text.
           <View

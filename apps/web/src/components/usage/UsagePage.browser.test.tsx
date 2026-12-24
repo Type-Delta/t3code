@@ -1,4 +1,5 @@
-import { EnvironmentId, UsageDay, USAGE_CONTRACT_VERSION } from "@t3tools/contracts";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { UsageDay, USAGE_CONTRACT_VERSION } from "@t3tools/contracts/usage";
 import { mergeUsage } from "@t3tools/shared/usageMerge";
 import { act, render as renderClient } from "../../../test/render";
 import { describe, expect, it, vi } from "vite-plus/test";

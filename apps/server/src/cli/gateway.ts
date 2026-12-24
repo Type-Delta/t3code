@@ -3,8 +3,10 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as References from "effect/References";
-import { Argument, Command, Flag } from "effect/cli";
-import { FetchHttpClient } from "effect/http";
+import * as Argument from "effect/cli/Argument";
+import * as Command from "effect/cli/Command";
+import * as Flag from "effect/cli/Flag";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
 
 import packageJson from "../../package.json" with { type: "json" };
 import { GatewayUserName } from "../gateway/GatewayConfig.ts";

@@ -11,7 +11,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import { ManagementApiKeyId, ManagementApiKeyScopes } from "@t3tools/contracts";
+import { ManagementApiKeyId, ManagementApiKeyScopes } from "@t3tools/contracts/managementApiKeys";
 
 import * as ManagementApiKeyService from "./ManagementApiKeyService.ts";
 import * as ManagementApiKeys from "../persistence/ManagementApiKeys.ts";

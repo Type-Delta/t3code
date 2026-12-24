@@ -1,12 +1,10 @@
 "use client";
 
+import { API_GATEWAY_API_KEY_ENVIRONMENT_VARIABLE } from "@t3tools/client-runtime/provider-instance-settings";
 import { mSource, msg, type Msg, T, useGT, useMessages, Var } from "gt-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import type {
-  ApiGatewayAuthMode,
-  ApiGatewayCatalogFormat,
-  ProviderInstanceEnvironmentVariable,
-} from "@t3tools/contracts";
+import type { ProviderInstanceEnvironmentVariable } from "@t3tools/contracts/providerInstance";
+import type { ApiGatewayAuthMode, ApiGatewayCatalogFormat } from "@t3tools/contracts/settings";
 
 import type { MessageResolver } from "../../i18n/messages";
 import { DraftInput } from "../ui/draft-input";
@@ -31,7 +29,6 @@ export interface ApiGatewayValidationErrors {
   readonly catalogUrl?: string;
 }
 
-export const API_GATEWAY_API_KEY_ENVIRONMENT_VARIABLE = "T3_API_GATEWAY_API_KEY";
 const ENVIRONMENT_VARIABLE_NAME_PATTERN = /^[a-zA-Z_][a-zA-Z0-9_]*$/;
 
 const DEFAULT_GATEWAY: ApiGatewayDraft = {

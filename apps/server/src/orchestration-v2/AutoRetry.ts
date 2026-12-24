@@ -1,4 +1,4 @@
-import type { AutoRetryConditionNode, AutoRetrySettings } from "@t3tools/contracts";
+import type { AutoRetryConditionNode, AutoRetrySettings } from "@t3tools/contracts/settings";
 
 export interface AutoRetryMatchContext {
   readonly errorMessage: string;

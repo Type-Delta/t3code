@@ -3,23 +3,27 @@ import type { JsonSchemaType } from "@modelcontextprotocol/sdk/validation";
 import { ToolSchema } from "@modelcontextprotocol/sdk/types.js";
 import {
   EventId,
-  type OrchestrationV2DelegatedCompletionDelivery,
-  type OrchestrationV2ProviderCapabilities,
-  type OrchestrationV2ProviderSession,
-  type OrchestrationV2ProviderThread,
-  type OrchestrationV2ThreadProjection,
-  type Project,
+  ProviderThreadId,
+  ProviderTurnId,
+  RuntimeRequestId,
+  TurnItemId,
+} from "@t3tools/contracts/baseSchemas";
+import type {
+  OrchestrationV2DelegatedCompletionDelivery,
+  OrchestrationV2ProviderCapabilities,
+  OrchestrationV2ProviderSession,
+  OrchestrationV2ProviderThread,
+  OrchestrationV2ThreadProjection,
+} from "@t3tools/contracts/orchestrationV2";
+import {
   OrchestratorMcpCreateThreadsResult,
   OrchestratorMcpTaskCancelResult,
   OrchestratorMcpThreadListResult,
   OrchestratorMcpThreadReadResult,
   OrchestratorMcpThreadWaitResult,
-  ProviderThreadId,
-  ProviderTurnId,
-  RuntimeRequestId,
-  ThreadMetadataMcpUpdateResult,
-  TurnItemId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestratorMcp";
+import type { Project } from "@t3tools/contracts/project";
+import { ThreadMetadataMcpUpdateResult } from "@t3tools/contracts/threadMetadataMcp";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as PubSub from "effect/PubSub";
@@ -41,19 +45,20 @@ import { describe, expect, it } from "@effect/vitest";
 import {
   CommandId,
   EnvironmentId,
-  isProviderNativeSubagentThread,
   MessageId,
-  type ModelSelection,
+  ProjectId,
+  ThreadId,
+} from "@t3tools/contracts/baseSchemas";
+import type { ProviderOptionDescriptor } from "@t3tools/contracts/model";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
+import { isProviderNativeSubagentThread } from "@t3tools/contracts/orchestrationV2";
+import {
   OrchestratorMcpDelegateTaskResult,
   OrchestratorMcpThreadInterruptResult,
   OrchestratorMcpThreadSendResult,
-  ProjectId,
-  ProviderDriverKind,
-  ProviderInstanceId,
-  type ProviderOptionDescriptor,
-  type ServerProvider,
-  ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestratorMcp";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { ServerProvider } from "@t3tools/contracts/server";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -62,7 +67,8 @@ import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as Tracer from "effect/Tracer";
-import { McpSchema, McpServer } from "effect/ai";
+import * as McpSchema from "effect/ai/McpSchema";
+import * as McpServer from "effect/ai/McpServer";
 
 import { CodexOrchestratorReplayHarness } from "../orchestration-v2/Adapters/CodexAdapter.testkit.ts";
 import * as CommandReceiptStore from "../orchestration-v2/CommandReceiptStore.ts";
@@ -4644,6 +4650,13 @@ describe("orchestrator MCP toolkit", () => {
               )
               .map(({ threadId }) => threadId),
           ).toEqual([delegated.childThreadId]);
+
+          // Archiving detaches the provider session, so it must not land under the caller's own turn.
+          const beforeSelfArchive = yield* orchestrator.getThreadProjection(parentThreadId);
+          expect(beforeSelfArchive.runs.map((run) => run.status)).toContain("running");
+          yield* invoke("t3_thread_organize", { action: "archive" });
+          const afterSelfArchive = yield* orchestrator.getThreadProjection(parentThreadId);
+          expect(afterSelfArchive.thread.archivedAt).toBeNull();
         }).pipe(Effect.provide(layerTest));
       }),
     ),

@@ -1,12 +1,13 @@
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import {
   limitRecoveryOwnsSnooze,
   limitRecoveryResetAt,
+  threadLimitNoticeResetAt,
 } from "@t3tools/client-runtime/state/thread-execution";
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
   CHATGPT_USAGE_LIMIT_CODE,
   CHATGPT_USAGE_URL,
@@ -21,7 +22,7 @@ import { Pressable, View } from "react-native";
 import { tryOpenExternalUrl } from "../../lib/openExternalUrl";
 import { ProviderIcon } from "../../components/ProviderIcon";
 import { AppText as Text } from "../../components/ui/AppText";
-import { useDeadlinePassed } from "../../lib/clock";
+import { useDeadlinePassed, useNowAfter } from "../../lib/clock";
 import { notifyClipboardWriteStart } from "../../lib/clipboardWriteObserver";
 import { threadEnvironment } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -39,18 +40,23 @@ export function UsageLimitRecoveryCard({
   const snoozeThread = useAtomCommand(threadEnvironment.snooze);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [retryOptionsOpen, setRetryOptionsOpen] = useState(false);
   const runId = thread.latestRun?.runId;
   const recovery = thread.limitRecovery;
   const providerResetAt = thread.runtime?.usageLimitResetAt ?? null;
-  // Without a provider reset, a retry time the user armed stands in for it.
-  const armedAt = limitRecoveryResetAt({ runId, resetAt: providerResetAt, recovery });
-  const resetPassed = useDeadlinePassed(armedAt === null ? null : Date.parse(armedAt));
-  const resetAt = limitRecoveryResetAt({
-    runId,
-    resetAt: providerResetAt,
-    recovery,
-    nowMs: resetPassed && armedAt !== null ? Date.parse(armedAt) : undefined,
-  });
+  const nowMs = useNowAfter(thread.snoozedUntil ? Date.parse(thread.snoozedUntil) : null);
+  const noticeResetAt = threadLimitNoticeResetAt(thread, nowMs);
+  const noticePassed = useDeadlinePassed(noticeResetAt === null ? null : Date.parse(noticeResetAt));
+  // A retry time the user armed after the provider's reset passed replaces that reset.
+  const resetAt =
+    noticeResetAt !== null && noticePassed
+      ? limitRecoveryResetAt({
+          runId,
+          resetAt: noticeResetAt,
+          recovery,
+          nowMs: Date.parse(noticeResetAt),
+        })
+      : noticeResetAt;
   const manualRetry = providerResetAt === null;
   const code = thread.runtime?.lastErrorCode;
   // OpenAI's partner guidelines specify the ChatGPT notice and its action.
@@ -58,11 +64,14 @@ export function UsageLimitRecoveryCard({
   const chatGptLimit = workspaceLimit || code === CHATGPT_USAGE_LIMIT_CODE;
   const canManualSchedule =
     thread.settledOverride !== "settled" && !thread.source.pendingRuntimeRequest;
-  const [retryOptionsOpen, setRetryOptionsOpen] = useState(false);
   const canSchedule =
     thread.settledOverride !== "settled" &&
     resetAt !== null &&
-    Date.parse(resetAt) > Date.parse(thread.latestRun?.completedAt ?? thread.updatedAt);
+    Date.parse(resetAt) >
+      Date.parse(
+        thread.latestRun?.completedAt ?? thread.latestRun?.requestedAt ?? thread.updatedAt,
+      );
+  const resetPassed = useDeadlinePassed(resetAt === null ? null : Date.parse(resetAt));
   const scheduled =
     recovery?.runId === runId && recovery?.resetAt === resetAt && recovery?.autoResume;
   const displayAt =
@@ -85,6 +94,8 @@ export function UsageLimitRecoveryCard({
     return null;
   const resumes = canSchedule && scheduled;
   const resumesUpcoming = resumes && !displayPassed;
+  const isRetry = resetAt !== (thread.runtime.usageLimitResetAt ?? null);
+  const retryPending = displayPassed && isRetry;
   const shownAt = resumesUpcoming ? displayAt : resetAt;
   const resetDate = shownAt
     ? new Date(shownAt).toLocaleString(undefined, {
@@ -94,8 +105,9 @@ export function UsageLimitRecoveryCard({
         minute: "2-digit",
       })
     : null;
-  const resetText =
-    resetDate === null
+  const resetText = retryPending
+    ? gt`Waiting to retry.`
+    : resetDate === null
       ? null
       : resumesUpcoming
         ? gt`Resumes ${{ date: resetDate }}.`
@@ -242,18 +254,23 @@ export function UsageLimitRecoveryCard({
               : gt`You've reached your workspace's limit for using your ChatGPT plan in other apps. Copy a request to ask your workspace admin for increased usage limits.`
             : chatGptLimit
               ? (resetText ?? gt`Review your usage settings in ChatGPT.`)
-              : resetDate !== null
-                ? resumesUpcoming
-                  ? gt`Usage limit reached. Resumes ${{ date: resetDate }}.`
-                  : manualRetry
-                    ? gt`Usage limit reached. Scheduled ${{ date: resetDate }}.`
-                    : resetPassed
-                      ? gt`Usage limit reached. Reset ${{ date: resetDate }}.`
-                      : gt`Usage limit reached. Resets ${{ date: resetDate }}.`
-                : canManualSchedule
-                  ? gt`Usage limit reached. The provider did not report a reset time. Retry manually or schedule a retry.`
-                  : gt`Usage limit reached. The provider did not report a reset time. Retry manually when your limit is available.`}
+              : retryPending
+                ? gt`Usage limit reached. Waiting to retry.`
+                : resetDate !== null
+                  ? resumesUpcoming
+                    ? gt`Usage limit reached. Resumes ${{ date: resetDate }}.`
+                    : manualRetry
+                      ? gt`Usage limit reached. Scheduled ${{ date: resetDate }}.`
+                      : resetPassed
+                        ? gt`Usage limit reached. Reset ${{ date: resetDate }}.`
+                        : gt`Usage limit reached. Resets ${{ date: resetDate }}.`
+                  : canManualSchedule
+                    ? gt`Usage limit reached. The provider did not report a reset time. Retry manually or schedule a retry.`
+                    : gt`Usage limit reached. The provider did not report a reset time. Retry manually when your limit is available.`}
         </Text>
+        {workspaceLimit && isRetry && resumes && resetText !== null ? (
+          <Text className="text-sm text-foreground-muted">{resetText}</Text>
+        ) : null}
         {chatGptLimit || canSchedule || canManualSchedule ? (
           // The margins cancel the 44pt touch height so the links sit 8pt under the text.
           <View className="-mb-3 -mt-2 flex-row flex-wrap gap-x-4">

@@ -14,8 +14,6 @@ import {
   NodeId,
   PlanId,
   ProjectId,
-  ProviderInstanceId,
-  ProviderReplayTranscript,
   ProviderThreadId,
   RunAttemptId,
   RunId,
@@ -23,7 +21,8 @@ import {
   ThreadId,
   TrimmedNonEmptyString,
   TurnItemId,
-} from "./index.ts";
+} from "./baseSchemas.ts";
+import { ThreadTurnRepositoryDiff } from "./checkpointDiff.ts";
 import {
   latestProviderTurnForAttempt,
   repositoryRewindCheckpoint,
@@ -32,6 +31,7 @@ import {
   OrchestrationV2Command,
   OrchestrationV2DomainEvent,
   OrchestrationV2LimitRecoveryUpdate,
+  OrchestrationV2CheckpointScopeJson,
   OrchestrationV2ProviderCapabilities,
   OrchestrationV2ProviderThread,
   OrchestrationV2ProviderThreadJson,
@@ -49,8 +49,10 @@ import {
   OrchestrationV2ThreadProjection,
   OrchestrationV2TurnItem,
   OrchestrationV2TurnItemJson,
+  ProviderReplayTranscript,
   withMessageSenderNote,
 } from "./orchestrationV2.ts";
+import { ProviderInstanceId } from "./providerInstance.ts";
 
 const decodeOrchestrationV2Command = Schema.decodeUnknownSync(OrchestrationV2Command);
 const decodeOrchestrationV2TurnItem = Schema.decodeUnknownSync(OrchestrationV2TurnItem);
@@ -82,6 +84,9 @@ const encodeOrchestrationV2ProviderThreadJson = Schema.encodeSync(
   OrchestrationV2ProviderThreadJson,
 );
 const decodeOrchestrationV2ProviderThread = Schema.decodeUnknownSync(OrchestrationV2ProviderThread);
+const encodeThreadHistoryPage = Schema.encodeSync(
+  Schema.toCodecJson(OrchestrationV2ThreadHistoryPage),
+);
 const decodeOrchestrationV2ProviderCapabilities = Schema.decodeUnknownSync(
   OrchestrationV2ProviderCapabilities,
 );
@@ -405,15 +410,64 @@ describe("orchestration V2 contracts", () => {
 
     const broken = item("item-broken", "system_notice", {});
     expect(() => decodeWireItems([turnItemEvent(4, broken)])).toThrow();
-    expect(() =>
-      decodeWireItems([
+    // An unknown row beside a broken one must not make the broken one skippable.
+    for (const rows of [
+      { turnItems: [broken] },
+      { turnItems: [future, broken] },
+      { visibleTurnItems: [projected(0, future), projected(1, broken)] },
+    ]) {
+      expect(() =>
+        decodeWireItems([
+          { kind: "snapshot", snapshotSequence: 1, projection: { ...projection, ...rows } },
+        ]),
+      ).toThrow();
+    }
+  });
+
+  it("validates each known history row once when encoding a page", () => {
+    // Row objects are copied by each validation pass; a timestamp instance is passed through.
+    let timestampChecks = 0;
+    const updatedAt = new Proxy(now, {
+      get: (target, key) => {
+        if (key === "_tag") timestampChecks++;
+        return Reflect.get(target, key, target);
+      },
+    });
+    const threadId = ThreadId.make("thread-1");
+    const id = TurnItemId.make("item-1");
+    const page = encodeThreadHistoryPage({
+      snapshotSequence: 1,
+      items: [
         {
-          kind: "snapshot",
-          snapshotSequence: 1,
-          projection: { ...projection, turnItems: [broken] },
+          position: 0,
+          visibility: "local",
+          sourceThreadId: threadId,
+          sourceItemId: id,
+          item: {
+            id,
+            type: "system_notice",
+            threadId,
+            runId: null,
+            nodeId: null,
+            providerThreadId: null,
+            providerTurnId: null,
+            nativeItemRef: null,
+            parentItemId: null,
+            ordinal: 1,
+            status: "completed",
+            title: null,
+            startedAt: null,
+            completedAt: null,
+            updatedAt,
+            message: "Hello",
+          },
         },
-      ]),
-    ).toThrow();
+      ],
+      nextCursor: null,
+      hasMoreHistory: false,
+    });
+    expect(page).toMatchObject({ items: [{ item: { updatedAt: DateTime.formatIso(now) } }] });
+    expect(timestampChecks, "redundant history row validations").toBe(1);
   });
 
   it("keeps shell synchronized completion markers wire-compatible across old and new peers", () => {
@@ -1429,6 +1483,7 @@ describe("background work kinds from older or newer servers", () => {
       [{ kind: "subagent", childThreadId: "child" }, { kind: "background_task" }],
       [{ kind: "subagent" }, { kind: "background_task" }],
       [{ kind: "command" }, { kind: "background_command" }],
+      [{ kind: "command", commandCount: 1 }, { kind: "background_command" }],
       [{ kind: "monitor" }, { kind: "monitor" }],
       [{ kind: "background_task" }, { kind: "background_task" }],
       [
@@ -1701,5 +1756,37 @@ describe("thread stream text-delta contract", () => {
       threadId: ThreadId.make("thread-1"),
       acceptTextDeltas: true,
     });
+  });
+});
+
+describe("checkpoint scope and turn diff repository paths", () => {
+  const decodeScopeJson = Schema.decodeUnknownSync(OrchestrationV2CheckpointScopeJson);
+  const decodeRepoDiff = Schema.decodeUnknownSync(ThreadTurnRepositoryDiff);
+  const scope = {
+    id: "scope-1",
+    threadId: "thread-1",
+    runId: "run-1",
+    nodeId: "node-1",
+    parentScopeId: null,
+    providerThreadId: null,
+    kind: "manual",
+    ordinalWithinParent: 1,
+    advancesAppRunCount: false,
+    createdAt: DateTime.formatIso(now),
+  };
+  const repoDiff = { name: "repo", relativePath: "repo ", diff: "" };
+
+  it("keeps edge whitespace in paths", () => {
+    const paths = { cwd: " /tmp/repo ", repositoryPath: " /tmp/repo " };
+    expect(decodeScopeJson({ ...scope, ...paths })).toMatchObject(paths);
+    expect(decodeRepoDiff({ ...repoDiff, repositoryPath: "/tmp/repo " }).repositoryPath).toBe(
+      "/tmp/repo ",
+    );
+  });
+
+  it("rejects blank paths", () => {
+    expect(() => decodeScopeJson({ ...scope, cwd: " ", repositoryPath: "/tmp/repo" })).toThrow();
+    expect(() => decodeScopeJson({ ...scope, cwd: "/tmp/repo", repositoryPath: "\t" })).toThrow();
+    expect(() => decodeRepoDiff({ ...repoDiff, repositoryPath: " " })).toThrow();
   });
 });

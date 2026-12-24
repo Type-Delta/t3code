@@ -12,7 +12,7 @@ import {
   GatewayHelperStatus,
   GatewayHelperUpdateRequest,
   GatewayHelperUpdateState,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/gatewayHelper";
 import {
   CLI_RELEASE_CHECKSUMS_FILE,
   cliArchiveFileName,
@@ -33,7 +33,9 @@ import * as Path from "effect/Path";
 import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
-import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientRequest from "effect/http/HttpClientRequest";
+import * as HttpClientResponse from "effect/http/HttpClientResponse";
 
 import packageJson from "../../package.json" with { type: "json" };
 import { GatewayUserName, type GatewayConfig } from "./GatewayConfig.ts";

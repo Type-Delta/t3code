@@ -1,4 +1,4 @@
-import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { describe, expect, it } from "vite-plus/test";
 import { providerModelKey } from "../../modelOrdering";
 import { filterModelPickerModels, type ModelPickerItem } from "./ModelPickerContent";

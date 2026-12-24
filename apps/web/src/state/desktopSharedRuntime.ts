@@ -1,6 +1,6 @@
-import type { DesktopSharedRuntimeState } from "@t3tools/contracts";
+import type { DesktopSharedRuntimeState } from "@t3tools/contracts/ipc";
 import * as Effect from "effect/Effect";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 import { msg } from "gt-react";
 
 import type { MessageResolver } from "~/i18n/messages";

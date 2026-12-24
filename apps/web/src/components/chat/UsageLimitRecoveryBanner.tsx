@@ -1,11 +1,11 @@
 import { mSource, useMessages, T, msg, useGT } from "gt-react";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import type { MessageResolver } from "~/i18n/messages";
-import {
-  type OrchestrationV2LimitRecovery,
-  type OrchestrationV2LimitRecoveryUpdate,
-  type RunId,
-} from "@t3tools/contracts";
+import type { RunId } from "@t3tools/contracts/baseSchemas";
+import type {
+  OrchestrationV2LimitRecovery,
+  OrchestrationV2LimitRecoveryUpdate,
+} from "@t3tools/contracts/orchestrationV2";
 import { type TimestampFormat } from "@t3tools/contracts/settings";
 import {
   isIndefiniteSnooze,
@@ -45,7 +45,9 @@ import { requestCustomSnooze } from "../customSnoozeDialogStore";
 type RecoveryProps = {
   runId: RunId;
   errorCode: string | null;
+  /** The reset the notice offers: the provider's, or the retry time a recovery carries. */
   resetAt: string | null;
+  providerResetAt: string | null;
   stoppedAt: string;
   settled: boolean;
   requestPending: boolean;
@@ -127,6 +129,7 @@ function usageLimitRecoveryBannerItem(
   const { runId, errorCode, timestampFormat } = props;
   const { resetAt, canSchedule, canScheduleRetry, scheduled, resumes, displayAt } =
     limitRecoveryScheduleState(props);
+  const isRetry = resetAt !== props.providerResetAt;
   const resetAtMs = parseEpochMs(resetAt);
   const displayAtMs = parseEpochMs(displayAt);
   const resetPassed = props.resetPassed ?? (resetAtMs !== null && resetAtMs <= Date.now());
@@ -138,7 +141,7 @@ function usageLimitRecoveryBannerItem(
       key={`${runId}:${resetAt}`}
       {...props}
       resetAt={resetAt}
-      manual={props.resetAt === null}
+      manual={props.providerResetAt === null}
     />
   ) : null;
   const scheduleAction =
@@ -171,17 +174,19 @@ function usageLimitRecoveryBannerItem(
     : null;
   // Without a provider reset, the time shown is the retry time the user chose.
   const resetDescription =
-    formattedTime !== null
-      ? resumesUpcoming
-        ? resolve(msg`Resumes ${{ time: formattedTime }}`)
-        : props.resetAt === null
-          ? resolve(msg`Scheduled ${{ time: formattedTime }}`)
-          : resetPassed
-            ? resolve(msg`Reset ${{ time: formattedTime }}`)
-            : resolve(msg`Resets ${{ time: formattedTime }}`)
-      : scheduleAction
-        ? resolve(msg("Reset time unavailable; retry manually or choose a retry time"))
-        : resolve(msg("Reset time unavailable; retry manually"));
+    isRetry && displayPassed
+      ? resolve(msg("Waiting to retry"))
+      : formattedTime !== null
+        ? resumesUpcoming
+          ? resolve(msg`Resumes ${{ time: formattedTime }}`)
+          : props.providerResetAt === null
+            ? resolve(msg`Scheduled ${{ time: formattedTime }}`)
+            : resetPassed
+              ? resolve(msg`Reset ${{ time: formattedTime }}`)
+              : resolve(msg`Resets ${{ time: formattedTime }}`)
+        : scheduleAction
+          ? resolve(msg("Reset time unavailable; retry manually or choose a retry time"))
+          : resolve(msg("Reset time unavailable; retry manually"));
   if (!chatGptLimit) {
     return {
       id: `usage-limit-recovery:${runId}`,
@@ -207,6 +212,9 @@ function usageLimitRecoveryBannerItem(
       : resetDescription,
     actions: (
       <>
+        {workspaceLimit && isRetry && resumes ? (
+          <span className="text-muted-foreground">{resetDescription}</span>
+        ) : null}
         {actions}
         {workspaceLimit ? (
           <Button size="xs" variant="ghost" onClick={copyAdminRequest}>

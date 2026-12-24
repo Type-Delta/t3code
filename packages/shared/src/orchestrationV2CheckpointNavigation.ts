@@ -1,7 +1,7 @@
 import type {
   OrchestrationV2CheckpointNavigationState,
   OrchestrationV2ThreadProjection,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestrationV2";
 
 /** Derive the compact navigation state sent with a complete thread projection. */
 export function checkpointNavigationState(

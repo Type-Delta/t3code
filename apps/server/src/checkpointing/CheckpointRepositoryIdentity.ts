@@ -14,7 +14,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 
-import { VcsProcessExitError, type VcsError } from "@t3tools/contracts";
+import { VcsProcessExitError, type VcsError } from "@t3tools/contracts/vcs";
 import * as VcsProcess from "../vcs/VcsProcess.ts";
 
 export interface CheckpointRepositoryIdentity {

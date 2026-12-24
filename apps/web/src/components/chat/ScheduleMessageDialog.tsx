@@ -1,7 +1,7 @@
 import { useId, useRef, useState } from "react";
 import { T, useGT, useMessages } from "gt-react";
 import { CalendarIcon } from "lucide-react";
-import type { ScheduledMessageDeliveryMode } from "@t3tools/contracts";
+import type { ScheduledMessageDeliveryMode } from "@t3tools/contracts/scheduledMessage";
 import type { SnoozePresetSetting, TimestampFormat } from "@t3tools/contracts/settings";
 import {
   localSnoozeDate,

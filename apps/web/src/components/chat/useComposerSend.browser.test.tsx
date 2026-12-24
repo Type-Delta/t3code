@@ -1,9 +1,10 @@
-import { ProviderDriverKind } from "@t3tools/contracts";
+import { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { expect, it, vi } from "vite-plus/test";
 import { render } from "../../../test/render";
 import { makeThreadFixture } from "../../test-fixtures";
+import { composerTargetKey } from "../../composerDraftStore";
 import type { ChatComposerHandle } from "./ChatComposer";
 import { useComposerSend } from "./useComposerSend";
 
@@ -58,6 +59,7 @@ function inputFor(prompt: string, navigate: Input["onCheckpointNavigation"]): In
     }),
     validateProviderInput: () => true,
     hasPendingAttachments: () => false,
+    getAttachmentTargetKey: () => composerTargetKey(threadRef),
     resetCursorState: vi.fn(),
   } as Partial<ChatComposerHandle> as ChatComposerHandle;
   return {

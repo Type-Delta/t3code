@@ -2,7 +2,7 @@
 
 import { mSource, msg, T, useGT, useMessages, Var } from "gt-react";
 import { useState } from "react";
-import type { ModelMetadataOverride } from "@t3tools/contracts";
+import type { ModelMetadataOverride } from "@t3tools/contracts/model";
 
 import type { MessageResolver } from "../../i18n/messages";
 

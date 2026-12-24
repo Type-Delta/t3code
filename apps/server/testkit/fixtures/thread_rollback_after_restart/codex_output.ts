@@ -1,14 +1,14 @@
 import { assert } from "@effect/vitest";
-import type { ProviderReplayTranscript } from "@t3tools/contracts";
+import type { ProviderReplayTranscript } from "@t3tools/contracts/orchestrationV2";
 
 import type { OrchestratorV2ScenarioResult } from "../../OrchestratorScenario.ts";
-import { assertThreadRollbackOutput } from "../thread_rollback/codex_output.ts";
+import { assertCodexThreadRollbackOutput } from "../thread_rollback/codex_output.ts";
 
 export function assertThreadRollbackAfterRestartOutput(
   result: OrchestratorV2ScenarioResult,
   transcript: ProviderReplayTranscript,
 ) {
-  assertThreadRollbackOutput(result, transcript);
+  assertCodexThreadRollbackOutput(result, transcript);
   const methods = transcript.entries.flatMap((entry) =>
     entry.type === "expect_outbound" &&
     typeof entry.frame === "object" &&

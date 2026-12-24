@@ -1,8 +1,6 @@
 import {
   McpServerName,
   mcpServerTransportSummary,
-  requiredScopesForServerSettingsPatch,
-  type AuthEnvironmentScope,
   type McpServerConfig,
   type McpServerProjectOverride,
   type McpServerProjectOverrides,
@@ -11,13 +9,17 @@ import {
   type McpServerVariable,
   type NativeMcpServer,
   type NativeMcpServerScope,
-  type ProjectId,
-  type ProjectSettingsOverrides,
-  type ProviderInstanceId,
-  type ServerSettingsPatch,
   type ToolsInventory,
   type ToolsInventoryProvider,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/agentTools";
+import type { AuthEnvironmentScope } from "@t3tools/contracts/auth";
+import type { ProjectId } from "@t3tools/contracts/baseSchemas";
+import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import {
+  requiredScopesForServerSettingsPatch,
+  type ProjectSettingsOverrides,
+  type ServerSettingsPatch,
+} from "@t3tools/contracts/settings";
 import * as Schema from "effect/Schema";
 
 const isMcpServerName = Schema.is(McpServerName);

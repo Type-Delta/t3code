@@ -1,14 +1,14 @@
 // oxlint-disable effecttsgo/node-builtin-import -- Encrypts the Windows join password to the gateway's key.
 import * as NodeCrypto from "node:crypto";
 
+import { AuthAdministrativeClientScopes } from "@t3tools/contracts/auth";
 import {
-  AuthAdministrativeClientScopes,
   GATEWAY_HELPER_HEADER,
   GATEWAY_HELPER_PORT,
   GATEWAY_HELPER_STAGE_TIMEOUT_MS,
   GatewayHelperError,
   GatewayHelperStatus,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/gatewayHelper";
 import { gatewayHostFiles } from "@t3tools/shared/gatewayHost";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { compareSemverVersions, parseSemver } from "@t3tools/shared/semver";
@@ -23,8 +23,10 @@ import * as Path from "effect/Path";
 import * as Ref from "effect/Ref";
 import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
-import { HttpClient, HttpClientRequest } from "effect/http";
-import { ChildProcess, ChildProcessSpawner } from "effect/process";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientRequest from "effect/http/HttpClientRequest";
+import * as ChildProcess from "effect/process/ChildProcess";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
 import * as DesktopObservability from "../app/DesktopObservability.ts";

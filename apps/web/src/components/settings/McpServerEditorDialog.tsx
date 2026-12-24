@@ -1,4 +1,4 @@
-import type { McpServerConfig, McpServerName } from "@t3tools/contracts";
+import type { McpServerConfig, McpServerName } from "@t3tools/contracts/agentTools";
 import { LockIcon, LockOpenIcon, PlusIcon, XIcon } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { T, useGT } from "gt-react";

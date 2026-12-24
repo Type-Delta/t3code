@@ -12,13 +12,16 @@ import { mSource, msg, type Msg, T, useGT, useMessages, Var } from "gt-react";
 import { useEffect, useId, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { useStableCallback } from "../../hooks/useStableCallback";
-import { EnvironmentId } from "@t3tools/contracts";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { PreparedConnection } from "@t3tools/client-runtime/connection";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
 import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
-import { formatElapsedDurationLabel, formatExpiresInLabel } from "../../timestampFormat";
+import {
+  formatElapsedDurationLabel,
+  formatExpiresInLabel,
+} from "@t3tools/client-runtime/relative-time";
 import {
   createEnvironmentManagementApiKey,
   listEnvironmentManagementApiKeys,

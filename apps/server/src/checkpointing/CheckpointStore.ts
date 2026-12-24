@@ -1,9 +1,9 @@
+import type { CheckpointRef } from "@t3tools/contracts/baseSchemas";
 import {
   VcsProcessExitError,
   VcsUnsupportedOperationError,
-  type CheckpointRef,
   type VcsError,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/vcs";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -145,6 +145,7 @@ export class CheckpointStore extends Context.Service<
       input: Omit<RestoreCheckpointInput, "fallbackToHead">,
     ) => Effect.Effect<void, CheckpointStoreError, Scope.Scope>;
 
+    readonly saveIndex: VcsCheckpointOps["saveIndex"];
     readonly diffCheckpoints: (
       input: DiffCheckpointsInput,
     ) => Effect.Effect<string, CheckpointStoreError>;
@@ -318,6 +319,13 @@ export const make = Effect.gen(function* () {
       return yield* normalizeSidecarError(input.cwd, sidecars.prepareRestore(input));
     });
 
+  const saveIndex: CheckpointStore["Service"]["saveIndex"] = Effect.fn("CheckpointStore.saveIndex")(
+    function* (cwd) {
+      const checkpoints = yield* resolveCheckpoints(cwd);
+      return yield* checkpoints.saveIndex(cwd);
+    },
+    Effect.orElseSucceed(() => Effect.void),
+  );
   const diffCheckpoints: CheckpointStore["Service"]["diffCheckpoints"] = Effect.fn(
     "diffCheckpoints",
   )(function* (input) {
@@ -376,6 +384,7 @@ export const make = Effect.gen(function* () {
     copyCheckpointRefIfUnchanged,
     restoreCheckpoint,
     prepareRestoreCheckpoint,
+    saveIndex,
     diffCheckpoints,
     listAuthoredPaths,
     deleteCheckpointRefs,
