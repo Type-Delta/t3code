@@ -59,8 +59,8 @@ local ones, over the link's own address, including T3 Connect.
   its agent device access too for agents to drive devices. Only that machine's
   own devices are lent, including phones attached to it, not its other device
   sources.
-- Turning off the **Linked environments** beta in Labs stops these sources
-  until you turn it back on.
+- An organization policy that turns linked environments off stops these
+  sources until the policy allows them again.
 - The stream reaches you through both environments, so it is slower than
   connecting a client to the linked environment and opening its Device panel.
 - Unlinking, or revoking the link on the linked machine, ends the access at

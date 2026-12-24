@@ -36,7 +36,7 @@ import * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
 import { requestUrl } from "../requestUrl.ts";
 import * as ServerSettings from "../serverSettings.ts";
 
-/** How soon an open stream ends after the Linked environments beta is turned off. */
+/** How soon an open stream ends after a managed policy turns linked environments off. */
 const ACCESS_RECHECK_INTERVAL = Duration.seconds(30);
 const NO_STORE = { "cache-control": "no-store" };
 const AGENT_ACCESS_OFF_MESSAGE =
@@ -127,7 +127,7 @@ const admitLink = Effect.fnUntraced(function* (
     return yield* reject(
       403,
       "linked_environments_off",
-      "Linked environments is off there. Turn it on in its Settings → Labs.",
+      "Linked environments is turned off there by its organization's policy.",
     );
   const maxRuntimeMode = settings.managedPolicy?.limits?.maxRuntimeMode;
   if (
