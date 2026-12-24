@@ -47,6 +47,89 @@ describe("Spec: Queue and Holds", () => {
     },
   );
 
+  it.effect(
+    "queues a send while an auto-resume is armed and delivers it into the resumed turn",
+    () => {
+      const story = Story.make({ name: "queue-limit-resume" });
+      const t1 = Thread.ref("limit-resume");
+      return story(
+        Story.runningTurn(t1, "active"),
+        Story.emit(
+          Provider.turnFailed(t1, {
+            message: "Usage limit reached",
+            class: "usage_limit",
+            code: "usage_limit",
+            resetInMs: 60 * 60_000,
+          }),
+        ),
+        Story.when(Thread.armLimitResume(t1)),
+        Story.when(Thread.send(t1, "also fix the docs", { deliveryIntent: "auto" })),
+        // Sending another one now hits the limit again; the first keeps waiting for the next resume.
+        Story.when(Thread.send(t1, "urgent", { deliveryIntent: "steer" })),
+        Story.turnStarts(t1, "urgent"),
+        Story.emit(
+          Provider.turnFailed(t1, {
+            message: "Usage limit reached",
+            class: "usage_limit",
+            code: "usage_limit",
+            resetInMs: 60 * 60_000,
+          }),
+        ),
+        Story.when(Thread.armLimitResume(t1)),
+        Story.when(Thread.send(t1, "/compact", { deliveryIntent: "auto" })),
+        Story.resumeQueuedRuns(),
+        Story.runs(t1, ["failed", "queued", "failed", "queued"]),
+
+        Story.advance("61 minutes"),
+        Story.when(Thread.resumeAfterLimit(t1)),
+        Story.turnStarts(t1, "auto resume"),
+        Story.call(Provider.steerTurn, { threadId: t1, text: /also fix the docs/ }),
+        Story.succeed(Provider.steerTurn),
+        // A command cannot join the turn, so it runs after it.
+        Story.runs(t1, ["failed", "cancelled", "failed", "queued", "running"]),
+      );
+    },
+  );
+
+  it.effect.each(["steer", "send-now", "other-model"] as const)(
+    "starts a turn at once despite an armed auto-resume (%s)",
+    (scenario) => {
+      const story = Story.make({ name: `queue-limit-now-${scenario}`, defaultModel: codexModel });
+      const t1 = Thread.ref(`limit-now-${scenario}`);
+      return story(
+        Story.runningTurn(t1, "active"),
+        Story.emit(
+          Provider.turnFailed(t1, {
+            message: "Usage limit reached",
+            class: "usage_limit",
+            code: "usage_limit",
+            resetInMs: 60 * 60_000,
+          }),
+        ),
+        Story.when(Thread.armLimitResume(t1)),
+        ...(scenario === "steer"
+          ? [Story.when(Thread.send(t1, "urgent", { deliveryIntent: "steer" }))]
+          : scenario === "other-model"
+            ? [
+                Story.when(
+                  Thread.send(t1, "urgent", {
+                    deliveryIntent: "auto",
+                    modelSelection: { ...codexModel, model: "gpt-5.5" },
+                  }),
+                ),
+              ]
+            : [
+                Story.when(Thread.send(t1, "urgent", { deliveryIntent: "auto" })),
+                Story.runs(t1, ["failed", "queued"]),
+                Story.when(Thread.startQueued(t1)),
+              ]),
+        Story.turnStarts(t1, "urgent"),
+        Story.emit(Provider.turnCompleted(t1)),
+        Story.runs(t1, ["failed", "completed"]),
+      );
+    },
+  );
+
   it.effect("releases held agent messages once a later run completes, not the user's", () => {
     const story = Story.make({ name: "queue-release-held-agent" });
     const t1 = Thread.ref("held-agent");

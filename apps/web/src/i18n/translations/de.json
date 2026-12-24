@@ -4743,6 +4743,8 @@
   "4af9786a4a690041": ["Klicken zum Umlenken, ", ["modifier"], "-Klick zum Einreihen"],
   "1d299a360bcea728": ["Klicken zum Einreihen, ", ["modifier"], "-Klick oder ", ["shortcut"], " zum Umlenken"],
   "6535a3ef7ba9a4f6": ["Klicken zum Einreihen, ", ["modifier"], "-Klick zum Umlenken"],
+  "7170767f5d9052f0": ["Klicken, um beim Fortsetzen des Threads zu senden, ", ["modifier"], "-Klick oder ", ["shortcut"], " zum sofortigen Senden"],
+  "e39ee1101f13aa7a": ["Klicken, um beim Fortsetzen des Threads zu senden, ", ["modifier"], "-Klick zum sofortigen Senden"],
   "5bd30d8401172eb3": [["tokens"], " Tokens Verlauf zusammenfassen, dann senden"],
   "b0ddc339e97e7f96": [["tokens"], " Tokens Verlauf vor dem Senden komprimieren"],
   "5f76b92791b4a117": ["Beim nächsten Senden bleiben alle ", ["tokens"], " Tokens erhalten."],

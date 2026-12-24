@@ -213,6 +213,59 @@ export const Thread = {
     }),
   }),
 
+  /** Arms auto-resume for the usage-limited run, as the recovery sweep does. */
+  armLimitResume: (threadId: ThreadId): CommandBuilder => ({
+    _tag: "CommandBuilder",
+    label: "arm usage-limit resume",
+    threadId,
+    build: Effect.fn("Story.Thread.armLimitResume")(function* (ctx, tid) {
+      const { runs, turnItems } = yield* projectionOf(ctx.orchestrator, tid);
+      const run = runs.findLast((candidate) => candidate.status === "failed");
+      const item = turnItems.findLast((row) => row.type === "error" && row.runId === run?.id);
+      const resetAt = item?.type === "error" ? item.failure?.resetAt : undefined;
+      if (run === undefined || resetAt == null) {
+        return yield* new StepFailed({ message: `Thread.armLimitResume: ${tid} is not limited` });
+      }
+      return {
+        type: "thread.metadata.update" as const,
+        commandId: ctx.nextCommandId("arm-limit"),
+        threadId: tid,
+        limitRecovery: { runId: run.id, resetAt, autoResume: true },
+      };
+    }),
+  }),
+
+  /** The recovery sweep's continuation once the limit resets. */
+  resumeAfterLimit: (threadId: ThreadId): CommandBuilder => ({
+    _tag: "CommandBuilder",
+    label: "resume after the usage limit reset",
+    threadId,
+    build: Effect.fn("Story.Thread.resumeAfterLimit")(function* (ctx, tid) {
+      const { thread } = yield* projectionOf(ctx.orchestrator, tid);
+      const recovery = yield* orFail(
+        thread.limitRecovery ?? undefined,
+        `Thread.resumeAfterLimit: ${tid} has no armed resume`,
+      );
+      return {
+        ...dispatchMessage(
+          ctx,
+          tid,
+          "limit-resume",
+          "auto resume",
+          { type: "start_immediately" },
+          {
+            createdBy: "agent",
+            creationSource: "server",
+          },
+        ),
+        usageLimitContinuationOfRunId: recovery.runId,
+        ...(recovery.requestId === undefined
+          ? {}
+          : { usageLimitRecoveryRequestId: recovery.requestId }),
+      };
+    }),
+  }),
+
   queue: (threadId: ThreadId, text: string, options: SendOptions = {}): CommandBuilder => ({
     _tag: "CommandBuilder",
     label: `queue ${quote(text)}`,

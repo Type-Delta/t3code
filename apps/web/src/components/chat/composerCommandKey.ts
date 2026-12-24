@@ -47,9 +47,10 @@ export function composerCommandKeyHandler(input: {
   readonly platform: string;
   readonly composerMarkdownCompletionEnabled: ChatComposerProps["settings"]["composerMarkdownCompletionEnabled"];
   readonly routeKind: ChatComposerProps["routeKind"];
-  readonly phase: ChatComposerProps["phase"];
-  readonly canSteer: boolean;
-  readonly followUpBehavior: ChatComposerProps["settings"]["followUpBehavior"];
+  readonly followUpState: Omit<
+    Parameters<typeof resolveComposerDispatchMode>[0],
+    "alternateModifier"
+  >;
   readonly isSoftwareKeyboardOpen: boolean;
   readonly hasSoftwareKeyboard: boolean;
   readonly isLiteralPendingAnswer: boolean;
@@ -108,9 +109,7 @@ export function composerCommandKeyHandler(input: {
     platform,
     composerMarkdownCompletionEnabled,
     routeKind,
-    phase,
-    canSteer,
-    followUpBehavior,
+    followUpState,
     isSoftwareKeyboardOpen,
     hasSoftwareKeyboard,
     isLiteralPendingAnswer,
@@ -255,7 +254,7 @@ export function composerCommandKeyHandler(input: {
       isSoftwareKeyboardOpen,
       hasSoftwareKeyboard,
       isDraftThread: routeKind === "draft",
-      isRunning: phase === "running" || phase === "connecting",
+      isRunning: followUpState.running,
       sendShortcut,
       prompt: promptRef.current,
     });
@@ -336,10 +335,8 @@ export function composerCommandKeyHandler(input: {
       submitComposer(
         undefined,
         resolveComposerDispatchMode({
-          running: phase === "running" || phase === "connecting",
+          ...followUpState,
           alternateModifier: submissionIntent === "alternate",
-          activeTurnDefault: followUpBehavior,
-          canSteer,
         }),
         submissionIntent,
       );

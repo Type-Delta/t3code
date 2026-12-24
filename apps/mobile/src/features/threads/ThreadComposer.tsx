@@ -214,6 +214,7 @@ export interface ThreadComposerProps {
   } | null;
   readonly followUpBehavior: FollowUpBehavior;
   readonly canSteerActiveTurn: boolean;
+  readonly waitsForLimitResume?: boolean;
   readonly hidden: boolean;
   readonly editorRef?: RefObject<ComposerEditorHandle | null>;
   readonly onChangeDraftMessage: (value: string) => void;
@@ -253,6 +254,17 @@ const FOLLOW_UP_ACTION_SUBTITLE = {
   restart: msg("Start the turn over with this message"),
 } as const;
 
+const LIMIT_RESUME_ACTION_LABEL = {
+  ...FOLLOW_UP_ACTION_LABEL,
+  steer: msg("Send now"),
+} as const;
+
+const LIMIT_RESUME_ACTION_SUBTITLE = {
+  ...FOLLOW_UP_ACTION_SUBTITLE,
+  queue: msg("Send when the thread resumes"),
+  steer: msg("Start a turn before the limit resets"),
+} as const;
+
 function SendActionButton(props: {
   readonly size?: "regular" | "large";
   readonly accessibilityLabel: string;
@@ -279,14 +291,17 @@ function SendActionButton(props: {
   const actions = [presentation.action, presentation.alternate].filter(
     (action): action is ActiveTurnComposerAction => action !== null,
   );
+  const [labels, subtitles] = presentation.waitsForLimitResume
+    ? [LIMIT_RESUME_ACTION_LABEL, LIMIT_RESUME_ACTION_SUBTITLE]
+    : [FOLLOW_UP_ACTION_LABEL, FOLLOW_UP_ACTION_SUBTITLE];
   return (
     <Menu
       accessibilityLabel={gt`Choose how to send this message`}
       shouldOpenOnLongPress
       actions={actions.map((action) => ({
         id: action,
-        title: m(FOLLOW_UP_ACTION_LABEL[action]),
-        subtitle: m(FOLLOW_UP_ACTION_SUBTITLE[action]),
+        title: m(labels[action]),
+        subtitle: m(subtitles[action]),
         state: action === presentation.action ? ("on" as const) : ("off" as const),
       }))}
       onPressAction={({ nativeEvent }) =>
@@ -436,6 +451,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
       editingQueuedMessage: queuedEdit !== null,
       running: props.activeThreadBusy && !draftRunsLocally,
       canSteer: props.canSteerActiveTurn,
+      waitsForLimitResume: props.waitsForLimitResume === true && !draftRunsLocally,
       followUpBehavior: props.followUpBehavior,
       deliveryDeferred:
         !draftRunsLocally &&
@@ -1308,7 +1324,12 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
                   alternateSubmitTitle={
                     sendPresentation.alternate === null
                       ? sendPresentation.label
-                      : messages(FOLLOW_UP_ACTION_LABEL[sendPresentation.alternate])
+                      : messages(
+                          (sendPresentation.waitsForLimitResume
+                            ? LIMIT_RESUME_ACTION_LABEL
+                            : FOLLOW_UP_ACTION_LABEL
+                          )[sendPresentation.alternate],
+                        )
                   }
                   {...compactEditor.editorProps}
                   textStyle={{

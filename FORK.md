@@ -54,6 +54,20 @@ formatting, lint, type-aware Effect checks, and types.
 
 **Last updated:** 2026-12-24
 
+### DL089 — Messages wait for a scheduled usage-limit resume
+
+While a usage-limited thread has an armed auto-resume (DL032, DL080), a plain send from a user queues instead of starting a turn that would hit the limit and cancel the resume. The server decides (`limitedRunAwaitingResume` and `sendWaitsForLimitResume`), so older clients queue too. A send that picks another provider instance or model goes out at once, since that gets around the limit, and so do sends from agents. A queued send does not end the thread's snooze, because a retry scheduled for later than the provider's reset relies on it.
+
+The queued run carries `steerWhenReadyRunId`. When the thread resumes, automatically or by hand, the start command points it at the resumed run, and the existing deferred-steer delivery puts the message into that turn as soon as it runs. On providers without active steering, and for slash commands, the message runs after the resumed turn.
+
+**Send now** on a queued message starts it despite the limit; upstream refused that. Holding Ctrl/Cmd while sending on web and desktop, or long-pressing Send on both mobile apps, does the same for a new message. Clients send that as a `steer`, which starts a turn when none runs.
+
+**Implementation evidence:** `packages/shared/src/orchestrationV2ThreadError.ts`, `apps/server/src/orchestration-v2/Orchestrator.ts`, `packages/client-runtime/src/state/composerDispatch.ts` (`composerFollowUpState`), `apps/web/src/components/ChatView.logic.ts` (`planComposerTurn`), `apps/web/src/components/chat/{ChatComposer,ComposerPrimaryActions,composerCommandKey}.ts*`, `apps/mobile/src/features/threads/composerSendPresentation.ts`, `apps/mobile/src/state/use-thread-composer-state.ts`, `apps/mobile-nitro/src/features/thread/sendPresentation.ts`, and `apps/mobile-nitro/src/state/threads.ts`.
+
+**Recorded validation:** four cases in `apps/server/stories/QueueAndHolds.story.ts` and one in `ChatView.logic.test.ts`. In an isolated web app, the real Claude CLI against a local stand-in API that returned a usage limit: a queued message joined the resumed turn, and Ctrl+Enter and **Send now** each started a turn at once. The mobile apps were type-checked but not run.
+
+**Last updated:** 2026-12-24
+
 ### DL088 — Unofficial fork notices on public surfaces
 
 The repository README and fork-generated GitHub releases now place a prominent notice before the inherited content. The notice identifies this as an unofficial personal fork derived from the T3 Code source code, states that it is not affiliated with T3 Tools, Inc., and links readers to the official repository for official applications and releases.
@@ -363,7 +377,7 @@ Workspaces without a Git repository do no VCS work for checkpoints. VCS detectio
 
 ### DL023 — V2 MCP thread controls
 
-t3_thread_wait accepts up to eight targets, each returning its own run, status, upstream structured `output` (`untilOutput`), and resume handle; older peers' single-target replies are normalized. MCP waits use upstream's 30-second default and 45-second maximum, returning recoverable handles before transport deadlines; secret requests retain their separate lifetimes. t3_thread_send can select a provider instance and model, and rejects a provider caller that targets its own thread.
+t3_thread_wait accepts up to eight targets, each returning its own run, status, upstream structured `output` (`untilOutput`), and resume handle; older peers' single-target replies are normalized. Waits default to upstream's 30 seconds. An agent running in the environment can wait up to 15 minutes in `t3_thread_wait` (upstream: 45 seconds), because the Claude and Codex adapters already allow T3 tool calls over an hour; other providers' MCP clients may give up earlier and only need to call again. A wait on a linked environment is sent in 45-second pieces, and calls from linked environments, outside MCP clients and management keys stay capped at 45 seconds, because T3 Connect drops idle requests after about 100 seconds. `delegate_task` in `wait` mode keeps upstream's 45 seconds. Secret requests retain their separate lifetimes. t3_thread_send can select a provider instance and model, and rejects a provider caller that targets its own thread.
 Management keys retain their explicit environment-wide permissions and reviewed tool allowlist. Upstream rejects unknown tool arguments; the fork also advertises strict tool schemas with `additionalProperties: false`, so agents see which arguments are accepted before calling.
 
 **Implementation evidence:** `apps/server/src/mcp/OrchestratorMcpService.ts`, `apps/server/src/mcp/advertisedJsonSchema.ts`, the thread toolkit,
@@ -371,7 +385,7 @@ Management keys retain their explicit environment-wide permissions and reviewed 
 
 **Recorded validation:** On the 2026-11-25 merge, `OrchestratorMcpService.test.ts` (105, including a two-target wait with per-target `untilOutput` and budgets) and `McpHttpServer.test.ts` (49, including unknown-argument and management-key scope cases) pass. Earlier, the complete MCP toolkit and HTTP suites passed with the strict-argument, authorization, multi-target, and thread-control behavior.
 
-**Last updated:** 2026-11-25
+**Last updated:** 2026-12-24
 
 ### DL026 — Per-instance API gateway model catalogs
 

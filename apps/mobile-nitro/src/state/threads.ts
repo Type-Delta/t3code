@@ -1,4 +1,8 @@
 import {
+  limitedRunAwaitingResume,
+  sendWaitsForLimitResume,
+} from "@t3tools/shared/orchestrationV2ThreadError";
+import {
   type ActiveTurnComposerAction,
   resolveComposerDispatchMode,
 } from "@t3tools/client-runtime/state/composer-dispatch";
@@ -391,20 +395,27 @@ export function sendMessage(
   const modelSelection =
     pick && !modelSelectionsEqual(pick, thread.projection.thread.modelSelection) ? pick : undefined;
   const running = thread.projection.runs.some((run) => BUSY_THREAD_STATUSES.has(run.status));
+  const waitsForLimitResume = sendWaitsForLimitResume(
+    limitedRunAwaitingResume(thread.projection)?.modelSelection,
+    pick ?? thread.projection.thread.modelSelection,
+  );
+  const compactFirst = input.compactFirst === true && !waitsForLimitResume;
   // Queued, since steering a running turn with a compaction is rejected.
-  const dispatchMode = input.compactFirst
+  const dispatchMode = compactFirst
     ? ("queue" as const)
-    : running && input.followUp !== undefined
-      ? input.followUp
-      : resolveComposerDispatchMode({
-          running,
-          alternateModifier: false,
-          activeTurnDefault: readPreferences().followUpBehavior,
-          ...(input.canSteer === undefined ? {} : { canSteer: input.canSteer }),
-        });
+    : waitsForLimitResume
+      ? (input.followUp ?? "queue")
+      : running && input.followUp !== undefined
+        ? input.followUp
+        : resolveComposerDispatchMode({
+            running,
+            alternateModifier: false,
+            activeTurnDefault: readPreferences().followUpBehavior,
+            ...(input.canSteer === undefined ? {} : { canSteer: input.canSteer }),
+          });
   const runtimeMode = settings.runtimeMode ?? thread.projection.thread.runtimeMode;
   const interactionMode = thread.projection.thread.interactionMode;
-  const compaction = input.compactFirst
+  const compaction = compactFirst
     ? runAtomCommand(appAtomRegistry, threadEnvironment.startTurn, {
         environmentId: input.environmentId,
         input: {

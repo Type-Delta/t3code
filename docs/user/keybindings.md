@@ -11,7 +11,7 @@ To free a default shortcut, choose **Unassign** from its row menu (**Reset to de
 | Action                      | Default         | Notes                                                                                                                                    |
 | --------------------------- | --------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
 | Start / finish dictation    | `mod+shift+d`   | `Esc` discards. See [Voice input](./voice-input.md).                                                                                     |
-| Opposite queue/steer action | `mod+Enter`     | Uses the non-default follow-up behavior while a turn runs.                                                                               |
+| Opposite queue/steer action | `mod+Enter`     | Uses the non-default follow-up behavior while a turn runs. Sends now while a thread waits to resume after a usage limit.                 |
 | Start thread in background  | `mod+Alt+Enter` | Also `mod+Enter` in a new thread; opens a fresh draft immediately.                                                                       |
 | Send and go to next thread  | `mod+Enter`     | In an idle thread; stays for a draft begun during a turn, queued messages, or background work. Add `Shift` if sending needs `mod+Enter`. |
 | Send first queued message   | `Ctrl+Enter`    | Empty or unfocused composer on Windows/Linux, or once stopped; `mod+Shift+Enter` also works while typing. Steers, or starts a turn.      |

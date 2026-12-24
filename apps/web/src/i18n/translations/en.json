@@ -4079,6 +4079,8 @@
   "4af9786a4a690041": ["Click to steer, ", ["modifier"], "-click to queue"],
   "1d299a360bcea728": ["Click to queue, ", ["modifier"], "-click or ", ["shortcut"], " to steer"],
   "6535a3ef7ba9a4f6": ["Click to queue, ", ["modifier"], "-click to steer"],
+  "7170767f5d9052f0": ["Click to send when the thread resumes, ", ["modifier"], "-click or ", ["shortcut"], " to send now"],
+  "e39ee1101f13aa7a": ["Click to send when the thread resumes, ", ["modifier"], "-click to send now"],
   "5bd30d8401172eb3": ["Summarize ", ["tokens"], " tokens of history, then send"],
   "b0ddc339e97e7f96": ["Compact ", ["tokens"], " tokens of history before sending"],
   "5f76b92791b4a117": ["Next send keeps all ", ["tokens"], " tokens."],

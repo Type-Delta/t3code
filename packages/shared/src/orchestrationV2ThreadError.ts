@@ -1,7 +1,10 @@
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import type {
+  OrchestrationV2AppThread,
   OrchestrationV2LimitRecovery,
   OrchestrationV2ProviderFailure,
   OrchestrationV2Run,
+  OrchestrationV2RuntimeRequest,
   OrchestrationV2TurnItem,
 } from "@t3tools/contracts/orchestrationV2";
 import * as DateTime from "effect/DateTime";
@@ -113,6 +116,46 @@ export function usageLimitBlockedRun(
   if (executed?.status !== "failed") return null;
   const summary = threadErrorSummary(latestRootProviderFailure(executed, turnItems), sessionError);
   return summary.lastErrorClass === "usage_limit" ? executed : null;
+}
+
+/** The usage-limited run that an armed auto-resume will continue. */
+export function limitedRunAwaitingResume(projection: {
+  readonly thread: Pick<
+    OrchestrationV2AppThread,
+    "archivedAt" | "limitRecovery" | "providerInstanceId" | "settledOverride"
+  >;
+  readonly runs: ReadonlyArray<OrchestrationV2Run>;
+  readonly runtimeRequests: ReadonlyArray<Pick<OrchestrationV2RuntimeRequest, "status">>;
+}): OrchestrationV2Run | null {
+  const { thread } = projection;
+  const recovery = thread.limitRecovery;
+  if (
+    recovery?.autoResume !== true ||
+    thread.archivedAt !== null ||
+    thread.settledOverride === "settled" ||
+    projection.runtimeRequests.some((request) => request.status === "pending")
+  )
+    return null;
+  const run = latestExecutedRun(projection.runs);
+  return run?.status === "failed" &&
+    recovery.runId === run.id &&
+    Date.parse(recovery.resetAt) > DateTime.toEpochMillis(run.completedAt ?? run.requestedAt) &&
+    thread.providerInstanceId === run.providerInstanceId
+    ? run
+    : null;
+}
+
+/** A plain send waits for the resume of `limited`. Picking another model gets around the limit. */
+export function sendWaitsForLimitResume(
+  limited: ModelSelection | null | undefined,
+  selection: ModelSelection | null | undefined,
+): boolean {
+  return (
+    limited != null &&
+    selection != null &&
+    limited.instanceId === selection.instanceId &&
+    limited.model === selection.model
+  );
 }
 
 const REFUSED_CONTINUATION_BACKOFF_MINUTES = [2, 5, 15] as const;

@@ -55,6 +55,23 @@ export function compactionBlocksSteering(input: {
   );
 }
 
+/** How the composer sends: into a running turn, or behind a scheduled usage-limit resume. */
+export function composerFollowUpState<Behavior extends ActiveTurnComposerAction>(input: {
+  readonly running: boolean;
+  readonly waitsForLimitResume: boolean;
+  readonly canSteer: boolean;
+  readonly followUpBehavior: Behavior;
+}) {
+  // Waiting is always the default there, and the alternate, a steer into no turn, sends now.
+  return !input.running && input.waitsForLimitResume
+    ? { running: true, canSteer: true, activeTurnDefault: "queue" as const }
+    : {
+        running: input.running,
+        canSteer: input.canSteer,
+        activeTurnDefault: input.followUpBehavior,
+      };
+}
+
 export function alternateComposerDispatchAction(
   activeTurnDefault?: ActiveTurnComposerAction,
 ): ActiveTurnComposerAction {

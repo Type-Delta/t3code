@@ -2665,6 +2665,8 @@
   "3b22f02b2bbd49c2": "Exécuter après le tour actuel",
   "6522a7e905640488": "Interrompre ce que fait l’agent",
   "80169c716c793021": "Recommencer le tour avec ce message",
+  "ec185acb5ffdfd1f": "Envoyer à la reprise du fil",
+  "3f59ded93d05c9ac": "Démarrer un tour avant la réinitialisation de la limite",
   "1c536540feb64924": "Mettre à jour le message en file d’attente",
   "9ee59ea32d0005e8": "En cours",
   "f138564b2bda6c10": "En attente",

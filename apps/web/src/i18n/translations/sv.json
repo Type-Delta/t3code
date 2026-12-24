@@ -4331,6 +4331,8 @@
   "4af9786a4a690041": ["Klicka för att styra om, ", ["modifier"], "-klicka för att köa"],
   "1d299a360bcea728": ["Klicka för att köa, ", ["modifier"], "-klicka eller ", ["shortcut"], " för att styra om"],
   "6535a3ef7ba9a4f6": ["Klicka för att köa, ", ["modifier"], "-klicka för att styra om"],
+  "7170767f5d9052f0": ["Klicka för att skicka när tråden återupptas, ", ["modifier"], "-klicka eller ", ["shortcut"], " för att skicka nu"],
+  "e39ee1101f13aa7a": ["Klicka för att skicka när tråden återupptas, ", ["modifier"], "-klicka för att skicka nu"],
   "5bd30d8401172eb3": ["Sammanfatta ", ["tokens"], " token historik och skicka sedan"],
   "b0ddc339e97e7f96": ["Komprimera ", ["tokens"], " token historik innan du skickar"],
   "5f76b92791b4a117": ["Nästa sändning behåller alla ", ["tokens"], " token."],

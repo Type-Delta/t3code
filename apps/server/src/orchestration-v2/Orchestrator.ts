@@ -96,6 +96,8 @@ import {
 import { matchingAutoRetryTrigger } from "./AutoRetry.ts";
 import {
   latestExecutedRun,
+  limitedRunAwaitingResume,
+  sendWaitsForLimitResume,
   latestRootProviderFailure,
   orchestrationV2WorktreePending,
   runRanAfter,
@@ -3179,6 +3181,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       };
       // A limited provider would fail and consume every waiting message.
       if (
+        // The user picked this message to try the provider now.
+        !(options?.userStarted === true && options.queuedRunId !== undefined) &&
         usageLimitHoldsQueue(
           projection,
           queuedRun.providerInstanceId,
@@ -9213,6 +9217,19 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           )
     )?.delegatedTaskId;
 
+    // A send that asks to start or steer goes out at once.
+    const awaitingResume = limitedRunAwaitingResume(projection);
+    const resumesLimitedRun =
+      command.createdBy === "user" &&
+      command.idleCompaction === undefined &&
+      command.steerFollowUpOfRunId === undefined &&
+      (command.deliveryIntent === "auto" || command.dispatchMode.type === "queue_after_active") &&
+      sendWaitsForLimitResume(
+        awaitingResume?.modelSelection,
+        command.modelSelection ?? projection.thread.modelSelection,
+      )
+        ? awaitingResume
+        : null;
     if (projection.thread.settledOverride !== null) {
       const now = yield* DateTime.now;
       const thread: OrchestrationV2AppThread = {
@@ -9243,7 +9260,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       command.notification !== undefined ||
       command.delegatedCompletion !== undefined ||
       command.scheduledTaskId !== undefined;
-    if (projection.thread.snoozedUntil != null && !automaticWake) {
+    // Waking a thread snoozed past its reset would resume it earlier than the user chose.
+    if (projection.thread.snoozedUntil != null && !automaticWake && resumesLimitedRun === null) {
       const now = yield* DateTime.now;
       const thread: OrchestrationV2AppThread = {
         ...projection.thread,
@@ -9785,6 +9803,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       }
     }
     if (dispatchMode.type === "steer_active" || dispatchMode.type === "restart_active") {
+      const { targetRunId } = dispatchMode;
       yield* ensureGoalCommandSupported(command, command, modelSelection.instanceId);
       yield* dispatchSteerIntoRun({
         command,
@@ -9794,7 +9813,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         modelSelection:
           delegatedCompletion === undefined && notification === undefined
             ? modelSelection
-            : (projection.runs.find((run) => run.id === dispatchMode.targetRunId)?.modelSelection ??
+            : (projection.runs.find((run) => run.id === targetRunId)?.modelSelection ??
               modelSelection),
         delegatedCompletion,
         askingProviderThreadId,
@@ -9815,6 +9834,14 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         forceRestart: dispatchMode.type === "restart_active",
       });
       return;
+    }
+
+    if (resumesLimitedRun !== null) {
+      dispatchMode = { type: "queue_after_active" };
+      // The resumed turn takes it as soon as it runs; a command waits for its own turn.
+      if (!freshContext && command.outputSchema === undefined && !isSlashCommand(command)) {
+        steerWhenReadyRunId = resumesLimitedRun.id;
+      }
     }
 
     // The session was checked above; the projection may have been read again since.
@@ -9878,7 +9905,13 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         ? latestRun
         : undefined;
     const queueBehindRun =
-      activeRun ?? worktreeMissingRun ?? steerFollowUpSource ?? deferredRun ?? awaitingSteer;
+      activeRun ??
+      worktreeMissingRun ??
+      steerFollowUpSource ??
+      deferredRun ??
+      awaitingSteer ??
+      resumesLimitedRun ??
+      undefined;
     const pendingMergeBackTransfers = pendingMergeBackTransfersForThread(projection);
     if (
       startsOrQueuesRun &&
@@ -10498,6 +10531,37 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     const runId = idAllocator.derive.run({ threadId: command.threadId, ordinal });
     const attemptId = idAllocator.derive.runAttempt({ runId, attemptOrdinal: 1 });
     const rootNodeId = idAllocator.derive.rootNode({ runId });
+    // No turn runs now, so each of these waited for a resume, even one a later limited run replaced.
+    const waitingForResume =
+      command.usageLimitContinuationOfRunId === undefined &&
+      command.manualContinuationOfRunId === undefined
+        ? []
+        : projection.runs.filter(
+            (run) => run.status === "queued" && run.steerWhenReadyRunId !== undefined,
+          );
+    if (waitingForResume.length > 0) {
+      const { turns } = yield* providerAdapters.get(modelSelection.instanceId).pipe(
+        Effect.flatMap((adapter) => adapter.getCapabilities()),
+        mapDispatchError(command),
+      );
+      for (const waiting of waitingForResume) {
+        const { steerWhenReadyRunId: _, ...queued } = waiting;
+        yield* emit(
+          events,
+          command,
+        )({
+          type: "run.updated",
+          threadId: command.threadId,
+          runId: waiting.id,
+          providerInstanceId: waiting.providerInstanceId,
+          occurredAt: now,
+          // Restarting the resumed turn to deliver a message would drop its prompt.
+          payload: turns.supportsActiveSteering
+            ? { ...queued, steerWhenReadyRunId: runId }
+            : queued,
+        });
+      }
+    }
     const contextBoundary = freshContext ? ordinal : contextBoundaryOrdinal(projection);
     const latestCompletedRun = projection.runs.findLast((run) => run.status === "completed");
     const latestHandoffRun = projection.runs.findLast(isHandoffSourceRun);
@@ -20295,9 +20359,13 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           nextRun === undefined
             ? projection.thread.providerInstanceId
             : queuedRunModelSelection(projection, nextRun).instanceId;
-        // A manual start only honors a usage limit on the latest executed run.
+        // Resuming the queue only honors a usage limit on the latest executed run; Send now honors none.
         const latest = latestExecutedRun(runs);
-        if (latest?.status === "failed" && latest.providerInstanceId === nextInstanceId) {
+        if (
+          selectedRun === undefined &&
+          latest?.status === "failed" &&
+          latest.providerInstanceId === nextInstanceId
+        ) {
           const failure = yield* loadProjectionForCommand(
             command,
             ["turnItems", "providerSessions"],

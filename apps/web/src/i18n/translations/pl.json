@@ -5076,6 +5076,8 @@
   "4af9786a4a690041": ["Kliknij, aby sterować; ", ["modifier"], "+klik, aby dodać do kolejki"],
   "1d299a360bcea728": ["Kliknij, aby dodać do kolejki; ", ["modifier"], "+klik albo ", ["shortcut"], ", aby sterować"],
   "6535a3ef7ba9a4f6": ["Kliknij, aby dodać do kolejki; ", ["modifier"], "+klik, aby sterować"],
+  "7170767f5d9052f0": ["Kliknij, aby wysłać po wznowieniu wątku; ", ["modifier"], "+klik albo ", ["shortcut"], ", aby wysłać teraz"],
+  "e39ee1101f13aa7a": ["Kliknij, aby wysłać po wznowieniu wątku; ", ["modifier"], "+klik, aby wysłać teraz"],
   "5bd30d8401172eb3": ["Podsumuj ", ["tokens"], " tokenów historii, a następnie wyślij"],
   "b0ddc339e97e7f96": ["Skompaktuj ", ["tokens"], " tokenów historii przed wysłaniem"],
   "5f76b92791b4a117": ["Następne wysłanie zachowa wszystkie ", ["tokens"], " tokenów."],

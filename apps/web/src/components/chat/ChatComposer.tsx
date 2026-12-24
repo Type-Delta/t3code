@@ -11,6 +11,7 @@ import { DESKTOP_PASTE_AS_TEXT_EVENT } from "../../lib/desktopPasteAsText";
 import { useOwnerWindow } from "../../lib/ownerWindow";
 import { isPreviewFocused } from "../../lib/previewFocus";
 import { BackgroundThreadContext, HiddenThreadContext } from "./backgroundThread";
+import { sendWaitsForLimitResume } from "@t3tools/shared/orchestrationV2ThreadError";
 import {
   draftRuntimeModeLimitsInstance,
   draftSupportedRuntimeModes,
@@ -354,6 +355,7 @@ import { usePendingUserInputDraft } from "./usePendingThreadRequests";
 import type { PendingApproval, PendingUserInput } from "../../session-logic";
 import {
   composerRunsDraftLocally,
+  composerFollowUpState,
   resolveComposerDispatchMode,
   type ComposerDispatchMode,
   type ForkLatest,
@@ -569,6 +571,8 @@ export interface ChatComposerProps {
   sendDisabledReason: string | null;
   isPreparingWorktree: boolean;
   canSteer: boolean;
+  /** The model of the usage-limited run that a scheduled auto-resume will continue. */
+  limitedModelSelection: ModelSelection | null;
   bannerItems: readonly ComposerBannerStackItem[];
   /** The Scroll to end button is showing just above the composer, where the level pill floats. */
   scrollToEndShown?: boolean;
@@ -3029,6 +3033,14 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     ) => void
   >(() => {});
   const turnActive = phase === "running" || phase === "connecting";
+  const waitsForLimitResume =
+    !turnActive && sendWaitsForLimitResume(props.limitedModelSelection, selectedModelSelection);
+  const followUpState = composerFollowUpState({
+    running: turnActive,
+    waitsForLimitResume,
+    canSteer,
+    followUpBehavior,
+  });
   const draftHasContent = composerDraftHasUserContent(composerDraft);
   const followUpDraftKeyRef = useRef<string | null>(null);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the server ends the turn, so the draft written during it is marked while both are there
@@ -3075,10 +3087,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       const resolvedDispatchMode =
         dispatchMode ??
         resolveComposerDispatchMode({
-          running: phase === "running" || phase === "connecting",
+          ...followUpState,
           alternateModifier: false,
-          activeTurnDefault: followUpBehavior,
-          canSteer,
         });
       const capturedDetachedSend =
         questionAttachmentTarget === null ? (captureDetachedSend?.() ?? null) : null;
@@ -3212,10 +3222,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
           sendEvent,
           dispatchMode ??
             resolveComposerDispatchMode({
-              running: phase === "running" || phase === "connecting",
+              ...followUpState,
               alternateModifier: false,
-              activeTurnDefault: followUpBehavior,
-              canSteer,
             }),
           options?.staysInThread ? "foreground" : submissionIntent,
         );
@@ -3246,7 +3254,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         isSoftwareKeyboardOpen,
         hasSoftwareKeyboard,
         isDraftThread: routeKind === "draft",
-        isRunning: phase === "running" || phase === "connecting",
+        isRunning: followUpState.running,
         sendShortcut: settings.sendShortcut,
         prompt: promptRef.current,
       });
@@ -3256,10 +3264,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       submitComposer(
         undefined,
         resolveComposerDispatchMode({
-          running: phase === "running" || phase === "connecting",
+          ...followUpState,
           alternateModifier: intent === "alternate",
-          canSteer,
-          activeTurnDefault: followUpBehavior,
         }),
         intent === "next" && readSendAndNextChord(event).staysInThread ? "foreground" : intent,
       );
@@ -3390,17 +3396,11 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       openScheduleDialog();
       return;
     }
-    const running = phase === "running" || phase === "connecting";
     const alternateModifier = primaryModifier;
     submitComposer(
       event,
-      resolveComposerDispatchMode({
-        running,
-        alternateModifier,
-        activeTurnDefault: followUpBehavior,
-        canSteer,
-      }),
-      running && alternateModifier ? "alternate" : undefined,
+      resolveComposerDispatchMode({ ...followUpState, alternateModifier }),
+      followUpState.running && alternateModifier ? "alternate" : undefined,
     );
   };
   const handleSubmitMessageStable = useStableCallback(handleSubmitMessage);
@@ -3408,10 +3408,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     return submitComposer(
       undefined,
       resolveComposerDispatchMode({
-        running: phase === "running" || phase === "connecting",
+        ...followUpState,
         alternateModifier: false,
-        activeTurnDefault: followUpBehavior,
-        canSteer,
       }),
     );
   };
@@ -3535,9 +3533,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       platform: navigator.platform,
       composerMarkdownCompletionEnabled: settings.composerMarkdownCompletionEnabled,
       routeKind,
-      phase,
-      canSteer,
-      followUpBehavior,
+      followUpState,
       isSoftwareKeyboardOpen,
       hasSoftwareKeyboard,
       isLiteralPendingAnswer,
@@ -5729,11 +5725,12 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                     reserveContextWindowMeter={reserveContextWindowMeter}
                     activeThreadModelDisplayName={activeThreadModelDisplayName}
                     pendingAction={pendingPrimaryAction}
-                    isRunning={(phase === "running" || phase === "connecting") && !draftRunsLocally}
+                    isRunning={followUpState.running && !draftRunsLocally}
+                    waitsForLimitResume={waitsForLimitResume && !draftRunsLocally}
                     canInterrupt={canInterrupt}
                     runId={activeThread?.runtime?.activeRunId ?? null}
-                    followUpBehavior={followUpBehavior}
-                    canSteer={canSteer}
+                    followUpBehavior={followUpState.activeTurnDefault}
+                    canSteer={followUpState.canSteer}
                     alternateShortcutLabel={alternateSendShortcutLabel}
                     stopShortcutLabel={stopShortcutLabel}
                     voiceInputActive={voiceInputActive}
@@ -5751,7 +5748,9 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                     onPreviousPendingQuestion={onPreviousActivePendingUserInputQuestion}
                     onInterrupt={handleInterruptPrimaryActionStable}
                     stopRef={footerStopRef}
-                    compactBeforeSendTokens={props.resumeCompactionTokens}
+                    compactBeforeSendTokens={
+                      waitsForLimitResume ? null : props.resumeCompactionTokens
+                    }
                     hideCompactToggle={false}
                     keepFullHistory={props.keepFullHistory}
                     onToggleKeepFullHistory={props.onToggleKeepFullHistory}

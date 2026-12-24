@@ -193,7 +193,10 @@ import { formatModelSlugName, resolveSelectableModel } from "@t3tools/shared/mod
 import { projectScriptCwd, resolveProjectScripts } from "@t3tools/shared/projectScripts";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import { backgroundWorkHoldsCompletion } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
-import { orchestrationV2WorktreePending } from "@t3tools/shared/orchestrationV2ThreadError";
+import {
+  limitedRunAwaitingResume,
+  orchestrationV2WorktreePending,
+} from "@t3tools/shared/orchestrationV2ThreadError";
 import { resolveTerminalSessionLabel } from "@t3tools/shared/terminalLabelsCopy";
 import { useAtomValue } from "@effect/atom-react";
 import {
@@ -1969,6 +1972,10 @@ export default function ChatView(props: ChatViewProps) {
     stopRequested:
       steerInput.activeRunId != null && stopRequestedRunIds.includes(steerInput.activeRunId),
   });
+  const limitedModelSelection =
+    serverProjection === null
+      ? null
+      : (limitedRunAwaitingResume(serverProjection)?.modelSelection ?? null);
   const isWorking = deriveTimelineWorking({
     phase,
     isSendBusy,
@@ -4878,6 +4885,7 @@ export default function ChatView(props: ChatViewProps) {
                                 }
                                 phase={phase}
                                 canSteer={canSteer}
+                                limitedModelSelection={limitedModelSelection}
                                 canInterrupt={canInterruptRunningThread}
                                 isSendBusy={
                                   (isSendBusy && !sendQueuesBehindSetup) ||

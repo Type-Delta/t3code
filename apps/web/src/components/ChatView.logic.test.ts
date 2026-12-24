@@ -748,6 +748,28 @@ describe("planComposerTurn", () => {
     });
   });
 
+  it("queues for a scheduled usage-limit resume, and never compacts first", () => {
+    const limited = {
+      ...base,
+      isServerThread: true,
+      activeMessageCount: 2,
+      resumeCompactionTokens: 100_000,
+    };
+    expect(planComposerTurn({ ...limited, dispatchMode: "queue" })).toMatchObject({
+      compactBeforeSend: false,
+      turnDispatchMode: "queue",
+      shouldQueueBehindActiveRun: true,
+    });
+    // Ctrl/Cmd sends now, in a fresh session too.
+    expect(
+      planComposerTurn({ ...limited, dispatchMode: "steer", freshContext: true }),
+    ).toMatchObject({
+      compactBeforeSend: false,
+      turnDispatchMode: "steer",
+      shouldQueueBehindActiveRun: false,
+    });
+  });
+
   it("refuses a new worktree without a base branch", () => {
     expect(planComposerTurn({ ...base, activeThreadBranch: null })).toMatchObject({
       missingWorktreeBaseBranch: true,

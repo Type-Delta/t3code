@@ -49,6 +49,8 @@ Shortcuts while a turn is running:
 
 - **Edit most recently queued message**: `Option+Up` (macOS) or `Alt+Up` (Windows/Linux) at the start of the composer (`thread.editQueuedMessage`).
 
+While a usage limit has a thread waiting to [resume on its own](./thread-sidebar.md#usage-limits-subagents-and-thread-details), Send queues your message and the agent gets it when the thread resumes. To send it right away, hold `Cmd` (macOS) or `Ctrl` (Windows/Linux) while you send, long-press the send button on mobile, or choose **Send now** on the queued message. A message for another model is always sent right away.
+
 Slash commands (such as `/compact` or `/context`) wait for the current turn to finish rather than steering into it. [Goal](#goals) commands are the exception.
 
 ## Queue messages offline on mobile
@@ -197,7 +199,7 @@ Dictate into the composer with the microphone button or `mod+shift+d` (web and d
 
 Queued messages appear at the end of the thread (web/desktop) or above the composer (mobile). From a queued message you can:
 
-- **Send now**: Injects it immediately into a running turn (or moves a slash command to the front of the queue).
+- **Send now**: Injects it immediately into a running turn (or moves a slash command to the front of the queue). With no turn running, it starts one.
 - **Edit**: Opens the message and its attachments in the composer without losing your existing draft.
 - **Remove**: Cancels the queued message.
 

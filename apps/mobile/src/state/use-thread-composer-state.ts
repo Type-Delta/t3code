@@ -112,9 +112,14 @@ import {
   useComposerDraftSettings,
 } from "./use-composer-drafts";
 import { isClearComposerCommand, parseSideChatCommand } from "@t3tools/shared/composerTrigger";
-import { orchestrationV2WorktreePending } from "@t3tools/shared/orchestrationV2ThreadError";
+import {
+  limitedRunAwaitingResume,
+  orchestrationV2WorktreePending,
+  sendWaitsForLimitResume,
+} from "@t3tools/shared/orchestrationV2ThreadError";
 import {
   compactionBlocksSteering,
+  composerFollowUpState,
   resolveComposerDispatchMode,
   type ActiveTurnComposerAction,
 } from "@t3tools/client-runtime/state/composer-dispatch";
@@ -467,6 +472,12 @@ export function useThreadComposerState(input: {
     selectStopRequested,
   );
   const canSteerActiveTurn = steerAwaitsStop && !stopRequested;
+  const waitsForLimitResume =
+    selectedThreadProjection !== null &&
+    sendWaitsForLimitResume(
+      limitedRunAwaitingResume(selectedThreadProjection.projection)?.modelSelection,
+      modelSelection,
+    );
   // A stop or a restart holds the queue, completion wakes included, until it
   // is resumed; the queue sheet lists only the user's own messages.
   const queueHeld = queueWorkflow?.isHeld === true;
@@ -970,10 +981,16 @@ export function useThreadComposerState(input: {
     // Resolve at send time because outbox delivery may be delayed.
     // An approval redirect must steer the waiting turn instead of queueing behind it.
     const activeTurnDefault = beforeDispatch !== undefined ? "steer" : followUpBehavior;
-    const followUpAction = resolveComposerDispatchMode({
+    const followUpState = composerFollowUpState({
       running: activeThreadBusy && canSteerActiveTurn,
-      alternateModifier: followUpOverride !== undefined && followUpOverride !== activeTurnDefault,
-      activeTurnDefault,
+      waitsForLimitResume: !activeThreadBusy && waitsForLimitResume,
+      canSteer: true,
+      followUpBehavior: activeTurnDefault,
+    });
+    const followUpAction = resolveComposerDispatchMode({
+      ...followUpState,
+      alternateModifier:
+        followUpOverride !== undefined && followUpOverride !== followUpState.activeTurnDefault,
     });
     const setupRunning = [selectedThreadActivityRun?.status, selectedThreadRuntime?.status].some(
       (status) => status === "preparing" || status === "starting",
@@ -1179,6 +1196,7 @@ export function useThreadComposerState(input: {
     composerDraftKey,
     followUpBehavior,
     canSteerActiveTurn,
+    waitsForLimitResume,
     queueHeld,
     resumableRunId,
     canResume,

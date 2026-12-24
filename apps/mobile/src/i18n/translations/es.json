@@ -2665,6 +2665,8 @@
   "3b22f02b2bbd49c2": "Se ejecuta tras el turno actual",
   "6522a7e905640488": "Interrumpe lo que está haciendo el agente",
   "80169c716c793021": "Empieza el turno de nuevo con este mensaje",
+  "ec185acb5ffdfd1f": "Enviar cuando se reanude el hilo",
+  "3f59ded93d05c9ac": "Iniciar un turno antes de que se restablezca el límite",
   "1c536540feb64924": "Actualizar mensaje en cola",
   "9ee59ea32d0005e8": "Trabajando",
   "f138564b2bda6c10": "Esperando",

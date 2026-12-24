@@ -4573,6 +4573,8 @@
   "4af9786a4a690041": ["Clic para redirigir, ", ["modifier"], "-clic para poner en cola"],
   "1d299a360bcea728": ["Clic para poner en cola, ", ["modifier"], "-clic o ", ["shortcut"], " para redirigir"],
   "6535a3ef7ba9a4f6": ["Clic para poner en cola, ", ["modifier"], "-clic para redirigir"],
+  "7170767f5d9052f0": ["Clic para enviar cuando se reanude el hilo, ", ["modifier"], "-clic o ", ["shortcut"], " para enviar ahora"],
+  "e39ee1101f13aa7a": ["Clic para enviar cuando se reanude el hilo, ", ["modifier"], "-clic para enviar ahora"],
   "5bd30d8401172eb3": ["Resumir ", ["tokens"], " tokens del historial y enviar"],
   "b0ddc339e97e7f96": ["Compactar ", ["tokens"], " tokens del historial antes de enviar"],
   "5f76b92791b4a117": ["El próximo envío conserva los ", ["tokens"], " tokens."],

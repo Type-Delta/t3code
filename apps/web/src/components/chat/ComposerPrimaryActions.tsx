@@ -50,6 +50,8 @@ interface ComposerPrimaryActionsProps {
   canOperateThread: boolean;
   pendingAction: PendingActionState | null;
   isRunning: boolean;
+  /** With `isRunning`: no turn runs, but sends wait for a scheduled usage-limit resume. */
+  waitsForLimitResume?: boolean;
   canInterrupt: boolean;
   runId?: string | null;
   followUpBehavior?: "queue" | "steer";
@@ -276,6 +278,7 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
   canOperateThread,
   pendingAction,
   isRunning,
+  waitsForLimitResume = false,
   canInterrupt,
   runId = null,
   followUpBehavior = "steer",
@@ -480,7 +483,7 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
           ? gt`Compact and send`
           : isQueuing
             ? gt`Queue message`
-            : isRunning
+            : isRunning && !waitsForLimitResume
               ? gt`Steer message`
               : gt`Submit message`;
   const submitStatus = isEnvironmentUnavailable
@@ -504,6 +507,9 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
       : alternateShortcutLabel
         ? gt`Click to queue, ${{ modifier }}-click or ${{ shortcut: alternateShortcutLabel }} to steer`
         : gt`Click to queue, ${{ modifier }}-click to steer`;
+  const limitResumeTooltip = alternateShortcutLabel
+    ? gt`Click to send when the thread resumes, ${{ modifier }}-click or ${{ shortcut: alternateShortcutLabel }} to send now`
+    : gt`Click to send when the thread resumes, ${{ modifier }}-click to send now`;
   const submitTooltip =
     submitStatus ??
     (isScheduling
@@ -511,7 +517,9 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
       : compactsBeforeSend
         ? gt`Summarize ${{ tokens: compactTokens }} tokens of history, then send`
         : isRunning && !isEditingQueuedMessage && canSteer
-          ? dispatchTooltip
+          ? waitsForLimitResume
+            ? limitResumeTooltip
+            : dispatchTooltip
           : submitLabel);
 
   const isBusyOrHeld = isSendBusy || isSendHeld;
@@ -562,7 +570,7 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
         <ClockIcon className="size-4" aria-hidden="true" />
       ) : isRunning && isQueuing ? (
         <ListPlusIcon className="size-4" aria-hidden="true" />
-      ) : isRunning ? (
+      ) : isRunning && !waitsForLimitResume ? (
         <CornerUpRightIcon className="size-4" aria-hidden="true" />
       ) : (
         <svg width="14" height="14" viewBox="0 0 14 14" fill="none" aria-hidden="true">

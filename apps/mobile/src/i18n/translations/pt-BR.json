@@ -2665,6 +2665,8 @@
   "3b22f02b2bbd49c2": "Executar após o turno atual",
   "6522a7e905640488": "Interromper o que o agente está fazendo",
   "80169c716c793021": "Recomeçar o turno com esta mensagem",
+  "ec185acb5ffdfd1f": "Enviar quando a thread for retomada",
+  "3f59ded93d05c9ac": "Iniciar um turno antes de o limite ser redefinido",
   "1c536540feb64924": "Atualizar mensagem na fila",
   "9ee59ea32d0005e8": "Trabalhando",
   "f138564b2bda6c10": "Aguardando",

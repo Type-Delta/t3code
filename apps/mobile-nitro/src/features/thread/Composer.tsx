@@ -1,3 +1,4 @@
+import { sendWaitsForLimitResume } from "@t3tools/shared/orchestrationV2ThreadError";
 import { useAtomValue } from "@effect/atom-react";
 import {
   formatComposerModelMention,
@@ -201,6 +202,8 @@ import {
   type ComposerSendPresentation,
   FOLLOW_UP_ACTION_LABEL,
   FOLLOW_UP_ACTION_SUBTITLE,
+  LIMIT_RESUME_ACTION_LABEL,
+  LIMIT_RESUME_ACTION_SUBTITLE,
 } from "./sendPresentation.ts";
 import { resolveComposerSendPresentation } from "./sendPresentation.ts";
 import { useFormattingLocale, useMessages } from "../../i18n/messages.ts";
@@ -331,6 +334,9 @@ function SendButton(props: {
   const actions = [presentation.action, presentation.alternate].filter(
     (action): action is ActiveTurnComposerAction => action !== null,
   );
+  const [labels, subtitles] = presentation.waitsForLimitResume
+    ? [LIMIT_RESUME_ACTION_LABEL, LIMIT_RESUME_ACTION_SUBTITLE]
+    : [FOLLOW_UP_ACTION_LABEL, FOLLOW_UP_ACTION_SUBTITLE];
   return (
     <RoundButton
       icon={presentation.icon}
@@ -346,8 +352,8 @@ function SendButton(props: {
             accessibilityTitle={m(msg("Choose how to send this message"))}
             items={actions.map((action) => ({
               id: action,
-              title: m(FOLLOW_UP_ACTION_LABEL[action]),
-              subtitle: m(FOLLOW_UP_ACTION_SUBTITLE[action]),
+              title: m(labels[action]),
+              subtitle: m(subtitles[action]),
               group: "",
               on: action === presentation.action,
             }))}
@@ -1177,6 +1183,9 @@ export const Composer = memo(function Composer(props: {
       canSteer: controls?.canSteer === true,
       followUpBehavior: redirectsApproval ? "steer" : followUpBehavior,
       deliveryDeferred: !draftRunsLocally && (!connected || (controls?.queuedCount ?? 0) > 0),
+      waitsForLimitResume:
+        !draftRunsLocally &&
+        sendWaitsForLimitResume(controls?.limitedModelSelection, picks.selection),
     },
     m,
   );
@@ -2050,7 +2059,12 @@ export const Composer = memo(function Composer(props: {
                 alternateSubmitTitle={
                   presentation.alternate === null
                     ? presentation.label
-                    : m(FOLLOW_UP_ACTION_LABEL[presentation.alternate])
+                    : m(
+                        (presentation.waitsForLimitResume
+                          ? LIMIT_RESUME_ACTION_LABEL
+                          : FOLLOW_UP_ACTION_LABEL
+                        )[presentation.alternate],
+                      )
                 }
                 textPasteThresholdBytes={PASTED_TEXT_ATTACHMENT_THRESHOLD_BYTES}
                 maxInputChars={PROVIDER_SEND_TURN_MAX_INPUT_CHARS}

@@ -12,6 +12,8 @@ export interface ComposerSendPresentation {
   readonly icon: string;
   readonly action: ActiveTurnComposerAction | null;
   readonly alternate: ActiveTurnComposerAction | null;
+  /** The send menu's text, when it is not the running turn's. */
+  readonly waitsForLimitResume?: boolean;
 }
 
 const ACTION_LABEL: Record<ActiveTurnComposerAction, string | Msg> = {
@@ -38,6 +40,18 @@ export const FOLLOW_UP_ACTION_SUBTITLE: Record<ActiveTurnComposerAction, string>
   restart: msg("Start the turn over with this message"),
 };
 
+/** While a usage-limit resume is scheduled: queue waits for it, and steer sends now. */
+export const LIMIT_RESUME_ACTION_LABEL: typeof FOLLOW_UP_ACTION_LABEL = {
+  ...FOLLOW_UP_ACTION_LABEL,
+  steer: msg("Send now"),
+};
+
+export const LIMIT_RESUME_ACTION_SUBTITLE: typeof FOLLOW_UP_ACTION_SUBTITLE = {
+  ...FOLLOW_UP_ACTION_SUBTITLE,
+  queue: msg("Send when the thread resumes"),
+  steer: msg("Start a turn before the limit resets"),
+};
+
 export function resolveComposerSendPresentation(
   input: {
     readonly editingQueuedMessage: boolean;
@@ -46,6 +60,7 @@ export function resolveComposerSendPresentation(
     readonly followUpBehavior: ActiveTurnComposerAction;
     /** The message waits before it is delivered: offline, or behind the thread's queue. */
     readonly deliveryDeferred: boolean;
+    readonly waitsForLimitResume?: boolean;
   },
   resolve: MessageResolver = mNow,
 ): ComposerSendPresentation {
@@ -55,6 +70,15 @@ export function resolveComposerSendPresentation(
       icon: "checkmark",
       action: null,
       alternate: null,
+    };
+  }
+  if (!input.running && input.waitsForLimitResume) {
+    return {
+      label: resolve(ACTION_LABEL.queue),
+      icon: ACTION_ICON.queue,
+      action: "queue",
+      alternate: "steer",
+      waitsForLimitResume: true,
     };
   }
   if (!input.running) {

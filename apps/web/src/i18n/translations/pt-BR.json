@@ -4537,6 +4537,8 @@
   "4af9786a4a690041": ["Clique para direcionar, ", ["modifier"], "-clique para enfileirar"],
   "1d299a360bcea728": ["Clique para enfileirar, ", ["modifier"], "-clique ou ", ["shortcut"], " para direcionar"],
   "6535a3ef7ba9a4f6": ["Clique para enfileirar, ", ["modifier"], "-clique para direcionar"],
+  "7170767f5d9052f0": ["Clique para enviar quando a thread for retomada, ", ["modifier"], "-clique ou ", ["shortcut"], " para enviar agora"],
+  "e39ee1101f13aa7a": ["Clique para enviar quando a thread for retomada, ", ["modifier"], "-clique para enviar agora"],
   "5bd30d8401172eb3": ["Resumir ", ["tokens"], " tokens do histórico e enviar"],
   "b0ddc339e97e7f96": ["Compactar ", ["tokens"], " tokens do histórico antes de enviar"],
   "5f76b92791b4a117": ["O próximo envio mantém todos os ", ["tokens"], " tokens."],

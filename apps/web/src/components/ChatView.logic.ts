@@ -1636,6 +1636,7 @@ export function planComposerTurn(input: {
   /** The turn starts a new provider session, so it neither compacts first nor steers. */
   readonly freshContext: boolean;
 }) {
+  const turnActive = input.phase === "running" || input.phase === "connecting";
   const isFirstMessage =
     !input.sendQueuesBehindSetup && (!input.isServerThread || input.activeMessageCount === 0);
   const shouldCreateWorktree =
@@ -1645,11 +1646,18 @@ export function planComposerTurn(input: {
   // rejected.
   const compactBeforeSend =
     !input.freshContext &&
+    // A message for or ahead of that resume goes as it is.
+    (turnActive || input.sendQueuesBehindSetup || input.dispatchMode === "auto") &&
     input.resumeCompactionTokens !== null &&
     !input.keepFullHistory &&
     !COMPACT_COMMAND_PATTERN.test(input.messageText);
+  // Only a usage-limit resume the message waits for makes an idle thread queue.
+  const waitsForLimitResume =
+    !turnActive && !input.sendQueuesBehindSetup && input.dispatchMode === "queue";
   const dispatchMode =
-    input.freshContext && (input.dispatchMode === "steer" || input.dispatchMode === "restart")
+    turnActive &&
+    input.freshContext &&
+    (input.dispatchMode === "steer" || input.dispatchMode === "restart")
       ? "queue"
       : input.dispatchMode;
   return {
@@ -1675,7 +1683,8 @@ export function planComposerTurn(input: {
     shouldQueueBehindActiveRun:
       compactBeforeSend ||
       input.sendQueuesBehindSetup ||
-      ((input.phase === "running" || input.phase === "connecting") && dispatchMode === "queue"),
+      waitsForLimitResume ||
+      (turnActive && dispatchMode === "queue"),
   };
 }
 

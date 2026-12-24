@@ -1,3 +1,4 @@
+import { limitedRunAwaitingResume } from "@t3tools/shared/orchestrationV2ThreadError";
 import { useAtomValue } from "@effect/atom-react";
 import type { ThreadStructure } from "@t3tools/client-runtime/state/models";
 import {
@@ -93,6 +94,8 @@ export interface ThreadRunControls {
   readonly interruptibleRunId: RunId | null;
   readonly canSteer: boolean;
   readonly canResume: boolean;
+  /** The model of the usage-limited run that a scheduled auto-resume will continue. */
+  readonly limitedModelSelection: ModelSelection | null;
   readonly queuedCount: number;
 }
 
@@ -101,6 +104,7 @@ const IDLE: ThreadRunControls = {
   interruptibleRunId: null,
   canSteer: false,
   canResume: false,
+  limitedModelSelection: null,
   queuedCount: 0,
 };
 
@@ -127,6 +131,7 @@ export function useThreadRunControls(ref: ThreadRef): ThreadRunControls {
           deriveResumableRunId(projection, runtime),
           queueHeld,
         ),
+        limitedModelSelection: limitedRunAwaitingResume(projection)?.modelSelection ?? null,
       };
     },
     [canPromoteToSteer, queueHeld],

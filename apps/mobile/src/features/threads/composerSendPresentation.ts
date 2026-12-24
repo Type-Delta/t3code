@@ -19,6 +19,8 @@ export interface ComposerSendPresentation {
   readonly action: ActiveTurnComposerAction | null;
   readonly alternate: ActiveTurnComposerAction | null;
   readonly offersFollowUpChoice: boolean;
+  /** Queue waits for a scheduled usage-limit resume, and steer sends now. */
+  readonly waitsForLimitResume?: boolean;
 }
 
 const ACTION_LABEL: Record<ActiveTurnComposerAction, string | Msg> = {
@@ -34,6 +36,7 @@ export function resolveComposerSendPresentation(
     readonly canSteer: boolean;
     readonly followUpBehavior: FollowUpBehavior;
     readonly deliveryDeferred: boolean;
+    readonly waitsForLimitResume?: boolean;
   },
   resolve: MessageResolver = mSource,
 ): ComposerSendPresentation {
@@ -44,6 +47,16 @@ export function resolveComposerSendPresentation(
       action: null,
       alternate: null,
       offersFollowUpChoice: false,
+    };
+  }
+  if (!input.running && input.waitsForLimitResume) {
+    return {
+      label: resolve(ACTION_LABEL.queue),
+      icon: "list.number",
+      action: "queue",
+      alternate: "steer",
+      offersFollowUpChoice: true,
+      waitsForLimitResume: true,
     };
   }
   if (!input.running) {
