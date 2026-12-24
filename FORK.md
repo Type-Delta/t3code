@@ -36,8 +36,8 @@ and `code_mode_only` into tool-surface families and creates a full-thread handof
 conversation crosses between the direct and Code Mode families. Same-family switches keep the
 existing native thread. A picker change saved before the next message is compared with the model of
 the last run delivered to that native thread rather than only with the already-updated app-thread
-selection. An imported V1 thread has no delivered run yet, so a family change before its first new
-message is not detected.
+selection. An imported V1 thread has no delivered run yet, so its import records the thread's model
+in the provider thread's native metadata for that first comparison.
 
 This composes with upstream's model-switch bookkeeping and portable provider handoffs. Unknown
 tool modes remain turn-scoped until the catalog provides enough information to classify them.
@@ -45,7 +45,7 @@ tool modes remain turn-scoped until the catalog provides enough information to c
 **Implementation evidence:** `apps/server/src/provider/GatewayModelCatalog.ts`,
 `apps/server/src/provider/Drivers/CodexDriver.ts`,
 `apps/server/src/orchestration-v2/Adapters/CodexAdapter.ts`,
-`apps/server/src/orchestration-v2/Orchestrator.ts`, and
+`apps/server/src/orchestration-v2/{Orchestrator,legacy/LegacyV1ThreadImporter}.ts`, and
 `apps/server/testkit/ProviderSwitch.integration.test.ts`.
 
 **Recorded validation:** `GatewayModelCatalog.test.ts` (20), `CodexAdapter.test.ts` (217),
@@ -577,12 +577,16 @@ work, inspect the current workspace and subagent state, repair partial operation
 repeating completed work or expanding scope. Recovery survives a server restart, as upstream now supports. An explicit thread restart, archive, settle, a newer turn, or a changed provider selection invalidates the saved recovery. The one-hour wait and scheduler behavior are
 upstream V2 behavior; the default and prompt are the fork's surviving differences.
 
+A wait on a named run that also waits for delegated work (`untilDelegatedWorkSettled`) follows the
+continuation: its tasks count as the run's work and its reply is the answer, as for a run a restart
+continued.
+
 While its auto-resume is armed, a usage-limited delegated child reads as running, but it has no
 active or queued run. `task_cancel` therefore treats a task whose child run has already ended like
 a finished task: it stops the child, which disarms the resume, and reports the run's terminal
 status. Upstream's cancel-after-limit case expects exactly that.
 
-**Implementation evidence:** UsageLimitRecoveryWorker, Orchestrator, OrchestratorMcpService (task cancel), Scheduler, orchestrationV2/settings
+**Implementation evidence:** UsageLimitRecoveryWorker, Orchestrator, OrchestratorMcpService (task cancel), ThreadManagementService (waits), Scheduler, orchestrationV2/settings
 contracts, serverSettings, and SettingsPanels.
 
 **Recorded validation:** focused usage-limit parsing, scheduler, recovery-worker, V2 runtime, and
@@ -591,7 +595,7 @@ server-settings tests; vp check; vp run typecheck; and the isolated migration/st
 failed on the fork before this fix; the task-cancel suites (OrchestratorMcpService, Toolkit and
 native-subagent integration, DelegatedCompletionDelivery, RemoteDelegation) pass 197/197.
 
-**Last updated:** 2026-12-19
+**Last updated:** 2026-12-24
 
 ### DL033 — Model search within the selected group
 
@@ -1039,13 +1043,13 @@ An environment can add a linked environment as a device source (`linkedDeviceHos
 - **Access ending stops traffic.** Revoking or unlinking, relinking below full access, removing the source, or turning device or agent access off on either side ends open streams, in-flight calls and transfers. Agent claims on the linked machine are released over the link whenever a session closes, its source goes away, or agent access is turned off.
 - **No cross-lending deadlock.** The linking side never lists the other machine's devices under its lifecycle lock, and calls that do run under it are bounded.
 - **Platforms show before the panel opens.** When a linked source is added or the server starts, the linking side asks for the other machine's platforms, as it does for Simlock, so Settings shows their icons. That machine answers from its device state, without starting its hub.
-- **Wire compatibility.** Linked host summaries travel in their own `linkedHosts` field, so older clients keep decoding device state. Linked sources run only while Linked environments is on, and the T3 Connect relay needs no change because links already reach a tunnel address directly.
+- **Wire compatibility.** Linked host summaries travel in their own `linkedHosts` field, so older clients keep decoding device state. Linked sources run unless a managed policy turns linked environments off, and the T3 Connect relay needs no change because links already reach a tunnel address directly.
 
 **Implementation evidence:** `apps/server/src/peer/linkDevicesHttp.ts`, `apps/server/src/device/{LinkedDeviceHost,agentDaemonProxy,DeviceHubProxy,DeviceService}.ts`, `apps/server/src/mcp/toolkits/device/handlers.ts`, `packages/contracts/src/{device,settings,environment}.ts`, `apps/web/src/components/settings/{DeviceSourcesSettings,LinkedDeviceHostEditor}.tsx`, `docs/user/devices.md`.
 
 **Recorded validation:** `linkDevicesHttp.test.ts` links two in-process environments and covers the lending side, including reading platforms without starting the hub; `LinkedDeviceHost.test.ts`, `DeviceHubProxy.test.ts`, `DeviceMultiHost.test.ts` and `DeviceService.test.ts` the linking side; `McpDeviceToolkit.test.ts` the thread access rules; and `device.test.ts` the wire split. A two-machine run linked a Linux server to an isolated server of this branch on a Mac: the web Device panel listed, booted, streamed and tapped the Mac's iPhone simulator, an agent drove it through agent-device, and unlinking then relinking showed the failure and recovery. A second local server confirmed the linked source's platform icons appear in Settings after a restart and after adding it, before the Device panel opens.
 
-**Last updated:** 2026-11-27
+**Last updated:** 2026-12-24
 
 ### DL071 — Dev replay agent advertises its commands
 
@@ -1185,13 +1189,13 @@ Walking worktrees for `server.getStorageUsage` routinely exceeds the 1-second sl
 
 ### DL083 — Antigravity provider automatic ACP installation
 
-When an Antigravity provider instance (machine-wide or project-enabled) is enabled, configured with credentials for its selected auth method, has no custom `binaryPath` override, and finishes probing as uninstalled (`installed: false` after initial check completes), the server automatically triggers `ProviderInstallation.start` in the background. Attempts are deduplicated per instance and configuration fingerprint so failed installs do not retry in a loop until configuration or enablement changes.
+When an Antigravity provider instance (machine-wide or project-enabled) is enabled, configured with credentials for its selected auth method, has no custom `binaryPath` override, and finishes probing as uninstalled (`installed: false` after initial check completes), the server automatically triggers `ProviderInstallation.start` in the background. Attempts are deduplicated per instance and configuration fingerprint so failed installs do not retry in a loop until configuration or enablement changes. A gateway instance saved before the dedicated gateway key (DL069) keeps its key in the sign-in key and also counts as configured.
 
 **Implementation evidence:** `apps/server/src/provider/AntigravityAutoInstall.ts`, `apps/server/src/provider/AntigravityAutoInstall.test.ts`, and `apps/server/src/server.ts`.
 
 **Recorded validation:** `vp test run apps/server/src/provider/AntigravityAutoInstall.test.ts` and repo-wide `vp run check` pass.
 
-**Last updated:** 2026-12-15
+**Last updated:** 2026-12-24
 
 ### DL084 — Codex provider-recovery and task-persistence instructions
 
