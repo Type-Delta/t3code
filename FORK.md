@@ -697,22 +697,6 @@ weak, foreign, or synthetic one instead of falling back to a guessed turn count.
 
 **Last updated:** 2026-12-17
 
-### DL043 — Codex compaction context usage restored
-
-Completed Codex compaction rows show the context-window totals before and after.
-Since the 2026-12-24 merge upstream records both counts itself, also across a
-server restart, so the fork's own counters are gone and the code no longer
-differs. The entry stays until its retirement is approved.
-
-**Implementation evidence:** `apps/server/src/orchestration-v2/Adapters/CodexAdapter.ts`
-and its focused replay test.
-
-**Recorded validation:** focused Codex compaction replay. The full Codex adapter
-suite retains one unrelated pre-existing 180-second timeout in its
-background-command test.
-
-**Last updated:** 2026-12-24
-
 ### DL045 — Markdown host images recover after files appear
 
 Inline Markdown images backed by host files retry a bounded number of times after an initial asset
@@ -1240,7 +1224,7 @@ This is an append-only decision record, newest first, with one entry per upstrea
 **Merge commit:** this commit
 **Parents:** `4e6797c3854` (fork) and `6994b011d2b` (upstream/main); 1,917 upstream commits since `ec823bd68b3`, 214 conflicted files (including 22 generated i18n catalogs).
 
-No Divergence Log entry is retired and none needed a user decision. Earlier decisions carry forward: DL006 keeps discarded checkpoints for redo, DL018 keeps one task per child, DL020 does not hold steers for captures, and Codex keeps tagged prompt suggestions (DL034). DL043 no longer differs from upstream and waits for approval to retire.
+The sync retires DL043 (Codex compaction context usage) with the user's approval, because upstream now records both token counts itself. Every other entry is kept. Earlier decisions carry forward: DL006 keeps discarded checkpoints for redo, DL018 keeps one task per child, DL020 does not hold steers for captures, and Codex keeps tagged prompt suggestions (DL034).
 
 Decisions:
 
