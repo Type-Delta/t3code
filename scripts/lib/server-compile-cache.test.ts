@@ -114,7 +114,8 @@ it.each([
       }).catch(error => { console.error(error); process.exitCode = 1; });
     `,
       ],
-      { encoding: "utf8" },
+      // The simulated Windows host reads its temp folder from TEMP.
+      { encoding: "utf8", env: { ...process.env, TEMP: NodeOS.tmpdir() } },
     );
     expect(result.status, result.stderr).toBe(0);
     expect(
