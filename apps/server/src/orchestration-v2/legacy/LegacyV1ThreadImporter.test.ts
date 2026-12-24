@@ -461,6 +461,11 @@ it.layer(layerTest)("LegacyV1ThreadImporter", (it) => {
         shellProjection.providerThreads[0]?.nativeThreadRef?.nativeId,
         "native-codex-thread",
       );
+      // DL087: a model picked before the first new message is compared with this one.
+      assert.deepEqual(
+        shellProjection.providerThreads[0]?.nativeMetadata?.modelSelection,
+        shellProjection.thread.modelSelection,
+      );
       assert.equal(shellProjection.thread.historyOrigin, "v1_import");
       assert.equal(shellProjection.thread.branch, "main");
       assert.equal(shellProjection.thread.worktreePath, "/tmp/legacy-project");

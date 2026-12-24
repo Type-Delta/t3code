@@ -319,6 +319,8 @@ function importedNativeProviderThread(
       lastRunOrdinal: null,
       handoffIds: [],
       forkedFrom: null,
+      // No run records this model, and the picker can change it before the first new message.
+      ...(driver === "codex" ? { nativeMetadata: { modelSelection: thread.modelSelection } } : {}),
       createdAt: now,
       updatedAt: now,
     },

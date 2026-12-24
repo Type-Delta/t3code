@@ -10508,11 +10508,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     const providerInstanceChanged =
       activeProviderThread !== undefined &&
       activeProviderThread.providerInstanceId !== modelSelection.instanceId;
+    // An imported conversation has no delivered run; its import recorded the model.
     const nativeModelSelection =
-      activeProviderThread?.nativeMetadata?.modelSelection ??
-      (activeProviderThread === undefined
+      activeProviderThread === undefined
         ? undefined
-        : lastDeliveredRunForProviderThread(projection, activeProviderThread.id)?.modelSelection);
+        : (lastDeliveredRunForProviderThread(projection, activeProviderThread.id)?.modelSelection ??
+          activeProviderThread.nativeMetadata?.modelSelection);
     const currentNativeSelection =
       activeProviderThread === undefined
         ? undefined
