@@ -820,11 +820,33 @@ it.effect("keeps a forwarded wait short and its retries scoped to the caller", (
       const overCap = yield* a.call("thread:laptop-full", "t3_thread_wait", {
         environmentId: box.environmentId,
         threadId: boxThread,
-        timeoutMs: 600_000,
+        timeoutMs: 900_001,
       });
       expect(failureOf(overCap)).toMatchObject({ code: "invalid_request" });
-      expect(failureOf(overCap)?.message).toContain("45000");
+      expect(failureOf(overCap)?.message).toContain("900000");
       expect((yield* Ref.get(seen)).waits).toEqual([]);
+
+      // The box answers "running" twice, then "completed".
+      const long = yield* a.call("thread:laptop-full", "t3_thread_wait", {
+        environmentId: box.environmentId,
+        threadId: boxThread,
+        timeoutMs: 100_000,
+      });
+      expect(long.structuredContent).toMatchObject({
+        threadId: boxThread,
+        runId: boxRun,
+        status: "completed",
+        timedOut: false,
+      });
+      expect(
+        (yield* Ref.get(seen)).waits.map(({ runId, timeoutMs }) => ({ runId, timeoutMs })),
+      ).toEqual([
+        { runId: undefined, timeoutMs: 45_000 },
+        { runId: boxRun, timeoutMs: 45_000 },
+        { runId: boxRun, timeoutMs: 10_000 },
+      ]);
+      yield* Ref.update(seen, (current) => ({ ...current, waits: [] }));
+
       const waited = yield* a.call("thread:laptop-full", "t3_thread_wait", {
         environmentId: box.environmentId,
         threadId: boxThread,

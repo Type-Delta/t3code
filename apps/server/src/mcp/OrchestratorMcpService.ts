@@ -4532,9 +4532,10 @@ const make = Effect.gen(function* () {
       } satisfies OrchestratorMcpThreadSendResult;
     }),
     waitForThread: Effect.fn("OrchestratorMcpService.waitForThread")(function* (scope, input) {
-      // Older linked peers send 50 s waits and treat invalid_request as terminal.
+      // Clients and management keys call from outside, maybe over T3 Connect. Older linked peers
+      // also send 50 s waits and treat invalid_request as terminal.
       const timeoutMs =
-        scope.client?.linked === true
+        scope.thread === undefined || scope.client !== undefined
           ? Math.min(MAX_WAIT_TIMEOUT_MS, Math.max(1, input.timeoutMs ?? DEFAULT_WAIT_TIMEOUT_MS))
           : yield* validateThreadWaitTimeoutMs(input.timeoutMs);
       const requests = input.targets ?? [

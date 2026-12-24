@@ -1952,16 +1952,14 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService management-key thread cont
       });
       assert.deepEqual(legacy.output, { threadId: firstTargetId });
       assert.deepEqual(legacy.results[0]?.output, legacy.output);
-      // Only linked peers clamp long waits; other callers learn the maximum.
-      const tooLong = yield* service
-        .waitForThread(managementScope(["threads:wait"]), {
-          threadId: secondTargetId,
-          timeoutMs: 60_000,
-        })
-        .pipe(Effect.flip);
-      assert.equal(tooLong.code, "invalid_request");
+      // The schema advertises the longer wait of this environment's own agents, so others are clamped.
+      yield* service.waitForThread(managementScope(["threads:wait"]), {
+        threadId: secondTargetId,
+        timeoutMs: 60_000,
+      });
       assert.deepEqual(waited.slice(2), [
         { threadId: firstTargetId, timeoutMs: 30_000, untilOutput: true },
+        { threadId: secondTargetId, timeoutMs: 45_000 },
       ]);
     }),
   );
@@ -2274,12 +2272,12 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
             .waitForThread(scope, { threadId: parentThreadId, timeoutMs: scenario.timeoutMs })
             .pipe(Effect.flip);
           assert.equal(overCap.code, "invalid_request");
-          assert.include(overCap.message, "45000");
+          assert.include(overCap.message, "900000");
           const nonPositive = yield* service
             .waitForThread(scope, { threadId: parentThreadId, timeoutMs: 0 })
             .pipe(Effect.flip);
           assert.equal(nonPositive.code, "invalid_request");
-          assert.include(nonPositive.message, "45000");
+          assert.include(nonPositive.message, "900000");
           assert.deepEqual(yield* Ref.get(threadWaitBudgets), []);
 
           yield* service.waitForThread(scope, {

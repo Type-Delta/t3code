@@ -265,6 +265,43 @@ const make = Effect.gen(function* () {
       ),
     );
 
+  /**
+   * A tool call's wait. One request stays short enough for T3 Connect and older peers, so a longer
+   * wait asks again for the targets still going.
+   */
+  const waitInPieces = Effect.fn("PeerForwarding.waitInPieces")(function* (
+    scope: Parameters<typeof waitForThread>[0],
+    environmentId: EnvironmentId,
+    input: OrchestratorMcpThreadWaitInput,
+  ) {
+    const timeoutMs = yield* validateThreadWaitTimeoutMs(input.timeoutMs);
+    if (scope.thread === undefined || scope.client !== undefined)
+      return yield* waitForThread(scope, environmentId, input);
+    const first = yield* waitForThread(scope, environmentId, { ...input, timeoutMs });
+    if (!("results" in first)) return first;
+    const { threadId, runId: _, targets: __, ...options } = input;
+    let results = first.results;
+    for (
+      let remaining = timeoutMs - MAX_WAIT_TIMEOUT_MS;
+      remaining > 0 && results.some((result) => result.timedOut);
+      remaining -= MAX_WAIT_TIMEOUT_MS
+    ) {
+      const waiting = results.filter((result) => result.timedOut);
+      const next = yield* waitForThread(scope, environmentId, {
+        ...options,
+        targets: waiting.map((result) => ({
+          threadId: result.threadId,
+          ...(result.runId === null ? {} : { runId: result.runId }),
+        })),
+        timeoutMs: remaining,
+      });
+      if (!("results" in next)) break;
+      results = results.map((result) => next.results[waiting.indexOf(result)] ?? result);
+    }
+    const timedOut = results.some((result) => result.timedOut);
+    return threadId === undefined ? { results, timedOut } : { results, ...results[0]!, timedOut };
+  });
+
   // While a policy turns links off, agents start nothing over them. Tasks already running there
   // keep following through readThread, waitForThread and interruptThread, so they still finish.
   const requireEnabled =
@@ -289,13 +326,10 @@ const make = Effect.gen(function* () {
       Tool.Success<typeof tool>,
       OrchestratorMcpFailure
     > = tool.name === "t3_thread_wait"
-      ? (validateThreadWaitTimeoutMs((params as OrchestratorMcpThreadWaitInput).timeoutMs).pipe(
-          Effect.flatMap((timeoutMs) =>
-            waitForThread(scope, environmentId, {
-              ...(params as OrchestratorMcpThreadWaitInput),
-              timeoutMs,
-            }),
-          ),
+      ? (waitInPieces(
+          scope,
+          environmentId,
+          params as OrchestratorMcpThreadWaitInput,
         ) as Effect.Effect<Tool.Success<typeof tool>, OrchestratorMcpFailure>)
       : newest === undefined
         ? forwardTool(params)
