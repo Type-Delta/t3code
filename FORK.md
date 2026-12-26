@@ -94,6 +94,27 @@ on the next turn.
 
 **Last updated:** 2026-12-26
 
+### DL091 — Complete thread minimaps and draft context icons
+
+Thread minimaps keep their full set of user-turn markers in a separate message-only query, so
+bounded transcript loading does not hide older turns. Server-authored T3 Code messages stay out of
+the marker list. Selecting an unloaded marker asks the existing history controller to load through
+that message before scrolling. New-thread heroes show the selected project's favicon and the
+target environment's machine icon on web and both mobile clients.
+
+**Implementation evidence:** `packages/contracts/src/orchestrationV2.ts`,
+`packages/client-runtime/src/state/orchestration.ts`, `apps/server/src/ws.ts`,
+`apps/web/src/components/chat/{MessagesTimeline,timelineMinimapItems,DraftHeroHeadline,DraftHeroProjectHeading}.tsx`,
+`apps/mobile/src/features/threads/NewTaskDraftScreen.tsx`, and
+`apps/mobile-nitro/src/features/newChat/NewChatScreen.tsx` with their focused tests.
+
+**Recorded validation:** focused minimap, user-message, browser, and projection tests pass. The
+required `vp run check` and `vp run lint:mobile` pass. An isolated web replay thread showed two
+minimap markers for two user turns, and a project draft showed the project favicon and environment
+machine icon in the rendered hero.
+
+**Last updated:** 2026-12-26
+
 ### DL088 — Unofficial fork notices on public surfaces
 
 The repository README and fork-generated GitHub releases now place a prominent notice before the inherited content. The notice identifies this as an unofficial personal fork derived from the T3 Code source code, states that it is not affiliated with T3 Tools, Inc., and links readers to the official repository for official applications and releases.

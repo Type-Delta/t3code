@@ -1799,6 +1799,25 @@ const SENDER_THREAD_ID = ThreadId.make("thread-sender");
 const AGENT_MESSAGE = "Review finished\n\nThe migration drops the index before backfilling it.";
 
 describe("MessagesTimeline agent messages", () => {
+  it("folds T3 Code continuation messages with a purpose icon", async () => {
+    setup();
+    await using screen = await renderTimeline([
+      message(
+        "Continue where you left off.\n\nRepair any partial state before continuing.",
+        { createdBy: "agent", creationSource: "server" },
+        "message:restart-continuation:run-1",
+      ),
+    ]);
+    const row = screen.button("Sent by T3 Code");
+    expect(row.getAttribute("aria-expanded")).toBe("false");
+    expect(row.textContent).not.toContain("T3 Code");
+    expect(row.querySelector("svg")).not.toBeNull();
+    expect(screen.text()).not.toContain("Repair any partial state");
+
+    await click(row);
+    expect(screen.text()).toContain("Repair any partial state before continuing.");
+  });
+
   it("folds a message from another agent into a one-line preview", async () => {
     setup();
     const onOpenThread = vi.fn();

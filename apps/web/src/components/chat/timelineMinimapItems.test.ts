@@ -6,9 +6,28 @@ import {
   toComposerContextId,
 } from "@t3tools/shared/composerContextReferences";
 
-import { markdownPlainText, resolveTimelineMinimapPreview } from "./timelineMinimapItems";
+import {
+  deriveTimelineMinimapItemsFromMessages,
+  markdownPlainText,
+  resolveTimelineMinimapPreview,
+} from "./timelineMinimapItems";
 
 describe("resolveTimelineMinimapPreview", () => {
+  it("keeps server-authored messages out of the minimap outline", () => {
+    expect(
+      deriveTimelineMinimapItemsFromMessages([
+        { id: "user-1", role: "user", text: "First" },
+        {
+          id: "t3-1",
+          role: "user",
+          text: "[T3 Code automatic resume] Continue where you left off.",
+          createdBy: "agent",
+          creationSource: "server",
+        },
+        { id: "assistant-1", role: "assistant", text: "Done" },
+      ]),
+    ).toEqual([{ id: "user-1", rowIndex: -1, userText: "First", assistantText: null }]);
+  });
   it("previews a quote, a context chip and a file link in the user's message as their text", () => {
     const quote = serializeAssistantCitation({
       version: 1,

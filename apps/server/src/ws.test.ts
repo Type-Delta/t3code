@@ -4841,6 +4841,17 @@ it.effect(
       );
       assert.deepEqual(singleSubagent.providerSessions, []);
 
+      const messagesOnly = yield* client[ORCHESTRATION_V2_WS_METHODS.getThreadProjection]({
+        threadId,
+        fields: ["messages"],
+        messageRoles: ["user"],
+      });
+      assert.deepEqual(
+        messagesOnly.messages.map((message) => message.id),
+        [messageId],
+      );
+      assert.deepEqual(messagesOnly.turnItems, []);
+
       const expectedFilesTotal = { count: 1, additions: 10, deletions: 2 };
       const checkpointsLight = yield* client[ORCHESTRATION_V2_WS_METHODS.getThreadProjection]({
         threadId,
@@ -4859,6 +4870,7 @@ it.effect(
       assert.deepEqual(recordCalls, [
         { fields: ["providerSessions"], filter: undefined },
         { fields: ["subagents"], filter: { subagentIds: [subagentB.id] } },
+        { fields: ["messages"], filter: { messageRoles: ["user"] } },
         { fields: ["checkpoints", "checkpointScopes"], filter: undefined },
       ]);
 

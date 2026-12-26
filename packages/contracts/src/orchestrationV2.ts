@@ -4877,6 +4877,8 @@ export const OrchestrationV2GetThreadProjectionInput = Schema.Struct({
   acceptPrunedOffWindowMessages: Schema.optionalKey(Schema.Boolean),
   /** Optional record slices to load alongside `thread`; omitted loads the bounded snapshot. */
   fields: Schema.optionalKey(Schema.Array(OrchestrationV2ProjectionRecordField)),
+  /** Restrict a `messages` slice to the requested conversation roles. */
+  messageRoles: Schema.optionalKey(Schema.Array(Schema.Literals(["user", "assistant", "system"]))),
   /** Narrow `"subagents"` to one subagent when `fields` includes it. */
   subagentId: Schema.optionalKey(NodeId),
   /** Omit checkpoint file arrays when callers only resolve checkpoint IDs and ordinals. */

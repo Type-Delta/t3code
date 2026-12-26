@@ -196,6 +196,30 @@ export function resolveUserMessagePresentation(message: {
   };
 }
 
+export type T3CodeMessagePurpose = "retry" | "resume" | "system";
+
+/** Purpose of a server-authored prompt, used by compact message headers. */
+export function resolveT3CodeMessagePurpose(message: {
+  readonly id?: string | undefined;
+  readonly text: string;
+}): T3CodeMessagePurpose {
+  const id = message.id ?? "";
+  const text = message.text.trim();
+  if (id.includes("auto-retry") || /\b(?:retry|retrying|retry after)\b/iu.test(text)) {
+    return "retry";
+  }
+  if (
+    id.startsWith("limit-resume:") ||
+    id.includes("restart-continuation") ||
+    /^\[T3 Code automatic resume\]/u.test(text) ||
+    /\bcontinue where you left off\b/iu.test(text) ||
+    /\bhandoff succeeded\b/iu.test(text)
+  ) {
+    return "resume";
+  }
+  return "system";
+}
+
 type GroupableUserMessage = Parameters<typeof resolveUserMessagePresentation>[0] & {
   readonly inputIntent?: OrchestrationV2UserMessageInputIntent;
 };

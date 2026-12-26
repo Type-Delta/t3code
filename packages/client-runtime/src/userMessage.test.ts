@@ -3,7 +3,11 @@ import { describe, expect, it } from "vite-plus/test";
 import { GuestMessageId } from "@t3tools/contracts/baseSchemas";
 import { ComposerContextId } from "@t3tools/contracts/composerContext";
 
-import { resolveUserMessageFileCards, resolveUserMessagePresentation } from "./userMessage.ts";
+import {
+  resolveT3CodeMessagePurpose,
+  resolveUserMessageFileCards,
+  resolveUserMessagePresentation,
+} from "./userMessage.ts";
 
 describe("resolveUserMessageFileCards", () => {
   const file = {
@@ -90,5 +94,16 @@ describe("resolveUserMessagePresentation", () => {
         },
       }),
     ).toEqual({ text: "Why?", attribution: "guest", scheduledTaskId: undefined, guestName: "Sam" });
+  });
+});
+
+describe("resolveT3CodeMessagePurpose", () => {
+  it.each([
+    ["message:command:auto-retry:attempt", "Provider failed, retrying now.", "retry"],
+    ["limit-resume:thread:run:reset", "[T3 Code automatic resume]", "resume"],
+    ["message:restart-continuation:run", "Continue where you left off.", "resume"],
+    ["message:system", "The server completed maintenance.", "system"],
+  ] as const)("classifies %s", (id, text, purpose) => {
+    expect(resolveT3CodeMessagePurpose({ id, text })).toBe(purpose);
   });
 });

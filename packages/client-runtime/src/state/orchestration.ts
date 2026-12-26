@@ -215,6 +215,20 @@ export function createOrchestrationEnvironmentAtoms<R, E>(
         tag: ORCHESTRATION_V2_WS_METHODS.subscribeThread,
         idleTtlMs: 0,
       }),
+      // The chat minimap needs the complete set of user messages even when the transcript is
+      // bounded and older turn items remain unloaded.
+      threadMessages: createEnvironmentRpcQueryAtomFamily(runtime, {
+        label: "environment-data:orchestration-v2:thread-messages",
+        tag: ORCHESTRATION_V2_WS_METHODS.getThreadProjection,
+        staleTimeMs: 0,
+        idleTtlMs: 60_000,
+        execute: (input) =>
+          request(ORCHESTRATION_V2_WS_METHODS.getThreadProjection, {
+            ...input,
+            fields: ["messages"],
+            messageRoles: ["user"],
+          }),
+      }),
       // One expanded command row's output. A running command's subscription ends
       // as soon as its row closes, so hidden rows receive nothing; a finished
       // command's final output stays cached so reopening it does not refetch.

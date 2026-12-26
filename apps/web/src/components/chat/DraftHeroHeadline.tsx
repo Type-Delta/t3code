@@ -42,6 +42,7 @@ import { useProjects } from "~/state/entities";
 import { useEnvironments, usePrimaryEnvironmentId } from "~/state/environments";
 import { ProjectEnvironmentBadge } from "../ProjectEnvironmentBadge";
 import { ProjectFavicon } from "../ProjectFavicon";
+import { EnvironmentMachineIcon } from "../EnvironmentMachineIcon";
 import { isProjectPinShortcut, ProjectPinButton } from "../ProjectPinButton";
 import { useSortedProjectGroups } from "../CommandPaletteLookups";
 import { useVirtualizedCombobox, VirtualizedComboboxList } from "../VirtualizedComboboxList";
@@ -148,6 +149,17 @@ export function DraftHeroHeadline({
   const isScratchDraft =
     activeProject !== null &&
     isScratchProject(activeProject, scratchWorkspaceRootFor(activeProject.environmentId));
+  const activeEnvironmentId = activeProjectRef?.environmentId ?? primaryEnvironmentId;
+  const activeEnvironmentKind =
+    activeEnvironmentId === null ? undefined : environmentMachineById.get(activeEnvironmentId);
+  const activeProjectIcon = activeProject ? (
+    <ProjectFavicon
+      project={activeProject}
+      fallbackProjects={groupIconFallbacks(activeProjectGroup?.memberProjects ?? [], activeProject)}
+      className="size-[1em] shrink-0 translate-y-[0.08em]"
+      defer
+    />
+  ) : null;
 
   // The picker can change the draft's target while the no-project home is
   // still being opened; a stale continuation must not retarget it again. Picking
@@ -252,7 +264,10 @@ export function DraftHeroHeadline({
   return (
     <div className="mx-auto flex w-full max-w-5xl flex-col items-center">
       {hasResolvedProject && !isScratchDraft ? (
-        <DraftHeroProjectHeading projectName={resolvedProjectTitle ?? gt`Choose a project`}>
+        <DraftHeroProjectHeading
+          projectIcon={activeProjectIcon}
+          projectName={resolvedProjectTitle ?? gt`Choose a project`}
+        >
           {projectSelector}
         </DraftHeroProjectHeading>
       ) : (
@@ -268,7 +283,14 @@ export function DraftHeroHeadline({
           )}
         </h1>
       )}
-      <p className="text-sm text-muted-foreground/45">
+      <p className="flex items-center gap-1.5 text-sm text-muted-foreground/45">
+        {activeEnvironmentId !== null ? (
+          <EnvironmentMachineIcon
+            aria-hidden
+            kind={activeEnvironmentKind ?? "server"}
+            className="size-3.5 shrink-0"
+          />
+        ) : null}
         <T>
           On <Var>{machineName}</Var>
         </T>

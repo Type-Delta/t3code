@@ -36,7 +36,11 @@ import {
 } from "@t3tools/contracts/baseSchemas";
 import type { OrchestrationV2TurnItem } from "@t3tools/contracts/orchestrationV2";
 import type { WorktreeSetupSnapshot } from "@t3tools/contracts/worktreeSetup";
-import { deriveTimelineMinimapItems } from "./timelineMinimapItems";
+import {
+  deriveTimelineMinimapItems,
+  deriveTimelineMinimapItemsFromMessages,
+  mergeTimelineMinimapItems,
+} from "./timelineMinimapItems";
 import { parseScopedThreadKey } from "@t3tools/client-runtime/environment";
 import {
   expandRunFold,
@@ -134,6 +138,8 @@ import { cn } from "~/lib/utils";
 import { type TimestampFormat } from "@t3tools/contracts/settings";
 import { type HandoffTimelineRun } from "./V2LifecycleRow";
 import { TimelineSystemDivider } from "./TimelineSystemDivider";
+import { orchestrationEnvironment } from "~/state/orchestration";
+import { useEnvironmentQueryData } from "~/state/query";
 
 import { TimelineMinimap } from "./TimelineMinimap";
 import {
@@ -860,10 +866,54 @@ const ConversationTimeline = memo(function ConversationTimeline({
     (approval) =>
       isVisiblePendingApproval(approval) && !matchedApprovalRequestIds.has(approval.requestId),
   );
+  const viewportRef = useRef<TimelineViewport | null>(null);
+  const navigateTimeline = () => viewportRef.current?.navigate({ releasesFollow: true });
   // Run status/timestamps change per stream event; keep them out of shared row context.
   const runs = useStableHandoffRuns(runsProp);
-  const minimapItems = deriveTimelineMinimapItems(rows);
+  const minimapMessageProjection = useEnvironmentQueryData(
+    citationThreadRef === null
+      ? null
+      : orchestrationEnvironment.v2.threadMessages({
+          environmentId: citationThreadRef.environmentId,
+          input: { threadId: citationThreadRef.threadId },
+        }),
+  );
+  const minimapItems = mergeTimelineMinimapItems(
+    minimapMessageProjection === null
+      ? []
+      : deriveTimelineMinimapItemsFromMessages(minimapMessageProjection.messages),
+    deriveTimelineMinimapItems(rows),
+  );
   const minimapRowIndices = minimapItems.map((item) => item.rowIndex);
+  const pendingMinimapTargetRef = useRef<string | null>(null);
+  const scrollToMinimapItem = useStableCallback((item: (typeof minimapItems)[number]) => {
+    const rowIndex =
+      item.rowIndex >= 0
+        ? item.rowIndex
+        : rows.findIndex((row) => row.kind === "message" && row.message.id === item.id);
+    if (rowIndex >= 0) {
+      pendingMinimapTargetRef.current = null;
+      navigateTimeline();
+      void listRef.current?.scrollToIndex({
+        index: rowIndex,
+        animated: !window.matchMedia("(prefers-reduced-motion: reduce)").matches,
+        viewOffset: TIMELINE_MINIMAP_TARGET_OFFSET,
+      });
+      return;
+    }
+    if (historyControls === undefined || historyControls.loading) return;
+    pendingMinimapTargetRef.current = item.id;
+    historyControls.onLoadEarlier(item.id);
+  });
+  // The target is loaded by the history controller, then this effect performs the pending list jump.
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- scrolls the minimap target after unloaded history rows commit
+  useEffect(() => {
+    const targetId = pendingMinimapTargetRef.current;
+    if (targetId === null) return;
+    const target = minimapItems.find((item) => item.id === targetId);
+    if (target === undefined || target.rowIndex < 0) return;
+    scrollToMinimapItem(target);
+  }, [minimapItems, scrollToMinimapItem]);
   const restoreRowIndex = restoringThreadPosition
     ? (resolveTimelineOpeningTarget(rows, rememberedPosition, anchorLastUserMessage)?.index ?? -1)
     : -1;
@@ -886,11 +936,9 @@ const ConversationTimeline = memo(function ConversationTimeline({
   const nextOpening = nextListOpening(listOpening, !showsEmptyState, listIdentityKey);
   if (nextOpening !== listOpening) setListOpening(nextOpening);
   const listOpenedOn = nextOpening.mounted ? nextOpening.identity : null;
-  const viewportRef = useRef<TimelineViewport | null>(null);
   // The list can attach twice on a cold open; a restore holding the first viewport would
   // release follow where nothing listens.
   const [attachedViewport, setAttachedViewport] = useState<TimelineViewport | null>(null);
-  const navigateTimeline = () => viewportRef.current?.navigate({ releasesFollow: true });
   const restoreReady = restoringThreadPosition && rows.length > 0;
   const reportLeftEnd = useStableCallback(() => onIsAtEndChange(false));
   const [heldOpeningTarget, setHeldOpeningTarget] = useState<{
@@ -1071,9 +1119,13 @@ const ConversationTimeline = memo(function ConversationTimeline({
     // Long threads share a strip between items; it is in view if any of them is.
     const stripsInView = new Set<HTMLSpanElement>();
     for (const [index, item] of minimapItems.entries()) {
+      if (item.rowIndex < 0) continue;
+      const nextLoadedRowIndex = minimapItems
+        .slice(index + 1)
+        .find((candidate) => candidate.rowIndex >= 0)?.rowIndex;
       const inView = isTimelineMinimapTurnVisible(
         item.rowIndex,
-        minimapItems[index + 1]?.rowIndex,
+        nextLoadedRowIndex,
         visibleRange.start,
         visibleRange.end,
       );
@@ -1976,14 +2028,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
                 hasPersistentGutter={minimapHasPersistentGutter}
                 hitStrip={minimapHitStrip}
                 stripMap={minimapStripMap}
-                onSelect={(item) => {
-                  navigateTimeline();
-                  void listRef.current?.scrollToIndex({
-                    index: item.rowIndex,
-                    animated: !window.matchMedia("(prefers-reduced-motion: reduce)").matches,
-                    viewOffset: TIMELINE_MINIMAP_TARGET_OFFSET,
-                  });
-                }}
+                onSelect={scrollToMinimapItem}
               />
             ) : null}
           </TooltipScrollDismissArea>

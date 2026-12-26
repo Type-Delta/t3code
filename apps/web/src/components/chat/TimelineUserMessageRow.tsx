@@ -17,6 +17,7 @@ import type { OrchestrationV2LinkedSender } from "@t3tools/contracts/orchestrati
 import { isThreadMoveMessage } from "@t3tools/contracts/orchestratorMcp";
 import { messageSenderReference, threadReferenceRef } from "@t3tools/client-runtime/thread-origin";
 import {
+  resolveT3CodeMessagePurpose,
   resolveUserMessageDelivery,
   resolveUserMessagePresentation,
   splitUserMessageFileQuotes,
@@ -44,6 +45,7 @@ import {
 import ChatMarkdown from "../ChatMarkdown";
 import {
   ArrowRightIcon,
+  BotIcon,
   CalendarClockIcon,
   ChevronDownIcon,
   DownloadIcon,
@@ -51,6 +53,8 @@ import {
   type LucideIcon,
   MessagesSquareIcon,
   MonitorUpIcon,
+  PlayIcon,
+  RefreshCwIcon,
   Redo2Icon,
   PencilIcon,
   LinkIcon,
@@ -585,7 +589,7 @@ export function useScheduledTaskTitle(
 
 export function FoldedMessageHeader(props: {
   icon: LucideIcon;
-  label: string;
+  label?: string;
   /** A generic label (not a thread title) never truncates, whatever its length in the UI language. */
   fitLabel?: boolean;
   summary: string;
@@ -601,13 +605,20 @@ export function FoldedMessageHeader(props: {
     "shrink-0 text-muted-foreground",
     props.fitLabel !== true && "max-w-1/2 truncate",
   );
-  const labelDirection = props.fitLabel === true ? undefined : textDirection(props.label);
+  const labelDirection =
+    props.label === undefined || props.fitLabel === true ? undefined : textDirection(props.label);
   const toggle = (
     <button
       type="button"
       aria-expanded={props.expanded}
       // A message of attachments alone has no summary, and its label is then a link beside this.
-      aria-label={props.onOpenLabel && !props.summary ? props.label : undefined}
+      aria-label={
+        props.onOpenLabel && !props.summary
+          ? props.label
+          : props.label === undefined
+            ? gt`Sent by T3 Code`
+            : undefined
+      }
       data-scroll-anchor-ignore
       onClick={props.onToggle}
       className={cn(
@@ -619,9 +630,11 @@ export function FoldedMessageHeader(props: {
       {props.onOpenLabel ? null : (
         <>
           {icon}
-          <span className={labelClassName} dir={labelDirection}>
-            {props.label}
-          </span>
+          {props.label === undefined ? null : (
+            <span className={labelClassName} dir={labelDirection}>
+              {props.label}
+            </span>
+          )}
         </>
       )}
       {/* Mentioned macOS paths can be NFD; compose them like the chips in the body. */}
@@ -703,17 +716,21 @@ function UserTimelineRow({
     (attachment) => !isImageAttachment(attachment) && !isFileAttachment(attachment),
   );
   const userMessage = resolveUserMessagePresentation(row.message);
+  const t3MessagePurpose =
+    userMessage.attribution === "t3code" ? resolveT3CodeMessagePurpose(row.message) : undefined;
   const ownerAuthor =
     use(OwnerMessageAuthorContext) ?? gt({ context: "author of the user's own message" })`You`;
   const author = userMessage.attribution === "t3code" ? "T3 Code" : ownerAuthor;
   // Messages from other agents fold to one line so the user's own messages stay easy to find.
-  const folded = userMessage.attribution === "agent";
+  const folded = userMessage.attribution === "agent" || userMessage.attribution === "t3code";
   const [expanded, setExpanded] = useState(false);
   const revealFoldRef = findRevealRef(() => setExpanded(true));
   const canOpenThreads = use(SideThreadsOpenContext);
   const senderTitle =
-    useThreadTitle(folded && canOpenThreads ? senderRef : null, ctx.activeThreadEnvironmentId) ||
-    sender?.title?.trim();
+    useThreadTitle(
+      folded && userMessage.attribution === "agent" && canOpenThreads ? senderRef : null,
+      ctx.activeThreadEnvironmentId,
+    ) || sender?.title?.trim();
   const senderLabel =
     senderTitle || gt({ context: "sender of a message from another agent" })`Agent`;
   const resolvedContext = resolveUserMessageContext({ ...row.message, text: userMessage.text });
@@ -1147,13 +1164,10 @@ function UserTimelineRow({
   return (
     <div
       className="group @container flex flex-col items-end gap-1"
-      data-user-message-attribution={folded ? "agent" : undefined}
+      data-user-message-attribution={folded ? (userMessage.attribution ?? undefined) : undefined}
     >
       {userMessage.attribution === "t3code" ? (
-        <p
-          className="me-1 text-2xs text-muted-foreground/70"
-          data-user-message-attribution="t3code"
-        >
+        <p className="sr-only" data-user-message-attribution="t3code">
           <T>Sent by T3 Code</T>
         </p>
       ) : null}
@@ -1202,7 +1216,9 @@ function UserTimelineRow({
         {mediaAboveText || filesAboveText ? null : (
           <MessageAuthorHeading>
             {folded
-              ? senderLabel
+              ? userMessage.attribution === "t3code"
+                ? "T3 Code"
+                : senderLabel
               : userMessage.guestName === undefined
                 ? author
                 : gt`${{ name: userMessage.guestName }} (guest)`}
@@ -1210,8 +1226,16 @@ function UserTimelineRow({
         )}
         {folded ? (
           <FoldedMessageHeader
-            icon={MessagesSquareIcon}
-            label={senderLabel}
+            icon={
+              t3MessagePurpose === "retry"
+                ? RefreshCwIcon
+                : t3MessagePurpose === "resume"
+                  ? PlayIcon
+                  : t3MessagePurpose === "system"
+                    ? BotIcon
+                    : MessagesSquareIcon
+            }
+            {...(userMessage.attribution === "t3code" ? {} : { label: senderLabel })}
             fitLabel={!senderTitle}
             summary={foldSummary}
             expanded={expanded}

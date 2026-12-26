@@ -50,6 +50,7 @@ import { Button } from "../../ui/Button.tsx";
 import { Icon } from "../../ui/Icon.tsx";
 import { KeyboardInset } from "../../ui/KeyboardInset.tsx";
 import { NavigationBar } from "../../ui/NavigationBar.tsx";
+import { ProjectFavicon } from "../../ui/ProjectFavicon.tsx";
 import { Pressable } from "../../ui/Pressable.tsx";
 import { useIOSChromePosture } from "../../ui/chromePosture.ts";
 import { useTheme } from "../../ui/theme.ts";
@@ -373,6 +374,19 @@ function NewChatContent(props: { readonly draft: NewChatDraft }) {
   const contextProjectLabel = isScratchDraft ? m(msg("No project")) : (projectLabel ?? "");
   const environmentLabel = target?.label ?? m(msg("Environment"));
   const machineIcon = ENVIRONMENT_MACHINE_SYMBOLS[resolveEnvironmentMachineKind(context.config)];
+  const projectIcon =
+    project === null || isScratchDraft ? (
+      <Icon name="folder" size={16} color={theme.iconMuted} />
+    ) : (
+      <ProjectFavicon
+        environmentId={project.environmentId}
+        projectTitle={contextProjectLabel}
+        workspaceRoot={project.workspaceRoot}
+        faviconPath={project.faviconPath}
+        projectIcon={project.projectIcon}
+        size={16}
+      />
+    );
   const offlineDot =
     target?.connected === false ? (
       <View
@@ -442,7 +456,12 @@ function NewChatContent(props: { readonly draft: NewChatDraft }) {
 
   const contextControls = (
     <View layout={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
-      <InlineControl icon="folder" label={contextProjectLabel} onPress={chooseProject} chevron />
+      <InlineControl
+        icon={projectIcon}
+        label={contextProjectLabel}
+        onPress={chooseProject}
+        chevron
+      />
       <InlineControl
         icon={machineIcon}
         label={environmentLabel}
@@ -609,9 +628,25 @@ function NewChatContent(props: { readonly draft: NewChatDraft }) {
               <View layout={{ flexDirection: "row", alignItems: "center" }}>
                 <Text {...headingText}>{headingLead}</Text>
                 <Pressable onPress={chooseProject} layout={{ maxWidth: 250, flexShrink: 1 }}>
-                  <Text {...headingText} numberOfLines={1} iosRenderer="label" ellipsizeMode="tail">
-                    {projectLabel ?? project.title}
-                  </Text>
+                  <View layout={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
+                    <ProjectFavicon
+                      environmentId={project.environmentId}
+                      projectTitle={projectLabel ?? project.title}
+                      workspaceRoot={project.workspaceRoot}
+                      faviconPath={project.faviconPath}
+                      projectIcon={project.projectIcon}
+                      size={24}
+                    />
+                    <Text
+                      {...headingText}
+                      numberOfLines={1}
+                      iosRenderer="label"
+                      ellipsizeMode="tail"
+                      layout={{ flexShrink: 1 }}
+                    >
+                      {projectLabel ?? project.title}
+                    </Text>
+                  </View>
                   <View layout={{ height: 1 }} style={{ background: theme.muted }} />
                 </Pressable>
                 <Text {...headingText}>{headingAfter}</Text>

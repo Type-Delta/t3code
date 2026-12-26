@@ -14,15 +14,29 @@ import type { Nodes } from "hast";
 
 import { renderCodexDirectivesForCopy } from "~/markdown/markdownText";
 import { isEscapedAlertQuote, isMarkdownHardBreak, markdownTree } from "~/markdown/wordsHast";
+import { resolveUserMessagePresentation } from "@t3tools/client-runtime/user-message";
+import type { OrchestrationV2ConversationMessage } from "@t3tools/contracts/orchestrationV2";
 
 import type { MessagesTimelineRow } from "./MessagesTimeline.logic";
 
 export interface TimelineMinimapItem {
   readonly id: string;
+  /** `-1` means the message outline knows this turn, but its timeline rows are still unloaded. */
   readonly rowIndex: number;
   readonly userText: string | null;
   readonly assistantText: string | null;
 }
+
+type MinimapMessage = {
+  readonly id: string;
+  readonly role: OrchestrationV2ConversationMessage["role"];
+  readonly text: string;
+} & Partial<
+  Pick<
+    OrchestrationV2ConversationMessage,
+    "createdBy" | "creationSource" | "scheduledTaskId" | "context"
+  >
+>;
 
 export function deriveTimelineMinimapItems(
   rows: ReadonlyArray<MessagesTimelineRow>,
@@ -33,6 +47,7 @@ export function deriveTimelineMinimapItems(
     if (row?.kind !== "message" || row.message.role !== "user") {
       continue;
     }
+    if (resolveUserMessagePresentation(row.message).attribution === "t3code") continue;
 
     items.push({
       id: row.id,
@@ -42,6 +57,57 @@ export function deriveTimelineMinimapItems(
     });
   }
   return items;
+}
+
+/** Builds the minimap's complete turn list without materializing transcript rows. */
+export function deriveTimelineMinimapItemsFromMessages(
+  messages: ReadonlyArray<MinimapMessage>,
+): TimelineMinimapItem[] {
+  const items: TimelineMinimapItem[] = [];
+  for (let index = 0; index < messages.length; index += 1) {
+    const message = messages[index];
+    if (message?.role !== "user") continue;
+    const presentation = resolveUserMessagePresentation(message);
+    if (presentation.attribution === "t3code") continue;
+
+    let assistantText: string | null = null;
+    for (let next = index + 1; next < messages.length; next += 1) {
+      const candidate = messages[next];
+      if (candidate?.role === "user") break;
+      if (candidate?.role === "assistant" && /\S/.test(candidate.text)) {
+        assistantText = candidate.text;
+      }
+    }
+    items.push({
+      id: message.id,
+      rowIndex: -1,
+      userText: presentation.text,
+      assistantText,
+    });
+  }
+  return items;
+}
+
+/** Reattaches loaded row positions and keeps new messages visible while the outline refetches. */
+export function mergeTimelineMinimapItems(
+  outlineItems: ReadonlyArray<TimelineMinimapItem>,
+  loadedItems: ReadonlyArray<TimelineMinimapItem>,
+): TimelineMinimapItem[] {
+  if (outlineItems.length === 0) return [...loadedItems];
+  const loadedById = new Map(loadedItems.map((item) => [item.id, item]));
+  const merged = outlineItems.map((item) => {
+    const loaded = loadedById.get(item.id);
+    return loaded === undefined
+      ? item
+      : {
+          ...item,
+          rowIndex: loaded.rowIndex,
+          userText: loaded.userText,
+          assistantText: loaded.assistantText,
+        };
+  });
+  const outlineIds = new Set(outlineItems.map((item) => item.id));
+  return [...merged, ...loadedItems.filter((item) => !outlineIds.has(item.id))];
 }
 
 function resolveFinalAssistantTextForTurn(

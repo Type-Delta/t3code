@@ -480,10 +480,13 @@ export function isTimelineMinimapTurnVisible(
   visibleEnd: number | null | undefined,
 ): boolean {
   return (
+    turnStartRowIndex >= 0 &&
     visibleStart != null &&
     visibleEnd != null &&
     turnStartRowIndex <= visibleEnd &&
-    (nextTurnStartRowIndex === undefined || nextTurnStartRowIndex > visibleStart)
+    (nextTurnStartRowIndex === undefined ||
+      nextTurnStartRowIndex < 0 ||
+      nextTurnStartRowIndex > visibleStart)
   );
 }
 
@@ -494,16 +497,15 @@ export function resolveTimelineMinimapCurrentIndex(input: {
 }): number | null {
   const { rowIndices, visibleStart, visibleEnd } = input;
   if (visibleStart == null || visibleEnd == null) return null;
-  // The turn starts are sorted. Prefer the first visible user message.
-  let low = 0;
-  let high = rowIndices.length;
-  while (low < high) {
-    const middle = (low + high) >>> 1;
-    if (rowIndices[middle]! < visibleStart) low = middle + 1;
-    else high = middle;
+  // Unloaded outline entries use -1, so a linear scan keeps the item index aligned with the rail.
+  let previousLoaded: number | null = null;
+  for (let index = 0; index < rowIndices.length; index += 1) {
+    const rowIndex = rowIndices[index]!;
+    if (rowIndex < 0) continue;
+    if (rowIndex >= visibleStart && rowIndex <= visibleEnd) return index;
+    if (rowIndex < visibleStart) previousLoaded = index;
   }
-  if (low < rowIndices.length && rowIndices[low]! <= visibleEnd) return low;
-  return low > 0 ? low - 1 : null;
+  return previousLoaded;
 }
 
 export function resolveTimelineMinimapHasPersistentGutter(sideGutter: number): boolean {

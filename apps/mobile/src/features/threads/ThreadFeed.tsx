@@ -108,6 +108,7 @@ import type { HandoffEndpoints } from "@t3tools/client-runtime/handoff";
 import {
   IDLE_COMPACTING_LABELS,
   fileQuotePreview,
+  resolveT3CodeMessagePurpose,
   resolveUserMessageDelivery,
   resolveUserMessageFileCards,
   resolveUserMessagePresentation,
@@ -1830,6 +1831,9 @@ function AgentMessageFoldHeader(props: {
   readonly senderThreadId?: ThreadId;
   /** A linked environment's sender title, for when this client cannot reach it. */
   readonly senderTitle?: string;
+  /** Null hides the label for a T3-generated message. */
+  readonly label?: string | null;
+  readonly purpose?: import("@t3tools/client-runtime/user-message").T3CodeMessagePurpose;
   readonly summary: string;
   readonly expanded: boolean;
   readonly onToggle: () => void;
@@ -1840,11 +1844,26 @@ function AgentMessageFoldHeader(props: {
     selectShellTitle,
   );
   const gt = useGT();
-  const label = senderShellTitle || props.senderTitle?.trim() || gt`Agent`;
+  const label =
+    props.label === null
+      ? null
+      : (props.label ?? senderShellTitle) || props.senderTitle?.trim() || gt`Agent`;
+  const iconName: AppSymbolName =
+    props.purpose === "retry"
+      ? "arrow.clockwise"
+      : props.purpose === "resume"
+        ? "play.fill"
+        : props.purpose === "system"
+          ? "bolt.circle"
+          : "bubble.left.and.bubble.right";
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={gt`${{ label }}: ${{ summary: props.summary }}`}
+      accessibilityLabel={
+        label === null
+          ? gt`Sent by T3 Code: ${{ summary: props.summary }}`
+          : gt`${{ label }}: ${{ summary: props.summary }}`
+      }
       accessibilityHint={
         props.expanded ? gt`Double tap to hide the message.` : gt`Double tap to show the message.`
       }
@@ -1857,18 +1876,20 @@ function AgentMessageFoldHeader(props: {
       }}
     >
       <SymbolView
-        name="bubble.left.and.bubble.right"
+        name={iconName}
         size={14}
         weight="medium"
         tintColorClassName="accent-user-bubble-foreground-muted"
         type="monochrome"
       />
-      <Text
-        numberOfLines={1}
-        className="max-w-[50%] shrink-0 font-t3-medium text-sm text-user-bubble-foreground-muted"
-      >
-        {label}
-      </Text>
+      {label === null ? null : (
+        <Text
+          numberOfLines={1}
+          className="max-w-[50%] shrink-0 font-t3-medium text-sm text-user-bubble-foreground-muted"
+        >
+          {label}
+        </Text>
+      )}
       <Text numberOfLines={1} className="min-w-0 shrink text-sm text-user-bubble-foreground">
         {props.summary}
       </Text>
@@ -2842,7 +2863,12 @@ function renderFeedEntry(
     if (isUser) {
       const enterAnimated = isFreshTimestamp(message.createdAt);
       const bubbleContentMaxWidth = props.userBubbleMaxWidth - USER_BUBBLE_HORIZONTAL_PADDING * 2;
-      const foldRowId = presentation.attribution === "agent" ? `agent:${message.id}` : null;
+      const foldRowId =
+        presentation.attribution === "agent" || presentation.attribution === "t3code"
+          ? `${presentation.attribution}:${message.id}`
+          : null;
+      const t3Purpose =
+        presentation.attribution === "t3code" ? resolveT3CodeMessagePurpose(message) : undefined;
       // A linked environment's agent sent it from a thread there.
       const senderRef =
         message.linkedSender ??
@@ -2899,9 +2925,7 @@ function renderFeedEntry(
           {...(enterAnimated ? { entering: FadeInDown.duration(220) } : {})}
         >
           {presentation.attribution === "t3code" ? (
-            <Text className="mb-1 pr-1 font-t3-medium text-2xs text-foreground-muted opacity-60">
-              {m(msg("Sent by T3 Code"))}
-            </Text>
+            <Text className="sr-only">{m(msg("Sent by T3 Code"))}</Text>
           ) : null}
           {presentation.guestName !== undefined ? (
             <GuestMessageName name={presentation.guestName} />
@@ -2971,6 +2995,9 @@ function renderFeedEntry(
                 <AgentMessageFoldHeader
                   environmentId={senderRef?.environmentId ?? props.environmentId}
                   senderThreadId={senderRef?.threadId}
+                  {...(presentation.attribution === "t3code"
+                    ? { label: null, purpose: t3Purpose }
+                    : {})}
                   {...(message.linkedSender ? { senderTitle: message.linkedSender.title } : {})}
                   summary={composerFileLinksToPlainText(
                     replaceComposerContextReferences(renderedText, (ref) => ref.label)

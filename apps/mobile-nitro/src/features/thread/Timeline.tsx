@@ -15,6 +15,7 @@ import {
 } from "@t3tools/client-runtime/state/thread-subagents";
 import {
   resolveUserMessageFileCards,
+  resolveT3CodeMessagePurpose,
   resolveUserMessagePresentation,
   splitUserMessageFileQuotes,
   withoutVoiceReferences,
@@ -304,7 +305,6 @@ const USER_OUTER_LAYOUT = {
   gap: 6,
 } as const;
 const MOVED_NOTE_LAYOUT = { alignItems: "flex-end", paddingRight: 16 } as const;
-const USER_ATTRIBUTION_LAYOUT = { marginRight: 4 } as const;
 const USER_BUBBLE_LAYOUT = {
   gap: 8,
   paddingLeft: 14,
@@ -713,6 +713,8 @@ const AutomationMessage = memo(function AutomationMessage(props: {
 
 const UserMessage = memo(function UserMessage(props: {
   readonly entry: Extract<TimelineRow["entry"], { type: "message" }>;
+  readonly expanded?: boolean;
+  readonly onToggle?: () => void;
 }) {
   const theme = useTheme();
   const styles = getTimelineThemeStyles(theme);
@@ -746,6 +748,9 @@ const UserMessage = memo(function UserMessage(props: {
     );
   }
   const presentation = resolveUserMessagePresentation(message);
+  const t3Compact = presentation.attribution === "t3code";
+  const t3Purpose = t3Compact ? resolveT3CodeMessagePurpose(message) : undefined;
+  const showT3Details = !t3Compact || props.expanded === true;
   const body = splitUserMessageFileQuotes(
     withSecretNames(
       withoutVoiceReferences(presentation.text, message.context, message.attachments ?? []),
@@ -794,36 +799,60 @@ const UserMessage = memo(function UserMessage(props: {
   return (
     <View>
       <View layout={USER_OUTER_LAYOUT}>
-        {presentation.attribution === "t3code" ? (
-          <Text
-            fontSize={11}
-            fontWeight="medium"
-            color={theme.muted}
-            layout={USER_ATTRIBUTION_LAYOUT}
-          >
-            {m(msg("Sent by T3 Code"))}
-          </Text>
+        {t3Compact ? (
+          <View layout={USER_BUBBLE_LAYOUT} style={styles.userBubble}>
+            <Pressable
+              onPress={() => props.onToggle?.()}
+              accessibilityTitle={m(msg("Sent by T3 Code"))}
+              layout={AUTOMATION_HEADER_LAYOUT}
+            >
+              <Icon
+                name={
+                  t3Purpose === "retry"
+                    ? "arrow.clockwise"
+                    : t3Purpose === "resume"
+                      ? "play.fill"
+                      : "bolt.circle"
+                }
+                size={14}
+                color={theme.userBubbleForegroundMuted}
+              />
+              <Text
+                fontSize={14}
+                fontWeight="medium"
+                color={theme.userBubbleForegroundMuted}
+                numberOfLines={1}
+                iosRenderer="label"
+                layout={NO_SHRINK}
+              >
+                {text.split(/\r?\n/, 1)[0] ?? ""}
+              </Text>
+              <Chevron expanded={props.expanded === true} collapsed="down" size={11} />
+            </Pressable>
+          </View>
         ) : presentation.attribution === "guest" ? (
           <GuestMessageName name={presentation.guestName ?? m(msg("Guest"))} />
         ) : null}
-        {props.entry.pendingMediaLabel ? (
+        {showT3Details && props.entry.pendingMediaLabel ? (
           <Text fontSize={14} color={theme.secondary} numberOfLines={1}>
             {props.entry.pendingMediaLabel}
           </Text>
         ) : null}
-        {media.length > 0 ? (
+        {showT3Details && media.length > 0 ? (
           <UserMessageMedia threadRef={threadRef} attachments={media} maxWidth={mediaWidth} />
         ) : null}
-        {fileCards?.map((attachment) => (
-          <AttachmentFileCard
-            key={attachment.id}
-            threadRef={threadRef}
-            attachment={attachment}
-            maxWidth={mediaWidth}
-            download
-          />
-        ))}
-        {fileCards === null &&
+        {showT3Details &&
+          fileCards?.map((attachment) => (
+            <AttachmentFileCard
+              key={attachment.id}
+              threadRef={threadRef}
+              attachment={attachment}
+              maxWidth={mediaWidth}
+              download
+            />
+          ))}
+        {showT3Details &&
+        fileCards === null &&
         (text.length > 0 || hasAttachments || citations.length > 0 || body.quotes.length > 0) ? (
           <View
             layout={voiceOnly ? { gap: 8 } : USER_BUBBLE_LAYOUT}
@@ -875,18 +904,20 @@ const UserMessage = memo(function UserMessage(props: {
             />
           </View>
         ) : null}
-        {modelSwitch ? (
+        {showT3Details && modelSwitch ? (
           <ThreadModelSwitchNote
             environmentId={threadRef.environmentId}
             modelSwitch={modelSwitch}
           />
         ) : null}
-        <View layout={USER_META_LAYOUT}>
-          <Text fontSize={12} fontWeight="medium" color={theme.secondary}>
-            {formatMessageTime(message.createdAt)}
-          </Text>
-          {copied.trim().length > 0 ? <CopyButton text={copied} /> : null}
-        </View>
+        {showT3Details ? (
+          <View layout={USER_META_LAYOUT}>
+            <Text fontSize={12} fontWeight="medium" color={theme.secondary}>
+              {formatMessageTime(message.createdAt)}
+            </Text>
+            {copied.trim().length > 0 ? <CopyButton text={copied} /> : null}
+          </View>
+        ) : null}
       </View>
     </View>
   );
@@ -2046,6 +2077,7 @@ export const TimelineEntry = memo(function TimelineEntry(props: { readonly row: 
 });
 
 function TimelineEntryContent(props: { readonly row: TimelineRow }) {
+  const { toggleRow } = useActions();
   const { entry } = props.row;
   switch (entry.type) {
     case "message":
@@ -2060,7 +2092,19 @@ function TimelineEntryContent(props: { readonly row: TimelineRow }) {
           />
         );
       }
-      return <UserMessage entry={entry} />;
+      const isT3CodeMessage =
+        resolveUserMessagePresentation(entry.message).attribution === "t3code";
+      return (
+        <UserMessage
+          entry={entry}
+          {...(isT3CodeMessage
+            ? {
+                expanded: props.row.expandedRowIds.includes(`t3code:${entry.message.id}`),
+                onToggle: () => toggleRow(`t3code:${entry.message.id}`),
+              }
+            : {})}
+        />
+      );
     case "run-fold":
       return (
         <RunFold

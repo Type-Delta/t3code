@@ -3178,11 +3178,11 @@ export const layerOrchestrationReadWsRpc = OrchestrationReadWsRpcGroup.toLayer(
             updatedAt: records.thread.updatedAt,
           };
         };
-        // Keep transcript-bearing slices behind the bounded snapshot window so callers cannot
-        // materialize unbounded messages or turn items.
+        // Keep turn items behind the bounded snapshot window so callers cannot materialize the
+        // unbounded transcript. Message records are a small conversation outline used by clients
+        // that need navigation before the virtualized turn items have loaded.
         const fields = input.fields;
-        const canReadRecordSlice =
-          fields !== undefined && !fields.includes("turnItems") && !fields.includes("messages");
+        const canReadRecordSlice = fields !== undefined && !fields.includes("turnItems");
         return Effect.annotateCurrentSpan({ "orchestration_v2.thread_id": input.threadId }).pipe(
           Effect.andThen(
             (canReadRecordSlice
@@ -3190,8 +3190,15 @@ export const layerOrchestrationReadWsRpc = OrchestrationReadWsRpcGroup.toLayer(
                   .getThreadRecords(
                     input.threadId,
                     fields,
-                    input.subagentId !== undefined
-                      ? { subagentIds: [input.subagentId] }
+                    input.subagentId !== undefined || input.messageRoles !== undefined
+                      ? {
+                          ...(input.subagentId === undefined
+                            ? {}
+                            : { subagentIds: [input.subagentId] }),
+                          ...(input.messageRoles === undefined
+                            ? {}
+                            : { messageRoles: input.messageRoles }),
+                        }
                       : undefined,
                   )
                   .pipe(

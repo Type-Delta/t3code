@@ -7,9 +7,11 @@ const PROJECT_SLOT = "\uE000";
 
 export function DraftHeroProjectHeading({
   children,
+  projectIcon,
   projectName,
 }: {
   children: ReactNode;
+  projectIcon?: ReactNode;
   projectName: string;
 }) {
   const gt = useGT();
@@ -51,7 +53,8 @@ export function DraftHeroProjectHeading({
           className="flex w-max items-baseline gap-2 whitespace-nowrap font-normal text-3xl tracking-tight"
         >
           <span>{buildIn}</span>
-          <span>
+          <span className="inline-flex items-baseline gap-1.5">
+            {projectIcon}
             <span className="font-medium">{projectName}</span>
             {buildInSuffix}
           </span>
@@ -65,7 +68,10 @@ export function DraftHeroProjectHeading({
           <span className="hidden lg:group-data-[inline=true]/draft-hero:inline">{buildIn}</span>
         </span>
         <span className="flex min-w-0 max-w-full items-baseline justify-center text-base tracking-normal lg:group-data-[inline=true]/draft-hero:text-3xl lg:group-data-[inline=true]/draft-hero:tracking-tight">
-          <span className="min-w-0">{children}</span>
+          <span className="inline-flex min-w-0 items-baseline gap-1.5">
+            {projectIcon}
+            <span className="min-w-0">{children}</span>
+          </span>
           <span className="hidden shrink-0 whitespace-pre lg:group-data-[inline=true]/draft-hero:inline [@media(max-height:28rem)]:hidden!">
             {buildInSuffix}
           </span>

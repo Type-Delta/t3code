@@ -99,6 +99,7 @@ import {
 import { idleShareFlagAtom, idleShareImportPhaseAtom } from "./incomingShareImport";
 import { newTaskFlowKey } from "./new-task-flow-state";
 import { EnvironmentMachineSymbol } from "../../components/EnvironmentMachineSymbol";
+import { ProjectFavicon } from "../../components/ProjectFavicon";
 import { ConnectionStatusDot } from "../connection/ConnectionStatusDot";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { mobilePreferencesAtom } from "../../state/preferences";
@@ -830,12 +831,22 @@ export function NewTaskDraftScreen(props: {
             onPress={chooseProject}
             className="min-w-0 max-w-[250px] border-b border-foreground-muted active:opacity-65"
           >
-            <Text
-              className="text-2xl font-t3-medium tracking-tight text-foreground"
-              numberOfLines={1}
-            >
-              {selectedProjectLabel ?? selectedProject.title}
-            </Text>
+            <View className="flex-row items-center gap-1">
+              <ProjectFavicon
+                environmentId={selectedProject.environmentId}
+                projectTitle={selectedProjectLabel ?? selectedProject.title}
+                workspaceRoot={selectedProject.workspaceRoot}
+                faviconPath={selectedProject.faviconPath}
+                projectIcon={selectedProject.projectIcon}
+                size={24}
+              />
+              <Text
+                className="min-w-0 flex-1 text-2xl font-t3-medium tracking-tight text-foreground"
+                numberOfLines={1}
+              >
+                {selectedProjectLabel ?? selectedProject.title}
+              </Text>
+            </View>
           </Pressable>
           <Text className="text-2xl font-t3-medium tracking-tight text-foreground">
             {headingAfter}
@@ -895,10 +906,24 @@ export function NewTaskDraftScreen(props: {
           accessibilityLabel={gt`Project: ${{ project: contextProjectLabel }}`}
           chevronDirection="right"
           disabled={isComposerInteractionLocked}
-          icon="folder"
+          icon={flow.isScratchDraft ? "folder" : undefined}
           label={contextProjectLabel}
           maxWidth="100%"
           onPress={chooseProject}
+          renderIcon={
+            flow.isScratchDraft
+              ? undefined
+              : (size) => (
+                  <ProjectFavicon
+                    environmentId={selectedProject.environmentId}
+                    projectTitle={contextProjectLabel}
+                    workspaceRoot={selectedProject.workspaceRoot}
+                    faviconPath={selectedProject.faviconPath}
+                    projectIcon={selectedProject.projectIcon}
+                    size={size}
+                  />
+                )
+          }
         />
       </View>
       <View className="min-w-0 shrink">
