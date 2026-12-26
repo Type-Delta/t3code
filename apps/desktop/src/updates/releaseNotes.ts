@@ -135,8 +135,13 @@ function extractReleaseNoteSummary(summary: string): ExtractedReleaseNoteItems {
   };
 }
 
-function extractReleaseNoteItems(note: string | null | undefined): ExtractedReleaseNoteItems {
-  if (!note) return { items: [], totalItems: 0 };
+/** GitHub alerts carry standing notices such as the fork's, not changes. Feeds render them as HTML. */
+const GITHUB_ALERT =
+  /<div class="markdown-alert\b[\s\S]*?<\/div>|^> ?\[!(?:NOTE|TIP|IMPORTANT|WARNING|CAUTION)\].*(?:\n>.*)*/gim;
+
+function extractReleaseNoteItems(rawNote: string | null | undefined): ExtractedReleaseNoteItems {
+  if (!rawNote) return { items: [], totalItems: 0 };
+  const note = rawNote.replace(GITHUB_ALERT, "");
 
   // Generated summaries fold GitHub's full list under this exact <details> block.
   const summaryEnd = note.search(/<details>\s*<summary>\s*Full changelog\s*<\/summary>/i);

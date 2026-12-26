@@ -205,9 +205,54 @@ jobs:
     with:
       version: ${{ needs.preflight.outputs.version }}
 
+  notes:
+    name: Write release notes
+    needs: preflight
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      # Full history without file contents, to tell the fork's commits from upstream's.
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          filter: blob:none
+          sparse-checkout: |
+            /*
+            !/.repos/
+          sparse-checkout-cone-mode: false
+
+      - name: Setup Vite+
+        uses: voidzero-dev/setup-vp@250f29ce396baf5e8f24498e17c0dfdebabc26eb # v1.15.0
+        with:
+          node-version-file: package.json
+          cache: false
+          run-install: |
+            args:
+              - --filter=@t3tools/scripts...
+
+      - name: Write release notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.preflight.outputs.tag }}
+        run: |
+          set -euo pipefail
+          git fetch --no-tags --filter=blob:none https://github.com/pingdotgg/t3code.git \
+            +refs/heads/main:refs/remotes/upstream/main
+          node scripts/fork-release-notes.ts --repository "$GITHUB_REPOSITORY" --tag "$TAG" \
+            --ref "$GITHUB_SHA" --upstream refs/remotes/upstream/main --output release-notes.md
+          cat release-notes.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload release notes
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-notes
+          path: release-notes.md
+          if-no-files-found: error
+
   publish:
     name: Publish GitHub Release
-    needs: [preflight, windows, macos, linux]
+    needs: [preflight, notes, windows, macos, linux]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -243,6 +288,12 @@ jobs:
           pattern: cli-*
           merge-multiple: true
           path: release-assets
+
+      - name: Download release notes
+        uses: actions/download-artifact@v8
+        with:
+          name: release-notes
+          path: release-notes
 
       - name: Merge and validate release assets
         shell: bash
@@ -297,14 +348,7 @@ jobs:
           tag_name: ${{ needs.preflight.outputs.tag }}
           target_commitish: ${{ github.sha }}
           name: T3 Code (${{ needs.preflight.outputs.prerelease == 'true' && 'Unofficial Nightly' || 'Unofficial' }}) ${{ needs.preflight.outputs.tag }}
-          body: |
-            **Unofficial fork notice**
-
-            This is an unofficial personal fork derived from the [T3 Code source code](https://github.com/pingdotgg/t3code). It is not affiliated with, endorsed by, or maintained by T3 Tools, Inc. For the official T3 Code application and releases, visit [pingdotgg/t3code](https://github.com/pingdotgg/t3code).
-
-            Windows and Linux builds are unsigned. macOS builds are self-signed and not notarized. On first install, use System Settings → Privacy & Security → Open Anyway. Later updates install in-app.
-
-            CLI archives for macOS arm64, Linux x64 and Windows x64 are attached with `SHA256SUMS` for the install scripts and shared T3 Code updates. No `t3` npm package is published, and `t3 update` and remote server self-update still follow upstream releases.
+          body_path: release-notes/release-notes.md
           draft: true
           prerelease: ${{ needs.preflight.outputs.prerelease }}
           files: release-assets/*

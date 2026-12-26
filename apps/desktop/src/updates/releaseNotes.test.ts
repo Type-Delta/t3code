@@ -18,6 +18,20 @@ describe("normalizeDesktopUpdateReleaseNotes", () => {
     ]);
   });
 
+  it.each([
+    [
+      "feed HTML",
+      '<div class="markdown-alert markdown-alert-important"><p class="markdown-alert-title"><svg><path d="M0"></path></svg>Important</p><p><strong>Unofficial fork notice</strong></p>\n<p>Builds are unsigned.</p>\n</div>\n',
+    ],
+    ["Markdown", "> [!IMPORTANT]\n> **Unofficial fork notice**\n>\n> Builds are unsigned.\n\n"],
+  ])("leaves GitHub alerts out of the changes in %s", (_, alert) => {
+    const summary = `${alert}- **MCP servers.** Refresh them.\n\n<details>\n<summary>Full changelog</summary>\n\n- fix: x\n</details>`;
+    expect(normalizeDesktopUpdateReleaseNotes(summary, "1.2.3", "latest").releaseNotes).toEqual([
+      { version: "1.2.3", items: ["**MCP servers.** Refresh them."], totalItems: 1 },
+    ]);
+    expect(normalizeDesktopUpdateReleaseNotes(alert, "1.2.3", "latest").releaseNotes).toEqual([]);
+  });
+
   it("shows the newest changes and counts all real changes", () => {
     const result = normalizeDesktopUpdateReleaseNotes(
       [
