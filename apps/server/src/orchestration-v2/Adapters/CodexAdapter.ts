@@ -3035,6 +3035,8 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
         const activeTurns = yield* Ref.make(new Map<string, ActiveCodexTurnContext>());
         // Codex reports MCP startup on thread start, usually before the turn context exists.
         const pendingMcpStartup = new Map<string, Map<string, boolean | null>>();
+        // Keep failed servers so a later turn can ask Codex for their current runtime status.
+        const failedMcpStartup = new Map<string, Map<string, boolean>>();
         // By server name: the shared app-server signs a server in for every thread at once.
         const mcpSignIns = new Map<string, CodexMcpSignIn>();
         const turnTokenUsageByThread = new Map<string, CodexTurnTokenUsageState>();
@@ -3497,11 +3499,14 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
           const threadId = root?.appThreadId ?? appThreadByNativeThread.get(nativeThreadId);
           if (threadId === undefined) return;
           pendingMcpStartup.delete(nativeThreadId);
+          const remembered = failedMcpStartup.get(nativeThreadId) ?? new Map<string, boolean>();
           for (const [name, needsAuth] of failures) {
             if (needsAuth === null) {
+              remembered.delete(name);
               yield* mcpSessions.reportStartup(threadId, adapterOptions.instanceId, name, null);
               continue;
             }
+            remembered.set(name, needsAuth);
             const signIn = needsAuth || (yield* gatewaySignInRequired(threadId, name));
             const providerThreadId =
               root?.id ??
@@ -3512,6 +3517,49 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
               ...(signIn ? { signIn: { threadId, providerThreadId } } : {}),
             });
           }
+          if (remembered.size === 0) failedMcpStartup.delete(nativeThreadId);
+          else failedMcpStartup.set(nativeThreadId, remembered);
+        });
+
+        const refreshMcpStartup = Effect.fn("CodexAdapter.refreshMcpStartup")(function* (
+          nativeThreadId: string,
+        ) {
+          const remembered = failedMcpStartup.get(nativeThreadId);
+          if (remembered === undefined || remembered.size === 0) return;
+          const root = rootProviderThreads.get(nativeThreadId);
+          const threadId = root?.appThreadId ?? appThreadByNativeThread.get(nativeThreadId);
+          if (threadId === undefined) return;
+          for (const [name] of remembered) {
+            const response = Option.flatten(
+              yield* client
+                .request("mcpServerStatus/list", {
+                  threadId: nativeThreadId,
+                  serverName: name,
+                  detail: "toolsAndAuthOnly",
+                })
+                .pipe(Effect.timeoutOption("5 seconds"), Effect.option),
+            );
+            if (Option.isNone(response)) continue;
+            if (response.value == null || !Array.isArray(response.value.data)) continue;
+            const server = response.value.data.find((candidate) => candidate.name === name);
+            if (server === undefined || server.runtimeStatus === undefined) continue;
+            if (server.runtimeStatus === "connected") {
+              remembered.delete(name);
+              yield* mcpSessions.reportStartup(threadId, adapterOptions.instanceId, name, null);
+              continue;
+            }
+            const needsAuth = server.runtimeStatus === "authenticationRequired";
+            remembered.set(name, needsAuth);
+            const signIn = needsAuth || (yield* gatewaySignInRequired(threadId, name));
+            const providerThreadId =
+              root?.id ??
+              idAllocator.derive.providerThread({ driver: CODEX_PROVIDER, nativeThreadId });
+            yield* mcpSessions.reportStartup(threadId, adapterOptions.instanceId, name, {
+              canDisable: !name.includes("."),
+              ...(signIn ? { signIn: { threadId, providerThreadId } } : {}),
+            });
+          }
+          if (remembered.size === 0) failedMcpStartup.delete(nativeThreadId);
         });
 
         const releaseGoalUpdates = (nativeThreadId: string) =>
@@ -10728,6 +10776,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
               // Not in startNativeTurn: a retry would replay its captured, possibly stale title.
               if (nativeThreadId != null) {
                 yield* applyThreadName(nativeThreadId, turnInput.appThread.title);
+                yield* refreshMcpStartup(nativeThreadId);
               }
               yield* startNativeTurn(
                 turnInput,

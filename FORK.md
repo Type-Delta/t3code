@@ -68,6 +68,32 @@ The queued run carries `steerWhenReadyRunId`. When the thread resumes, automatic
 
 **Last updated:** 2026-12-24
 
+### DL090 — MCP startup failures recheck on later turns
+
+The Claude adapter keeps rechecking a configured MCP server after a pending, authentication, or
+failed startup status. Codex does the same through `mcpServerStatus/list` before a later turn. A
+connected status clears the startup failure even when the same provider process stayed open. T3's
+own server and Claude.ai connectors do not participate in the Claude retry loop. The Tools settings
+page has an explicit refresh action on web and both mobile clients that rereads the gateway and
+agent MCP inventories. Delegated children that have an armed usage-limit auto-resume remain pending
+in their parent until the resumed run settles, so the parent receives no completion wake for an
+automatic recovery.
+
+**Implementation evidence:** `apps/server/src/orchestration-v2/Adapters/ClaudeAdapter.ts`,
+`apps/server/src/orchestration-v2/Adapters/ClaudeAdapter.test.ts`,
+`apps/server/src/orchestration-v2/Adapters/CodexAdapter.ts`,
+`apps/server/src/orchestration-v2/Adapters/CodexAdapter.test.ts`,
+`apps/server/src/orchestration-v2/DelegatedCompletionDelivery.test.ts`,
+`apps/web/src/components/settings/ToolsSettingsPanel.tsx`,
+`apps/mobile/src/features/settings/SettingsToolsRouteScreen.tsx`, and
+`apps/mobile-nitro/src/features/settings/ToolsScreen.tsx`.
+
+**Recorded validation:** focused Claude, Codex and delegated-completion tests pass. The MCP
+regression tests fail before the adapter changes when a repaired server remains marked unavailable
+on the next turn.
+
+**Last updated:** 2026-12-26
+
 ### DL088 — Unofficial fork notices on public surfaces
 
 The repository README and fork-generated GitHub releases now place a prominent notice before the inherited content. The notice identifies this as an unofficial personal fork derived from the T3 Code source code, states that it is not affiliated with T3 Tools, Inc., and links readers to the official repository for official applications and releases.

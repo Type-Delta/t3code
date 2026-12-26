@@ -11157,18 +11157,23 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
           return liveQuery;
         });
 
-        /** Claude reports a server that needs a sign-in only in its status, which settles after start. */
+        /** Claude reports MCP startup failures only in its status, so keep checking until fixed. */
         const reportMcpStartupFailures = Effect.fn("ClaudeAdapter.reportMcpStartupFailures")(
           function* (liveQuery: ClaudeLiveQueryContext, context: ActiveClaudeTurnContext) {
             if (!liveQuery.checkMcpStartup && !liveQuery.query.failedStdio?.().length) return;
-            const statuses = yield* liveQuery.query.mcpServerStatus.pipe(
-              Effect.timeoutOrElse({
-                duration: "2 seconds",
-                orElse: () => Effect.succeed<ReadonlyArray<ClaudeMcpServerStatus>>([]),
-              }),
-              Effect.orElseSucceed((): ReadonlyArray<ClaudeMcpServerStatus> => []),
+            const checked = yield* Effect.exit(
+              liveQuery.query.mcpServerStatus.pipe(Effect.timeoutOption("2 seconds")),
             );
-            liveQuery.checkMcpStartup = statuses.some((status) => status.status === "pending");
+            if (Exit.isFailure(checked) || Option.isNone(checked.value)) return;
+            const statuses = checked.value.value;
+            liveQuery.checkMcpStartup = statuses.some(
+              (status) =>
+                status.scope !== "claudeai" &&
+                status.name !== CLAUDE_T3_MCP_SERVER &&
+                (status.status === "pending" ||
+                  status.status === "needs-auth" ||
+                  status.status === "failed"),
+            );
             for (const status of statuses) {
               if (status.scope === "claudeai" || status.name === CLAUDE_T3_MCP_SERVER) continue;
               if (liveQuery.options.mcpServers?.[status.name]) {

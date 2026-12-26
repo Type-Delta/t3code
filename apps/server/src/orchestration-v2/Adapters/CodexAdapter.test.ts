@@ -9976,6 +9976,52 @@ it.effect("deduplicates MCP startup failures and removes recovered servers", () 
   }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
 );
 
+it.effect("rechecks a failed MCP server before a later turn", () =>
+  Effect.gen(function* () {
+    let status: "failed" | "connected" = "failed";
+    let statusChecks = 0;
+    const { controller, nativeThreadId, thread } = yield* openCodexHarness({
+      scenario: "codex-mcp-startup-recheck",
+      client: {
+        onRequest: (method, _params, _controller, fallback) => {
+          if (method !== "mcpServerStatus/list") return fallback();
+          statusChecks++;
+          return Effect.succeed({
+            data: [
+              {
+                name: "flaky",
+                runtimeStatus: status,
+                authStatus: "unknown" as const,
+                tools: {},
+                resources: [],
+                resourceTemplates: [],
+              },
+            ],
+          });
+        },
+      },
+    });
+    const sessions = yield* McpProviderSessions.McpProviderSessions;
+    yield* controller.emitNotification("mcpServer/startupStatus/updated", {
+      threadId: nativeThreadId(),
+      name: "flaky",
+      status: "failed",
+      error: "MCP startup failed",
+      failureReason: null,
+    });
+    yield* thread.turn("Use the tools.");
+    assert.deepEqual(
+      (yield* sessions.startupFailures).map((failure) => failure.name),
+      ["flaky"],
+    );
+
+    status = "connected";
+    yield* thread.turn("Try the tools again.");
+    assert.isAtLeast(statusChecks, 2);
+    assert.isEmpty(yield* sessions.startupFailures);
+  }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
+);
+
 it.effect("reports MCP servers starting only until the thread's turn opens", () =>
   Effect.gen(function* () {
     const nativeThreadId = "mcp-startup-phase-thread";

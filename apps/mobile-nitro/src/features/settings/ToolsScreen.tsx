@@ -53,6 +53,9 @@ export function ToolsScreen() {
     navigation.push("ToolsServer", { serverKey, everywhere });
   const onAdded = useAddedServerSignIn(environments, open);
   const footer = [addLock, gatewayOffNote(online)].flatMap((line) => line ?? []);
+  const refreshing = online.some(
+    (environment) => environment.gateway.pending || environment.agents.pending,
+  );
   return (
     <View layout={{ flex: 1 }}>
       <NavigationBar
@@ -79,6 +82,17 @@ export function ToolsScreen() {
             onOpen={(row) => open(row.key)}
             {...(footer.length === 0 ? {} : { footer: footer.map((line) => m(line)).join("\n") })}
           >
+            <ActionRow
+              key="refresh"
+              icon="arrow.clockwise"
+              title={refreshing ? m(msg("Checking…")) : m(msg("Refresh MCP servers"))}
+              disabled={refreshing}
+              onPress={() =>
+                online.forEach((environment) =>
+                  refreshToolsEnvironment(appAtomRegistry, serverEnvironment, environment),
+                )
+              }
+            />
             {rows.length > 0 ? null : (
               <MatrixListRow
                 key="empty"

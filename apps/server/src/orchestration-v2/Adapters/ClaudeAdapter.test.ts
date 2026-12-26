@@ -5613,6 +5613,76 @@ describe("ClaudeAdapter MCP apps, startup status & elicitations", () => {
     }).pipe(Effect.provide(layerAdapterTest)),
   );
 
+  it.effect("rechecks a failed MCP server on a later turn in the same Claude process", () =>
+    Effect.gen(function* () {
+      const sessions = yield* McpProviderSessions.McpProviderSessions;
+      let status: "failed" | "connected" = "failed";
+      const h = yield* makeClaudeHarness({
+        query: {
+          mcp: {
+            mcpServerStatus: Effect.sync(() => [{ name: "docs", status }]),
+          },
+        },
+      });
+
+      yield* h.startTurn("Read docs");
+      yield* h.claude.emitAndWait(F.init({ mcp_servers: [{ name: "docs", status: "failed" }] }));
+      yield* h.finishTurn();
+      assert.deepEqual(
+        (yield* sessions.startupFailures).map(({ name }) => name),
+        ["docs"],
+      );
+
+      status = "connected";
+      yield* h.startTurn("Read docs again");
+      yield* h.finishTurn();
+      assert.isEmpty(yield* sessions.startupFailures);
+    }).pipe(Effect.provide(layerAdapterTest)),
+  );
+
+  it.effect("keeps retrying MCP startup checks after a transient status failure", () =>
+    Effect.gen(function* () {
+      const sessions = yield* McpProviderSessions.McpProviderSessions;
+      let statusChecks = 0;
+      const h = yield* makeClaudeHarness({
+        query: {
+          mcp: {
+            mcpServerStatus: Effect.sync(() => {
+              statusChecks++;
+              if (statusChecks === 2) throw new Error("temporary MCP status failure");
+              return [
+                {
+                  name: "docs",
+                  status: statusChecks === 1 ? ("failed" as const) : ("connected" as const),
+                },
+              ];
+            }),
+          },
+        },
+      });
+
+      yield* h.startTurn("Read docs");
+      yield* h.claude.emitAndWait(F.init({ mcp_servers: [{ name: "docs", status: "failed" }] }));
+      yield* h.finishTurn();
+      assert.deepEqual(
+        (yield* sessions.startupFailures).map(({ name }) => name),
+        ["docs"],
+      );
+
+      yield* h.startTurn("Read docs again");
+      yield* h.finishTurn();
+      assert.deepEqual(
+        (yield* sessions.startupFailures).map(({ name }) => name),
+        ["docs"],
+      );
+
+      yield* h.startTurn("Read docs one more time");
+      yield* h.finishTurn();
+      assert.isEmpty(yield* sessions.startupFailures);
+      assert.equal(statusChecks, 3);
+    }).pipe(Effect.provide(layerAdapterTest)),
+  );
+
   it.effect(
     "reports configured MCP startup failures, distinguishes gateway sign-in, skips claude.ai, and refreshes across reopen",
     () =>

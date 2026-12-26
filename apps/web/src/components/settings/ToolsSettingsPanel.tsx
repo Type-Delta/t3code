@@ -11,8 +11,9 @@ import { isManagedSettingPath } from "@t3tools/contracts/managedPolicy";
 import type { McpGatewayServer } from "@t3tools/contracts/provider";
 import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { codexMcpToolApprovalKey, type ServerSettings } from "@t3tools/contracts/settings";
-import { useAtomValue } from "@effect/atom-react";
+import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import { T3_TOOLS_TITLE, alwaysAllowedCount } from "@t3tools/client-runtime/state/shared-settings";
+import { refreshToolsEnvironment } from "@t3tools/client-runtime/tools-matrix";
 import { FoldedSettingsSection } from "./FoldedSettingsSection";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { writeAgentMcpServerOff } from "@t3tools/client-runtime/state/server";
@@ -20,7 +21,7 @@ import { isAgentMcpServerOff } from "@t3tools/shared/agentTools";
 import { useNavigate } from "@tanstack/react-router";
 import { T, useGT, useMessages, Var } from "gt-react";
 import { BuildingIcon, CheckIcon, PencilIcon, PlusIcon, Trash2Icon } from "lucide-react";
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useContext, useEffect, useState } from "react";
 
 import { resolveThreadOpenRoute } from "../../lib/sideChatPane";
 import { readThreadShell } from "../../state/entities";
@@ -55,6 +56,7 @@ import { toastManager } from "../ui/toast";
 import { useMcpServerDialog } from "./McpServerDialog";
 import { ProviderFilterSelect } from "./ProviderFilterSelect";
 import { SettingsPageContainer, SettingsRow, SettingsSection } from "./settingsLayout";
+import { RefreshIcon } from "../ui/refresh-icon";
 import { useSettingsScope } from "./SettingsScopeContext";
 import { normalizeProviderFilter } from "./skillsSettings.logic";
 import {
@@ -488,6 +490,8 @@ function McpServerRows({
   readonly banner?: ReactNode;
 }) {
   const m = useMessages();
+  const gt = useGT();
+  const registry = useContext(RegistryContext);
   const projectId = project?.id;
   const query = useEnvironmentQuery(
     serverEnvironment.mcpGatewayServers({
@@ -500,12 +504,39 @@ function McpServerRows({
     // An older server ignores the project and lists the environment's servers, shown below anyway.
     if (query.data.projectId !== projectId || query.data.servers.length === 0) return null;
   }
+  const refresh = () => {
+    if (projectId === undefined) {
+      refreshToolsEnvironment(registry, serverEnvironment, { environmentId, projects: new Map() });
+    } else {
+      query.refresh();
+    }
+  };
+  const refreshAction = (
+    <Button
+      size="xs"
+      variant="ghost-muted"
+      disabled={query.isPending}
+      aria-busy={query.isPending}
+      aria-label={gt`Refresh MCP servers`}
+      onClick={refresh}
+    >
+      <RefreshIcon refreshing={query.isPending} />
+      <span className="hidden min-w-0 truncate sm:inline">
+        {query.isPending ? <T>Checking…</T> : <T>Refresh</T>}
+      </span>
+    </Button>
+  );
   const section = (rows: ReactNode) => (
     <SettingsSection
       id={sectionId}
       title={title}
       description={description}
-      headerAction={headerAction}
+      headerAction={
+        <div className="flex min-w-0 items-center gap-2">
+          {refreshAction}
+          {headerAction}
+        </div>
+      }
     >
       {banner}
       {rows}

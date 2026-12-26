@@ -2,6 +2,7 @@ import {
   ADDED_SIGN_IN_LIMIT_MS,
   addedServerReport,
   gatewayOffNote,
+  refreshToolsEnvironment,
   toolAddLock,
   toolRowNote,
   toolsLoading,
@@ -15,6 +16,8 @@ import { View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { McpServerIcon } from "../../components/McpServerIcon";
+import { appAtomRegistry } from "../../state/atom-registry";
+import { serverEnvironment } from "../../state/server";
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import { AppText as Text } from "../../components/ui/AppText";
 import { ListActionRow } from "../../components/ui/ListActionRow";
@@ -48,6 +51,9 @@ export function SettingsToolsRouteScreen() {
       ? null
       : toolAddLock(online[0], projectSelected);
   const footer = [addLock, gatewayOffNote(online)].flatMap((line) => line ?? []);
+  const refreshing = online.some(
+    (environment) => environment.gateway.pending || environment.agents.pending,
+  );
   const open = (serverKey: string, everywhere = false) =>
     pushSettingsPage(navigation, "SettingsToolsServer", { serverKey, everywhere });
   const signIn = useAddedServerSignIn(environments, form !== null, open);
@@ -75,6 +81,16 @@ export function SettingsToolsRouteScreen() {
               onOpen={(row) => open(row.key)}
               {...(footer.length === 0 ? {} : { footer: footer.map((line) => m(line)).join("\n") })}
             >
+              <ListActionRow
+                icon="arrow.clockwise"
+                label={refreshing ? gt`Checking…` : gt`Refresh MCP servers`}
+                disabled={refreshing}
+                onPress={() =>
+                  online.forEach((environment) =>
+                    refreshToolsEnvironment(appAtomRegistry, serverEnvironment, environment),
+                  )
+                }
+              />
               {rows.length > 0 ? null : toolsLoading(online) ? (
                 <View
                   accessibilityRole="progressbar"
