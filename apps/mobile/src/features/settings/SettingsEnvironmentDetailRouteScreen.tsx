@@ -9,7 +9,10 @@ import { AuthProvidersManageScope, AuthOrchestrationReadScope } from "@t3tools/c
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ServerProvider } from "@t3tools/contracts/server";
 import { settlePromise, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import { managedUpdatesDenial } from "@t3tools/client-runtime/contract-labels";
+import {
+  DESKTOP_SSH_UPDATE_NOTE,
+  managedUpdatesDenial,
+} from "@t3tools/client-runtime/contract-labels";
 import { sessionPermissionsUnavailableMessage } from "@t3tools/shared/authScopeOptions";
 import * as Cause from "effect/Cause";
 import * as Exit from "effect/Exit";
@@ -328,7 +331,9 @@ function EnvironmentDetail({ environmentId }: { readonly environmentId: Environm
                       <Text className="text-sm text-foreground-muted">
                         {capabilities?.serverSelfUpdate === "desktop-managed"
                           ? gt`Update the desktop app on this machine.`
-                          : gt`Update and restart ${{ product: "T3 Code" }} on this machine.`}
+                          : capabilities?.desktopSshLaunch === true
+                            ? messages(DESKTOP_SSH_UPDATE_NOTE)
+                            : gt`Update and restart ${{ product: "T3 Code" }} on this machine.`}
                       </Text>
                     ) : null}
                   </View>

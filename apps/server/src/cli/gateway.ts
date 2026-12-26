@@ -98,8 +98,18 @@ const backendPort = Effect.gen(function* () {
   return entry.port;
 });
 
-// Flags, not environment: serve reads T3CODE_PORT through Config from the real process env.
-const backendServeArguments = (port: number) => ["--host", "127.0.0.1", "--port", String(port)];
+// The desktop attaches to this backend as its primary environment. Keep the backend's descriptor
+// in desktop mode so remote clients know the gateway-owned runtime is updated by the desktop app.
+const backendServeArguments = (port: number) => [
+  "--mode",
+  "desktop",
+  "--host",
+  "127.0.0.1",
+  "--port",
+  String(port),
+];
+
+export { backendServeArguments };
 
 const gatewayRunBackend = Command.make("run-backend").pipe(
   Command.unlisted,

@@ -11,7 +11,10 @@ import type {
   ServerSelfUpdateCapability,
 } from "@t3tools/contracts/environment";
 import type { DesktopUpdateChannel } from "@t3tools/contracts/ipc";
-import { managedUpdatesDenial } from "@t3tools/client-runtime/contract-labels";
+import {
+  DESKTOP_SSH_UPDATE_NOTE,
+  managedUpdatesDenial,
+} from "@t3tools/client-runtime/contract-labels";
 import type * as AsyncResult from "effect/reactivity/AsyncResult";
 import { environmentSession } from "~/state/session";
 import {
@@ -41,7 +44,7 @@ import { useEnvironmentQuery } from "~/state/query";
 import { useManagedPolicy } from "~/state/managedPolicy";
 import { environmentPresentations } from "~/state/presentation";
 import { ManagedControl } from "./ManagedPolicy";
-import { manualServerUpdateCommand } from "~/versionSkew";
+import { isDesktopSshLaunched, manualServerUpdateCommand } from "~/versionSkew";
 import { crossesReleaseTrack } from "@t3tools/shared/cliRelease";
 import { Button } from "./ui/button";
 import { toastManager } from "./ui/toast";
@@ -296,7 +299,8 @@ export function ServerUpdateAction({
   const gt = useGT();
   const messages = useMessages();
   const isDesktopAppUpdate = selfUpdate === "desktop-managed";
-  const serverVersion = useServerConfigs().get(environmentId)?.environment.serverVersion;
+  const serverConfig = useServerConfigs().get(environmentId);
+  const serverVersion = serverConfig?.environment.serverVersion;
   const sessionStateAtom = environmentSession.sessionStateAtom(environmentId);
   const canUpdate = useAtomValue(sessionStateAtom, canUpdateServer);
   const updatesDenial = managedUpdatesDenial(useManagedPolicy(environmentId), messages);
@@ -390,6 +394,12 @@ export function ServerUpdateAction({
       <span className="text-muted-foreground text-xs">
         <T>Update the desktop app on that machine to update this server.</T>
       </span>
+    );
+  }
+
+  if (selfUpdate === null && isDesktopSshLaunched(serverConfig)) {
+    return (
+      <span className="text-muted-foreground text-xs">{messages(DESKTOP_SSH_UPDATE_NOTE)}</span>
     );
   }
 
