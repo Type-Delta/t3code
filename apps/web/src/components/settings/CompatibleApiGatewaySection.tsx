@@ -459,7 +459,7 @@ export function CompatibleApiGatewaySection({
                   className="text-2xs leading-snug text-muted-foreground"
                 >
                   <T>
-                    Let <Var>Codex</Var> generate images through this gateway. Requires a compatible
+                    Let <Var>Codex</Var> generate images through this gateway. Requires a compatible{" "}
                     <Var>Images API</Var>.
                   </T>
                 </span>

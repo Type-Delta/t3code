@@ -1,3 +1,4 @@
+import { scopedIdleCompaction } from "@t3tools/client-runtime/provider-advanced";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 
 import { useAtomValue } from "@effect/atom-react";
@@ -44,7 +45,7 @@ import { createModelSelection, pickModelSelection } from "@t3tools/shared/model"
 import { resolvePastedPath } from "@t3tools/shared/path";
 import * as Equal from "effect/Equal";
 import * as Schema from "effect/Schema";
-import { APP_VERSION, HOSTED_APP_CHANNEL, HOSTED_APP_CHANNEL_LABEL } from "../../branding";
+import { HOSTED_APP_CHANNEL, HOSTED_APP_CHANNEL_LABEL } from "../../branding";
 import { AboutVersionTitle } from "./AboutVersionTitle";
 import { CliCommandSettingsRow } from "./CliCommandSettingsRow";
 import { MobileAppSettingsRow } from "./MobileAppSettingsRow";
@@ -74,13 +75,12 @@ import {
 import { useScopedModelDisabledReason } from "./useScopedModelAvailability";
 import { useOptionalSettingsScope, useSettingsScope } from "./SettingsScopeContext";
 import { localSidebarRowLayoutSetAt } from "../../hooks/useDefaultTheme";
-import { scopedIdleCompaction } from "./scopedSettings";
 import { ProjectDefaultsSettings } from "./ProjectDefaultsSettings";
 import { updateClientSettings, useClientSettings } from "../../hooks/useSettings";
 
 import { ThreadTitleInstructionsSettings } from "./ThreadTitleInstructionsSettings";
 import { SnoozePresetsRow, sameSnoozePresets } from "./SnoozePresetsSettings";
-import { useDesktopUpdateState } from "../../state/desktopUpdate";
+import { useDesktopUpdateState, useRunningAppVersion } from "../../state/desktopUpdate";
 import { managedTelemetryOffMessage, usePrimaryManagedPolicy } from "../../state/managedPolicy";
 import {
   getTextGenerationModelOptionsByInstance,
@@ -135,7 +135,7 @@ import {
   SettingsRow,
   SettingsSection,
 } from "./settingsLayout";
-import { useSearchableSetting } from "./settingsSearch";
+import { useSearchableSetting, useSettingsSubsection } from "./settingsSearch";
 import { nativeLanguageName, SYSTEM_LANGUAGE } from "@t3tools/client-runtime/locales";
 import { SUPPORTED_LOCALES } from "../../i18n/locales";
 import { BackgroundActivitySettingsRow } from "./BackgroundActivitySettings";
@@ -192,6 +192,7 @@ function AboutVersionSection() {
   const gt = useGT();
   const messages = useMessages();
   const updateState = useDesktopUpdateState();
+  const appVersion = useRunningAppVersion();
   const [switchChannel, setSwitchChannel] = useState<DesktopUpdateChannel | null>(null);
   const [isUpdateActionPending, setIsUpdateActionPending] = useState(false);
   const { environments } = useEnvironments();
@@ -219,7 +220,7 @@ function AboutVersionSection() {
   // A switch that failed part way leaves this app or a server on the other track.
   // With its updater off, a switch cannot move this app, so it is not counted.
   const appOffTrack =
-    updateState?.enabled !== false && desktopUpdateChannelOf(APP_VERSION) !== selectedUpdateChannel;
+    updateState?.enabled !== false && desktopUpdateChannelOf(appVersion) !== selectedUpdateChannel;
   const unswitchedMachines =
     (appOffTrack ? 1 : 0) +
     environments.filter(
@@ -928,6 +929,7 @@ export function LegacyFeaturesSection() {
 }
 
 export function GeneralSettingsPanel() {
+  const subsection = useSettingsSubsection();
   const gt = useGT();
   const m = useMessages();
   const setting = useSearchableSetting();
@@ -943,7 +945,7 @@ export function GeneralSettingsPanel() {
 
   return (
     <SettingsPageContainer>
-      <SettingsSection id="notifications" title={gt`Notifications`}>
+      <SettingsSection {...subsection("notifications")}>
         <NotificationSettings />
         <SettingsRow
           {...setting("notifications-only-when-needed")}
@@ -997,7 +999,7 @@ export function GeneralSettingsPanel() {
         ) : null}
       </SettingsSection>
 
-      <SettingsSection id="sidebar" title={gt`Sidebar`}>
+      <SettingsSection {...subsection("sidebar")}>
         <SidebarNavigationSettings />
         <SettingsRow
           {...setting("sidebar-thread-ordering")}
@@ -1160,7 +1162,7 @@ export function GeneralSettingsPanel() {
         />
       </SettingsSection>
 
-      <SettingsSection id="confirmations" title={gt`Confirmations`}>
+      <SettingsSection {...subsection("confirmations")}>
         <SettingsRow
           {...setting("unpin-confirmation")}
           description={<T>Ask before unpinning a thread from the pinned section.</T>}
@@ -1308,7 +1310,7 @@ export function GeneralSettingsPanel() {
         ) : null}
       </SettingsSection>
 
-      <SettingsSection id="display" title={gt`Display`}>
+      <SettingsSection {...subsection("display")}>
         <SettingsRow
           {...setting("usage-limits-show-used")}
           description={
@@ -1435,6 +1437,7 @@ export function GeneralSettingsPanel() {
 
 export function ChatSettingsPanel() {
   const clientSettings = useClientSettings();
+  const subsection = useSettingsSubsection();
   const setting = useSearchableSetting();
   const gt = useGT();
   const modifierLabel = isMacPlatform(navigator.platform) ? "⌘" : "Ctrl";
@@ -1452,7 +1455,7 @@ export function ChatSettingsPanel() {
 
   return (
     <SettingsPageContainer>
-      <SettingsSection id="composer" title={gt`Composer`}>
+      <SettingsSection {...subsection("composer")}>
         <SettingsRow
           {...setting("composer-rich-text")}
           description={gt`Enable formatting shortcuts like ${{ modifierLabel }}+B for bold.`}
@@ -1734,7 +1737,7 @@ export function ChatSettingsPanel() {
         />
       </SettingsSection>
 
-      <SettingsSection id="file-links" title={gt`File links`}>
+      <SettingsSection {...subsection("file-links")}>
         <SettingsRow
           {...setting("file-link-open-target")}
           description={gt`Where a click on a file in the chat opens it. The dialog leaves the side panel as it is.`}
@@ -1811,11 +1814,11 @@ export function ChatSettingsPanel() {
         />
       </SettingsSection>
 
-      <SettingsSection id="activity" title={gt`Activity`}>
+      <SettingsSection {...subsection("activity")}>
         <ToolCallVisibilityRow />
       </SettingsSection>
 
-      <SettingsSection id="screen-reader" title={gt`Screen reader`}>
+      <SettingsSection {...subsection("screen-reader")}>
         <ScreenReaderAnnouncementsRow />
         <ScreenReaderWindowTitleRow />
       </SettingsSection>
@@ -2293,6 +2296,7 @@ function ScopedCompactIdleThreadsRow() {
 }
 
 export function ThreadsSettingsPanel() {
+  const subsection = useSettingsSubsection();
   const setting = useSearchableSetting();
   const messages = useMessages();
   const gt = useGT();
@@ -2358,7 +2362,7 @@ export function ThreadsSettingsPanel() {
 
   return (
     <SettingsPageContainer>
-      <SettingsSection id="new-projects" title={gt`New projects`}>
+      <SettingsSection {...subsection("new-projects")}>
         <SettingsRow
           serverScoped
           settingKeys={["addProjectBaseDirectory"]}
@@ -2427,7 +2431,7 @@ export function ThreadsSettingsPanel() {
 
       <AutoRetrySettings />
 
-      <SettingsSection id="usage-limits" title={gt`Usage limits`}>
+      <SettingsSection {...subsection("usage-limits")}>
         <SettingsRow
           serverScoped
           {...setting("auto-resume-limited-threads")}
@@ -2463,7 +2467,7 @@ export function ThreadsSettingsPanel() {
       </SettingsSection>
 
       {hasServerTargets ? (
-        <SettingsSection id="auto-settle" title={gt`Auto-settle`}>
+        <SettingsSection {...subsection("auto-settle")}>
           <SettingsRow
             serverScoped
             settingKeys={["sidebarAutoSettleOnMerge"]}
@@ -2563,7 +2567,7 @@ export function ThreadsSettingsPanel() {
         </SettingsSection>
       ) : null}
 
-      <SettingsSection id="text-generation" title={gt`Text generation`}>
+      <SettingsSection {...subsection("text-generation")}>
         <SettingsRow
           serverScoped
           settingKeys={["textGenerationModelSelection"]}
@@ -2605,6 +2609,7 @@ export function ThreadsSettingsPanel() {
                   instanceEntries={textGenerationModelInstanceEntries}
                   modelOptionsByInstance={textGenerationModelOptionsByInstance}
                   triggerClassName={SETTINGS_PICKER_TRIGGER_CLASSNAME}
+                  settingLabel={gt`Text generation model`}
                   {...(mixedTextGenerationModel ? { triggerLabel: gt`Mixed` } : {})}
                   getModelDisabledReason={textGenerationModelDisabledReason}
                   {...(environmentId
@@ -2810,6 +2815,7 @@ function AgentFeedbackRow() {
 }
 
 export function MaintenanceSettingsPanel() {
+  const subsection = useSettingsSubsection();
   const setting = useSearchableSetting();
   const gt = useGT();
   const settings = useScopedSettings();
@@ -2821,7 +2827,7 @@ export function MaintenanceSettingsPanel() {
 
   return (
     <SettingsPageContainer>
-      <SettingsSection id="updates" title={gt`Updates`}>
+      <SettingsSection {...subsection("updates")}>
         <SettingsRow
           serverScoped
           settingKeys={["enableProviderUpdateChecks"]}
@@ -2890,7 +2896,7 @@ export function MaintenanceSettingsPanel() {
         />
       </SettingsSection>
 
-      <SettingsSection id="background" title={gt`Background activity`}>
+      <SettingsSection {...subsection("background")}>
         <BackgroundActivitySettingsRow />
         <SettingsRow
           serverScoped
@@ -2926,7 +2932,7 @@ export function MaintenanceSettingsPanel() {
       <OnlineSnapshotsSection />
       <StorageCleanupSections />
 
-      <SettingsSection id="diagnostics-section" title={gt`Diagnostics`}>
+      <SettingsSection {...subsection("diagnostics-section")}>
         <AgentFeedbackRow />
         <SettingsRow
           {...setting("diagnostics")}
@@ -2953,6 +2959,7 @@ export function MaintenanceSettingsPanel() {
 }
 
 export function AboutSettingsPanel() {
+  const subsection = useSettingsSubsection();
   const setting = useSearchableSetting();
   const gt = useGT();
   const messages = useMessages();
@@ -2962,7 +2969,7 @@ export function AboutSettingsPanel() {
   const telemetryOff = managedTelemetryOffMessage(primaryPolicy, messages);
   return (
     <SettingsPageContainer>
-      <SettingsSection id="about" title={gt`App`}>
+      <SettingsSection {...subsection("about")}>
         {primaryPolicy ? (
           <SettingsRow
             title={gt`Organization`}

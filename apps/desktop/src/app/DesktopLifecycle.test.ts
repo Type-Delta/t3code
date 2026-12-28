@@ -156,12 +156,20 @@ describe("DesktopLifecycle", () => {
           const lifecycle = yield* DesktopLifecycle.DesktopLifecycle;
           yield* lifecycle.register(Effect.succeed(true));
 
+          const state = yield* DesktopState.DesktopState;
+          yield* Ref.set(state.closeToTray, true);
           appListeners.get("window-all-closed")?.();
+          yield* Effect.yieldNow;
           assert.equal(quitCount, 0, "closing the UI must not stop the desktop backend");
 
           appListeners.get("activate")?.();
           yield* Effect.promise(() => Promise.resolve());
           assert.equal(activateCount, 1, "activating the app must reopen the closed window");
+
+          yield* Ref.set(state.closeToTray, false);
+          appListeners.get("window-all-closed")?.();
+          yield* Effect.yieldNow;
+          assert.equal(quitCount, 1, "closing the last window quits when the tray is disabled");
 
           appListeners.get("before-quit-for-update")?.();
           yield* Effect.yieldNow;
@@ -180,7 +188,6 @@ describe("DesktopLifecycle", () => {
           );
           assert.isTrue(windowsDestroyed);
 
-          const state = yield* DesktopState.DesktopState;
           assert.isTrue(yield* Ref.get(state.quitting));
           assert.isFalse(yield* Ref.get(state.quitClosedWindows));
         }),

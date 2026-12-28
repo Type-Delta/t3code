@@ -597,28 +597,60 @@ export const layer: Layer.Layer<
       // Each target stays hydrated until rollback releases its scope.
       if (restoreFiles) yield* checkpoints.prepareRestore(restoreInput);
 
+      // Rolled-back turns remain in audit history but no longer exist in the provider
+      // conversation, unless the target itself is a rolled-back (forward) checkpoint:
+      // then they stay available so the provider can reactivate that redo branch.
+      const rolledBackAttemptIds = new Set(context.rolledBackAttemptIds);
+      const targetRolledBack =
+        targetOrdinal !== 0 &&
+        targetAttempt !== undefined &&
+        rolledBackAttemptIds.has(targetAttempt.id);
+      const providerThreadTurns = context.providerTurns.filter(
+        (turn) =>
+          turn.providerThreadId === providerThread.id &&
+          (targetRolledBack ||
+            turn.runAttemptId === null ||
+            !rolledBackAttemptIds.has(turn.runAttemptId)),
+      );
+      // A first prompt stopped before the provider started left no native conversation to rewind.
+      const providerNeverStarted =
+        providerThread.nativeThreadRef?.nativeId == null && providerThreadTurns.length === 0;
+
       const modelSelection = context.thread.modelSelection;
-      const resolvedRuntimePolicy = yield* runtimePolicy.resolve({
-        thread: context.thread,
-        modelSelection,
-      });
       const existingSession = context.providerSession;
-      const session = yield* sessions.open({
-        threadId: input.threadId,
-        providerSessionId: providerThread.providerSessionId,
-        modelSelection,
-        runtimePolicy: resolvedRuntimePolicy,
-        expectedDriver,
-        ...(existingSession === undefined ? {} : { resumeFromSession: existingSession }),
-        ...(providerThread.nativeThreadRef?.nativeId == null
-          ? {}
-          : { initialNativeThreadId: providerThread.nativeThreadRef.nativeId }),
-        ...(providerThread.nativeMetadata?.itemIdentityVersion === undefined
-          ? {}
-          : {
-              initialProviderItemIdentityVersion: providerThread.nativeMetadata.itemIdentityVersion,
-            }),
-      });
+      // Non-truncating providers (ACP) discard the native session instead of rewriting it, so
+      // rollback never needs to cold-spawn or reload the outgoing process.
+      const nonTruncatingProvider =
+        existingSession?.capabilities.threads.canRollbackThread === true &&
+        existingSession.capabilities.checkpointing.providerCanRollbackConversation === false;
+      let session: ProviderAdapter.ProviderAdapterSessionRuntime | undefined;
+      let resolvedRuntimePolicy: ProviderAdapter.ProviderAdapterRuntimePolicy | undefined;
+      if (nonTruncatingProvider) {
+        yield* ensureProviderCanOpen;
+        session = Option.getOrUndefined(yield* sessions.get(providerThread.providerSessionId));
+      } else {
+        resolvedRuntimePolicy = yield* runtimePolicy.resolve({
+          thread: context.thread,
+          modelSelection,
+        });
+        session = yield* sessions.open({
+          threadId: input.threadId,
+          providerSessionId: providerThread.providerSessionId,
+          modelSelection,
+          runtimePolicy: resolvedRuntimePolicy,
+          expectedDriver,
+          ...(existingSession === undefined ? {} : { resumeFromSession: existingSession }),
+          ...(providerThread.nativeThreadRef?.nativeId == null
+            ? {}
+            : { initialNativeThreadId: providerThread.nativeThreadRef.nativeId }),
+          ...(providerThread.nativeMetadata?.itemIdentityVersion === undefined
+            ? {}
+            : {
+                initialProviderItemIdentityVersion:
+                  providerThread.nativeMetadata.itemIdentityVersion,
+              }),
+        });
+      }
       if (setAside !== undefined) {
         const backup = setAside;
         const { aside, moved, worktreePath: recreated } = backup;
@@ -636,21 +668,6 @@ export const layer: Layer.Layer<
         );
       }
 
-      // Rolled-back turns remain in audit history but no longer exist in the provider
-      // conversation, unless the target itself is a rolled-back (forward) checkpoint:
-      // then they stay available so the provider can reactivate that redo branch.
-      const rolledBackAttemptIds = new Set(context.rolledBackAttemptIds);
-      const targetRolledBack =
-        targetOrdinal !== 0 &&
-        targetAttempt !== undefined &&
-        rolledBackAttemptIds.has(targetAttempt.id);
-      const providerThreadTurns = context.providerTurns.filter(
-        (turn) =>
-          turn.providerThreadId === providerThread.id &&
-          (targetRolledBack ||
-            turn.runAttemptId === null ||
-            !rolledBackAttemptIds.has(turn.runAttemptId)),
-      );
       const nativeSource = checkpoint.nativeThreadRef ?? providerThread.nativeThreadRef;
       const nativeBaselineRef =
         checkpoint.nativeBaselineRef !== undefined
@@ -675,36 +692,89 @@ export const layer: Layer.Layer<
                 candidate.scopeId === scope.id && candidate.nativeThreadRef === undefined,
             )
           : [];
-      // A first prompt stopped before the provider started left no native conversation to rewind.
-      const providerNeverStarted =
-        providerThread.nativeThreadRef?.nativeId == null && providerThreadTurns.length === 0;
-      if (
-        !providerNeverStarted &&
-        preserveNativeSource &&
-        (runsToRollback.length > 0 || currentOrdinal !== targetOrdinal)
-      ) {
-        if (
-          yield* (
-            session.hasPendingBackgroundWorkForThread?.(providerThread) ?? Effect.succeed(false)
-          )
-        ) {
-          return yield* new CheckpointRollbackExecutionError({
-            reason: "background-work-active",
-            threadId: input.threadId,
-            providerThreadId: input.providerThreadId,
-            checkpointId: input.checkpointId,
-          });
-        }
-        if (providerThread.driver === "claudeAgent" && session.unloadThread !== undefined) {
+      const atTarget = runsToRollback.length === 0 && currentOrdinal === targetOrdinal;
+      // Work an earlier rewind to this point left running could overwrite the restored files.
+      const endsKeptWork =
+        atTarget && restoreFiles && providerThread.rollbackKeptBackgroundWork === true;
+      const changesProvider = (!atTarget || endsKeptWork) && !providerNeverStarted;
+      let snapshotThread = providerThread;
+      let rewindsProvider = changesProvider;
+      if (changesProvider && preserveNativeSource && session !== undefined) {
+        const backgroundWorkActive = new CheckpointRollbackExecutionError({
+          reason: "background-work-active",
+          threadId: input.threadId,
+          providerThreadId: input.providerThreadId,
+          checkpointId: input.checkpointId,
+        });
+        const hasPendingBackgroundWork = yield* (
+          session.hasPendingBackgroundWorkForThread?.(providerThread, {
+            includeSubagents: true,
+            includeScheduledWork: true,
+          }) ?? Effect.succeed(false)
+        );
+        if (hasPendingBackgroundWork) {
+          if (
+            restoreFiles ||
+            providerThread.driver !== "claudeAgent" ||
+            rollbackTarget.type !== "provider_turn" ||
+            targetRolledBack ||
+            nativeSource?.nativeId !== providerThread.nativeThreadRef?.nativeId
+          ) {
+            return yield* backgroundWorkActive;
+          }
+          // Claude never got a prompt it refused, so there is nothing to rewind and its work can go
+          // on. The adapter fails, changing nothing, unless its transcript proves that.
+          snapshotThread = (yield* session
+            .rollbackThread({
+              providerThread,
+              target: rollbackTarget,
+              providerThreadTurns,
+              restoreFiles: false,
+              onlyIfUnchanged: true,
+            })
+            .pipe(
+              Effect.tapError((cause) =>
+                Effect.logInfo("Rewind refused while background work runs", {
+                  threadId: input.threadId,
+                  cause,
+                }),
+              ),
+              Effect.mapError(() => backgroundWorkActive),
+            )).providerThread;
+          rewindsProvider = false;
+        } else if (endsKeptWork) {
+          if (session.unloadThread !== undefined) {
+            yield* session.unloadThread({ providerThread });
+          } else {
+            snapshotThread = (yield* session.rollbackThread({
+              providerThread,
+              target: rollbackTarget,
+              providerThreadTurns,
+              restoreFiles: true,
+            })).providerThread;
+          }
+          const { rollbackKeptBackgroundWork: _kept, ...withoutKeptWork } = snapshotThread;
+          snapshotThread = withoutKeptWork;
+          rewindsProvider = false;
+        } else if (atTarget) {
+          rewindsProvider = false;
+        } else if (providerThread.driver === "claudeAgent" && session.unloadThread !== undefined) {
           yield* session.unloadThread({ providerThread });
         }
       }
-      let snapshotThread = providerThread;
-      if (!(
-        (runsToRollback.length === 0 && currentOrdinal === targetOrdinal) ||
-        providerNeverStarted
-      )) {
-        if (preserveNativeSource) {
+      if (rewindsProvider) {
+        const { rollbackKeptBackgroundWork: _kept, ...rewoundThread } = providerThread;
+        if (session === undefined) {
+          const { deliveredInstructions: _discarded, ...nativeMetadata } =
+            providerThread.nativeMetadata ?? {};
+          snapshotThread = {
+            ...rewoundThread,
+            nativeThreadRef: null,
+            nativeConversationHeadRef: null,
+            ...(providerThread.nativeMetadata === null ? {} : { nativeMetadata }),
+            status: "not_loaded" as const,
+          };
+        } else if (preserveNativeSource && resolvedRuntimePolicy !== undefined) {
           // Forking retains the complete source for redo; native revert truncates it.
           const forked =
             rollbackTarget.type === "thread_start" &&
@@ -746,7 +816,7 @@ export const layer: Layer.Layer<
               : forked;
           const forkHead = navigated.nativeMetadata?.forkHeadMessageId;
           snapshotThread = {
-            ...providerThread,
+            ...rewoundThread,
             nativeThreadRef: navigated.nativeThreadRef,
             nativeConversationHeadRef:
               navigated.nativeConversationHeadRef ??
@@ -768,9 +838,10 @@ export const layer: Layer.Layer<
           };
         } else {
           snapshotThread = (yield* session.rollbackThread({
-            providerThread,
+            providerThread: rewoundThread,
             target: rollbackTarget,
             providerThreadTurns,
+            restoreFiles,
           })).providerThread;
         }
       }

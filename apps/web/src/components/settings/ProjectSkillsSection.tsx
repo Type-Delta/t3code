@@ -105,7 +105,7 @@ export function ProjectSkillsSection(props: {
   );
 
   return (
-    <section className="space-y-2.5">
+    <section id="project-skills" className="space-y-2.5">
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-3 sm:px-4">
         <div className="min-w-0 flex-1 basis-56">
           <h2 className="text-base font-semibold text-foreground">{gt`Skills`}</h2>

@@ -41,6 +41,15 @@ function SettingsToolsRoute() {
             environmentId={member.environmentId}
             projectId={member.id}
             workspaceRoot={member.workspaceRoot}
+            providerFilter={target.provider ?? null}
+            onProviderFilterChange={(provider) =>
+              void navigate({
+                search: ({ provider: _previous, ...rest }) =>
+                  provider ? { ...rest, provider } : rest,
+                replace: true,
+                resetScroll: false,
+              })
+            }
           />
         ) : null}
       </SettingsPageContainer>

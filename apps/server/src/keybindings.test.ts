@@ -233,7 +233,6 @@ it.layer(NodeServices.layer)("keybindings", (it) => {
         const byCommand = new Map(persisted.map((entry) => [entry.command, entry]));
 
         const persistedToggle = byCommand.get("terminal.toggle");
-        assert.isNotNull(persistedToggle);
         assert.equal(persistedToggle?.key, "mod+shift+y");
         assert.isFalse(
           persisted.some((entry) => entry.command === "terminal.toggle" && entry.key === "mod+j"),
@@ -254,14 +253,12 @@ it.layer(NodeServices.layer)("keybindings", (it) => {
       }).pipe(Effect.provide(layerKeybindings())),
   );
 
-  it.effect("moves the saved Ctrl+Tab defaults to sidebar order only once", () =>
+  it.effect("widens only stock desktop recent-thread shortcuts", () =>
     Effect.gen(function* () {
       const { keybindingsConfigPath } = yield* ServerConfig.ServerConfig;
       const recent = { key: "ctrl+tab", command: "thread.recent.next", when: "isDesktop" } as const;
       const custom = { key: "ctrl+j", command: "thread.recent.next" } as const;
       yield* writeKeybindingsConfig(keybindingsConfigPath, [
-        { key: "mod+shift+]", command: "thread.next" },
-        { key: "mod+shift+[", command: "thread.previous" },
         recent,
         { key: "ctrl+shift+tab", command: "thread.recent.previous", when: "isDesktop" },
         custom,
@@ -272,24 +269,49 @@ it.layer(NodeServices.layer)("keybindings", (it) => {
       const persisted = yield* readKeybindingsConfig(keybindingsConfigPath);
       assert.deepEqual(
         persisted.filter((rule) => rule.key.endsWith("+tab")),
-        [
-          { key: "ctrl+tab", command: "thread.next", when: "isDesktop" },
-          { key: "ctrl+shift+tab", command: "thread.previous", when: "isDesktop" },
-        ],
+        [recent, { key: "ctrl+shift+tab", command: "thread.recent.previous" }],
       );
       assert.deepEqual(
         persisted.filter((rule) => rule.command === "thread.recent.next"),
-        [custom],
+        [recent, custom],
       );
-
-      // A user can opt back into recent threads after upgrading.
-      yield* keybindings.upsertKeybindingRule({
-        ...recent,
-        replace: { ...recent, command: "thread.next" },
-      });
-      yield* keybindings.syncDefaultKeybindingsOnStartup;
-      assert.deepEqual((yield* readKeybindingsConfig(keybindingsConfigPath)).at(-1), recent);
     }).pipe(Effect.provide(layerKeybindings())),
+  );
+
+  it.effect.each([false, true])(
+    "backfills stable Ctrl+Tab configs with a custom binding: %s",
+    (custom) =>
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const { keybindingsConfigPath } = yield* ServerConfig.ServerConfig;
+        const customRule: KeybindingRule = {
+          key: "ctrl+tab",
+          command: "thread.next",
+          when: "isDesktop && !terminalFocus",
+        };
+        yield* writeKeybindingsConfig(keybindingsConfigPath, [
+          { key: "mod+shift+[", command: "thread.previous" },
+          { key: "mod+shift+]", command: "thread.next" },
+          ...(custom ? [customRule] : []),
+        ]);
+        yield* fileSystem.writeFileString(
+          path.join(path.dirname(keybindingsConfigPath), "keybindings-migrations"),
+          "thread.next:ctrl+tab\nthread.previous:ctrl+shift+tab\n",
+        );
+
+        const keybindings = yield* Keybindings.Keybindings;
+        yield* keybindings.syncDefaultKeybindingsOnStartup;
+        const persisted = yield* readKeybindingsConfig(keybindingsConfigPath);
+        assert.deepEqual(
+          persisted.filter((rule) => rule.key.endsWith("+tab")),
+          [
+            ...(!custom ? [{ key: "ctrl+tab", command: "thread.recent.next" }] : []),
+            { key: "ctrl+shift+tab", command: "thread.recent.previous" },
+            ...(custom ? [customRule] : []),
+          ],
+        );
+      }).pipe(Effect.provide(layerKeybindings())),
   );
 
   it.effect("moves configs saved with Cmd+Shift+3/4 usage shortcuts to the macOS ones", () =>

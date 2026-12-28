@@ -1809,6 +1809,9 @@ const seedRollbackHistory = Effect.fn("RollbackTest.seedHistory")(function* (
   ]);
   let forks = 0;
   const closedNativeIds: Array<string | null | undefined> = [];
+  const backgroundWork = { current: nativeBackground };
+  /** What the provider proves about the discarded prompt while background work runs. */
+  const promptNeverSent = { current: false };
   const serviceLayer = layerCheckpointRollbackService.pipe(
     Layer.provide(
       Layer.mergeAll(
@@ -1844,7 +1847,7 @@ const seedRollbackHistory = Effect.fn("RollbackTest.seedHistory")(function* (
         Layer.mock(ProviderSessionManager.ProviderSessionManagerV2)({
           open: () =>
             Effect.succeed({
-              hasPendingBackgroundWorkForThread: () => Effect.succeed(nativeBackground),
+              hasPendingBackgroundWorkForThread: () => Effect.succeed(backgroundWork.current),
               unloadThread: ({
                 providerThread,
               }: {
@@ -1888,6 +1891,15 @@ const seedRollbackHistory = Effect.fn("RollbackTest.seedHistory")(function* (
                 }),
               rollbackThread: (input: ProviderAdapter.ProviderAdapterRollbackThreadInput) =>
                 Effect.gen(function* () {
+                  if (input.onlyIfUnchanged === true) {
+                    if (!promptNeverSent.current) return yield* Effect.fail("history goes on");
+                    return {
+                      providerThread: {
+                        ...input.providerThread,
+                        rollbackKeptBackgroundWork: true as const,
+                      },
+                    };
+                  }
                   const count = yield* resolveCodexRollbackTurnCount(input);
                   rollbackCounts.push(count);
                   const sourceId = input.providerThread.nativeThreadRef?.nativeId;
@@ -1932,6 +1944,8 @@ const seedRollbackHistory = Effect.fn("RollbackTest.seedHistory")(function* (
     committed,
     nativeHistories,
     closedNativeIds,
+    backgroundWork,
+    promptNeverSent,
     apply,
     providerThreadId,
     attemptId,
@@ -2355,6 +2369,36 @@ it.layer(
       assert.isTrue("reason" in error && error.reason === "background-work-active");
       assert.deepEqual(history.closedNativeIds, []);
       assert.deepEqual(history.restored, []);
+    }),
+  );
+
+  it.effect("keeps background work when a conversation rewind drops only an unsent prompt", () =>
+    Effect.gen(function* () {
+      const history = yield* seedRollbackHistory("claudeAgent", true, true);
+      const providerThread = history.store
+        .getThreadRecords(history.threadId, ["providerThreads"])
+        .pipe(Effect.map(({ providerThreads }) => providerThreads[0]));
+
+      const refused = yield* history.rollback(1, false).pipe(Effect.flip);
+      assert.isTrue("reason" in refused && refused.reason === "background-work-active");
+      assert.deepEqual(history.committed, []);
+
+      history.promptNeverSent.current = true;
+      yield* history.rollback(1, false);
+      const kept = yield* providerThread;
+      assert.equal(kept?.nativeThreadRef?.nativeId, "original");
+      assert.isTrue(kept?.rollbackKeptBackgroundWork);
+      assert.deepEqual(history.closedNativeIds, []);
+
+      // The same place again, now with files: that work could overwrite them.
+      const withFiles = yield* history.rollback(1).pipe(Effect.flip);
+      assert.isTrue("reason" in withFiles && withFiles.reason === "background-work-active");
+      assert.deepEqual(history.restored, []);
+
+      history.backgroundWork.current = false;
+      yield* history.rollback(0, false);
+      assert.deepEqual(history.closedNativeIds, ["original"]);
+      assert.isUndefined((yield* providerThread)?.rollbackKeptBackgroundWork);
     }),
   );
 

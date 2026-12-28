@@ -1,6 +1,7 @@
 import { bootstrapRemoteBearerSession } from "@t3tools/client-runtime/authorization";
 import type { RemoteEnvironmentRequestError } from "@t3tools/client-runtime/rpc";
 import { PRIMARY_LOCAL_ENVIRONMENT_ID } from "@t3tools/contracts/ipc";
+import type { LocalEnvironmentBearerTokenRequest } from "@t3tools/contracts/ipc";
 import { currentDesktopBootstrapToken } from "@t3tools/shared/desktopBootstrapToken";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
@@ -59,7 +60,7 @@ export const DesktopLocalEnvironmentAuthError = Schema.Union([
 ]);
 export type DesktopLocalEnvironmentAuthError = typeof DesktopLocalEnvironmentAuthError.Type;
 
-const BEARER_TOKEN_REFRESH_SKEW_MS = 5_000;
+const BEARER_TOKEN_REFRESH_SKEW_MS = 60_000;
 
 interface CachedBearerToken {
   readonly instance: DesktopBackendPool.DesktopBackendInstance;
@@ -76,7 +77,7 @@ export class DesktopLocalEnvironmentAuth extends Context.Service<
   DesktopLocalEnvironmentAuth,
   {
     readonly getBearerToken: (
-      environmentId?: string,
+      request?: LocalEnvironmentBearerTokenRequest,
     ) => Effect.Effect<string, DesktopLocalEnvironmentAuthError>;
   }
 >()("@t3tools/desktop/backend/DesktopLocalEnvironmentAuth") {}
@@ -98,9 +99,9 @@ export const make = Effect.gen(function* () {
   };
 
   const getBearerToken = Effect.fn("desktop.localEnvironmentAuth.getBearerToken")(function* (
-    environmentId?: string,
+    request?: LocalEnvironmentBearerTokenRequest,
   ) {
-    const backendId = environmentId ?? PRIMARY_LOCAL_ENVIRONMENT_ID;
+    const backendId = request?.environmentId ?? PRIMARY_LOCAL_ENVIRONMENT_ID;
     const mutex = getMutex(backendId);
     const readyInstance = Effect.gen(function* () {
       const instances = yield* pool.list;
@@ -184,26 +185,37 @@ export const make = Effect.gen(function* () {
     });
 
     return yield* mutex.withPermits(1)(
-      readyInstance.pipe(
-        Effect.andThen(
-          exchange.pipe(
-            Effect.retry({
-              while: (error) =>
-                error._tag !== "DesktopLocalEnvironmentAuthBackendNotConfiguredError" &&
-                error._tag !== "DesktopLocalEnvironmentAuthSessionBootstrapError" &&
-                isTransientBearerBootstrapError(error),
-              schedule: Schedule.spaced(BOOTSTRAP_TRANSIENT_RETRY_INTERVAL),
-            }),
-            Effect.timeout(BOOTSTRAP_TRANSIENT_RETRY_TIMEOUT),
-            Effect.mapError((cause) =>
-              cause._tag === "DesktopLocalEnvironmentAuthBackendNotConfiguredError" ||
-              cause._tag === "DesktopLocalEnvironmentAuthSessionBootstrapError"
-                ? cause
-                : new DesktopLocalEnvironmentAuthSessionBootstrapError({ cause }),
+      Effect.gen(function* () {
+        if (request?.rejectedToken !== undefined) {
+          yield* Ref.update(tokenRef, (current) => {
+            const cached = current.get(backendId);
+            if (cached?.token !== request.rejectedToken) return current;
+            const next = new Map(current);
+            next.delete(backendId);
+            return next;
+          });
+        }
+        return yield* readyInstance.pipe(
+          Effect.andThen(
+            exchange.pipe(
+              Effect.retry({
+                while: (error) =>
+                  error._tag !== "DesktopLocalEnvironmentAuthBackendNotConfiguredError" &&
+                  error._tag !== "DesktopLocalEnvironmentAuthSessionBootstrapError" &&
+                  isTransientBearerBootstrapError(error),
+                schedule: Schedule.spaced(BOOTSTRAP_TRANSIENT_RETRY_INTERVAL),
+              }),
+              Effect.timeout(BOOTSTRAP_TRANSIENT_RETRY_TIMEOUT),
+              Effect.mapError((cause) =>
+                cause._tag === "DesktopLocalEnvironmentAuthBackendNotConfiguredError" ||
+                cause._tag === "DesktopLocalEnvironmentAuthSessionBootstrapError"
+                  ? cause
+                  : new DesktopLocalEnvironmentAuthSessionBootstrapError({ cause }),
+              ),
             ),
           ),
-        ),
-      ),
+        );
+      }),
     );
   });
 

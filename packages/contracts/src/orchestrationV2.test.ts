@@ -47,6 +47,7 @@ import {
   OrchestrationV2SubscribeThreadInput,
   OrchestrationV2ThreadHistoryPage,
   OrchestrationV2ThreadProjection,
+  OrchestrationV2ThreadLaunchWorkspaceStrategy,
   OrchestrationV2TurnItem,
   OrchestrationV2TurnItemJson,
   ProviderReplayTranscript,
@@ -224,6 +225,19 @@ describe("orchestration V2 contracts", () => {
       expect(runtime).not.toHaveProperty("output");
       expect(json).not.toHaveProperty("output");
     }
+  });
+
+  it("preserves trailing spaces in picked repository paths", () => {
+    const codec = Schema.toCodecJson(OrchestrationV2ThreadLaunchWorkspaceStrategy);
+    const decode = Schema.decodeUnknownSync(codec);
+    const encode = Schema.encodeSync(codec);
+    const strategy = {
+      type: "worktree",
+      baseRef: "main",
+      repositories: [{ path: "/shop/ui " }],
+    };
+
+    expect(encode(decode(strategy))).toEqual(strategy);
   });
 
   it("decodes thread event types from a newer server as skippable items", () => {

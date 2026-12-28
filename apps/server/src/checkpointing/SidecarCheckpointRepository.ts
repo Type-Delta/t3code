@@ -11,6 +11,7 @@ import * as NodeOS from "node:os";
 
 import { CheckpointRef } from "@t3tools/contracts/baseSchemas";
 import {
+  VcsCheckpointSizeLimitError,
   VcsProcessExitError,
   VcsUnsupportedOperationError,
   type VcsError,
@@ -55,6 +56,8 @@ export interface SidecarCaptureInput {
   readonly excludePaths?: ReadonlyArray<string>;
   readonly head?: string;
   readonly seenAt?: number;
+  /** Saves the folder whatever it adds, for a snapshot that must not be lost. */
+  readonly anySize?: true;
 }
 
 export interface SidecarCaptureMetadata {
@@ -174,6 +177,11 @@ const sidecarRef = (locator: SidecarCheckpointLocator) =>
   `refs/t3/s/${NodeCrypto.createHash("sha256")
     .update(`${locator.worktreeKey}\0${locator.snapshotId}`)
     .digest("hex")}`;
+/** Most new object data one capture may add once its scope has a saved snapshot. */
+export const CheckpointNewObjectsMaxBytes = Context.Reference<number>(
+  "t3/checkpointing/CheckpointNewObjectsMaxBytes",
+  { defaultValue: () => 256 * 1024 * 1024 },
+);
 const CHECKPOINT_PATHS_MAX_BYTES = 64 * 1024 * 1024;
 const snapshotCommitEnvironment = () => ({
   ...CheckpointRepositoryIdentity.sanitizedGitEnvironment(),
@@ -243,6 +251,11 @@ export class SidecarCheckpointRepository extends Context.Service<
     readonly copy: (
       input: SidecarCopyInput,
     ) => Effect.Effect<boolean, VcsError | PlatformError.PlatformError>;
+    /** Names a boundary `checkpointRef` with an empty snapshot; only `has` means anything for it. */
+    readonly mark: (input: {
+      readonly cwd: string;
+      readonly checkpointRef: CheckpointRef;
+    }) => Effect.Effect<void, VcsError | PlatformError.PlatformError>;
     readonly restore: (
       input: SidecarRestoreInput,
     ) => Effect.Effect<
@@ -359,6 +372,7 @@ export const make = Effect.gen(function* () {
   const serverSettings = yield* ServerSettings.ServerSettingsService;
   const hostPlatform = yield* HostProcess.Platform;
   const serviceScope = yield* Effect.scope;
+  const newObjectsMaxBytes = yield* CheckpointNewObjectsMaxBytes;
   const repositoryLocks = new Map<string, Semaphore.Semaphore>();
 
   /**
@@ -1733,6 +1747,122 @@ export const make = Effect.gen(function* () {
     },
   );
 
+  // A scope's snapshot ids differ only in their ordinal, or in naming a turn's start.
+  const snapshotScope = (snapshotId: string) =>
+    /^(?:baseline-)?(.+-)\d+$/.exec(snapshotId)?.[1] ?? snapshotId;
+
+  const scopeHasSnapshot = (cwd: string, gitDir: string, snapshotId: string) =>
+    git(
+      "SidecarCheckpointRepository.scopeHasSnapshot",
+      cwd,
+      bareGitArgs(gitDir, ["for-each-ref", "--format=%(contents:subject)", "refs/t3/s/"]),
+      { maxOutputBytes: OBJECT_LIST_MAX_BYTES, outputMode: "error" },
+    ).pipe(
+      Effect.map((result) => {
+        const scope = snapshotScope(snapshotId);
+        return result.stdout.split("\n").some((subject) => {
+          const saved = /(?:^| )snapshot=(\S+)/.exec(subject)?.[1];
+          return saved !== undefined && snapshotScope(saved) === scope;
+        });
+      }),
+    );
+
+  const measureObjects = Effect.fn("SidecarCheckpointRepository.measureObjects")(function* (
+    objectsDirectory: string,
+  ) {
+    const files: Array<{ readonly folder: string; readonly name: string }> = [];
+    let bytes = 0;
+    for (const folder of yield* fileSystem.readDirectory(objectsDirectory)) {
+      if (folder !== "pack" && !/^[0-9a-f]{2}$/.test(folder)) continue;
+      const source = path.join(objectsDirectory, folder);
+      const names = yield* fileSystem.readDirectory(source);
+      const sizes = yield* Effect.forEach(
+        names,
+        (name) => fileSystem.stat(path.join(source, name)),
+        { concurrency: 16 },
+      );
+      for (const [index, name] of names.entries()) {
+        bytes += Number(sizes[index]!.size);
+        files.push({ folder, name });
+      }
+    }
+    return { files, bytes };
+  });
+
+  const filesMatch = Effect.fnUntraced(function* (source: string, destination: string) {
+    const left = yield* fileSystem.open(source);
+    const right = yield* fileSystem.open(destination);
+    if ((yield* left.stat).size !== (yield* right.stat).size) return false;
+
+    const sourceBytes = Buffer.alloc(64 * 1024);
+    const destinationBytes = Buffer.alloc(sourceBytes.length);
+    const readChunk = Effect.fnUntraced(function* (file: FileSystem.File, buffer: Buffer) {
+      let offset = 0;
+      while (offset < buffer.length) {
+        const count = yield* file.read(buffer.subarray(offset));
+        if (count === 0) break;
+        offset += count;
+      }
+      return offset;
+    });
+    while (true) {
+      const sourceCount = yield* readChunk(left, sourceBytes);
+      const destinationCount = yield* readChunk(right, destinationBytes);
+      if (
+        sourceCount !== destinationCount ||
+        !sourceBytes.subarray(0, sourceCount).equals(destinationBytes.subarray(0, destinationCount))
+      ) {
+        return false;
+      }
+      if (sourceCount < sourceBytes.length) return true;
+    }
+  });
+
+  /** Moves a capture's own objects into the store. Callers hold the repository lock. */
+  const publishObjects = Effect.fn("SidecarCheckpointRepository.publishObjects")(function* (
+    from: string,
+    to: string,
+    files: ReadonlyArray<{ readonly folder: string; readonly name: string }>,
+  ) {
+    yield* Effect.forEach(
+      new Set(files.map((file) => file.folder)),
+      (folder) => fileSystem.makeDirectory(path.join(to, folder), { recursive: true }),
+      { discard: true },
+    );
+    const move = (selected: typeof files) =>
+      Effect.forEach(
+        selected,
+        ({ folder, name }) => {
+          const source = path.join(from, folder, name);
+          const destination = path.join(to, folder, name);
+          return fileSystem.rename(source, destination).pipe(
+            Effect.catch((cause) =>
+              Effect.gen(function* () {
+                if (
+                  !PlatformError.isPlatformError(cause) ||
+                  (cause.reason._tag !== "AlreadyExists" &&
+                    cause.reason._tag !== "PermissionDenied")
+                ) {
+                  return yield* cause;
+                }
+                const identical = yield* filesMatch(source, destination).pipe(
+                  Effect.scoped,
+                  Effect.orElseSucceed(() => false),
+                );
+                if (!identical) return yield* cause;
+                yield* fileSystem.chmod(source, 0o600).pipe(Effect.ignore);
+                yield* fileSystem.remove(source).pipe(Effect.ignore);
+              }),
+            ),
+          );
+        },
+        { concurrency: 16, discard: true },
+      );
+    // Git finds a pack through its index, so that goes last.
+    yield* move(files.filter(({ name }) => !name.endsWith(".idx")));
+    yield* move(files.filter(({ name }) => name.endsWith(".idx")));
+  });
+
   const capture: SidecarCheckpointRepository["Service"]["capture"] = Effect.fn(
     "SidecarCheckpointRepository.capture",
   )(function* (input) {
@@ -1805,7 +1935,26 @@ export const make = Effect.gen(function* () {
         const indexPath = path.join(indexDirectory, "index");
         const indexKeyPath = path.join(indexDirectory, "key");
         const baseEnvironment = snapshotCommitEnvironment();
-        const environment = { ...baseEnvironment, GIT_INDEX_FILE: indexPath };
+        // New objects stay out of the store until they are measured. Kept with the other temporary
+        // checkpoint data, where maintenance removes what a killed server left.
+        const temporaryDirectory = path.join(config.checkpointsDir, "tmp");
+        yield* fileSystem.makeDirectory(temporaryDirectory, { recursive: true, mode: 0o700 });
+        const newObjects = yield* fileSystem.makeTempDirectoryScoped({
+          directory: temporaryDirectory,
+          prefix: "capture-",
+        });
+        const storeObjects = path.join(gitDir, "objects");
+        const environment = {
+          ...baseEnvironment,
+          GIT_INDEX_FILE: indexPath,
+          GIT_OBJECT_DIRECTORY: newObjects,
+          GIT_ALTERNATE_OBJECT_DIRECTORIES: OnlineObjects.alternateObjectDirectories(
+            storeObjects,
+            hostPlatform,
+          ),
+        };
+        let storedIndexKey = "";
+        let indexHasUnpublishedObjects = false;
         // Blobs depend on line-ending attributes and the sidecar's core settings.
         // When either changes, unchanged files must be hashed again.
         const persistedIndexKey = Effect.fn("SidecarCheckpointRepository.capture.indexKey")(
@@ -1845,200 +1994,186 @@ export const make = Effect.gen(function* () {
                   ),
                 ),
               );
-          const buildTree = Effect.fn("SidecarCheckpointRepository.capture.buildTree")(
-            function* (operationSuffix: string) {
-              const [workspace, changed] = yield* Effect.all([
-                workspacePaths(input.cwd, identity.worktreeRoot),
-                git(
-                  "SidecarCheckpointRepository.capture.changedPaths",
-                  input.cwd,
-                  ["-C", identity.worktreeRoot, "ls-files", "--modified", "-z"],
-                  { maxOutputBytes: CHECKPOINT_PATHS_MAX_BYTES },
-                ),
-              ]);
-              // A tracked file that is gone is a deletion. One replaced by a folder
-              // is captured through the folder's own paths, unless the folder is a
-              // repository and so a gitlink. Neither kind can be added.
-              const removedPaths = new Set<string>();
-              yield* Effect.forEach(
-                changed.stdout.split("\0").filter(Boolean),
-                (relativePath) =>
-                  Effect.tryPromise({
-                    try: async () => {
-                      const lstatIfPresent = (target: string) =>
-                        NodeFSP.lstat(target).catch((error: NodeJS.ErrnoException) =>
-                          error.code === "ENOENT" || error.code === "ENOTDIR"
-                            ? undefined
-                            : Promise.reject(error),
-                        );
-                      const absolutePath = path.join(identity.worktreeRoot, relativePath);
-                      const info = await lstatIfPresent(absolutePath);
-                      if (
-                        info === undefined ||
-                        (info.isDirectory() &&
-                          (await lstatIfPresent(path.join(absolutePath, ".git"))) === undefined)
-                      ) {
-                        removedPaths.add(relativePath);
-                      }
-                    },
-                    catch: () =>
-                      checkpointError(
-                        "SidecarCheckpointRepository.capture.changedPaths",
-                        input.cwd,
-                        "Unable to inspect a checkpoint path.",
-                      ),
-                  }),
-                { concurrency: 16, discard: true },
-              );
-              // An uninitialized submodule is an empty folder at a tracked gitlink.
-              // Git reports it unmodified but update-index cannot add a folder
-              // without its repository, so its recorded commit is staged instead.
-              // Entries read `<mode> <oid> <stage>\t<path>`.
-              const staged = yield* git(
-                "SidecarCheckpointRepository.capture.gitlinks",
+          const buildTree = Effect.fn("SidecarCheckpointRepository.capture.buildTree")(function* (
+            operationSuffix: string,
+          ) {
+            const [workspace, changed] = yield* Effect.all([
+              workspacePaths(input.cwd, identity.worktreeRoot),
+              git(
+                "SidecarCheckpointRepository.capture.changedPaths",
                 input.cwd,
-                ["-C", identity.worktreeRoot, "ls-files", "--stage", "-z"],
+                ["-C", identity.worktreeRoot, "ls-files", "--modified", "-z"],
                 { maxOutputBytes: CHECKPOINT_PATHS_MAX_BYTES },
-              );
-              const uninitializedGitlinks = new Map<string, string>();
-              yield* Effect.forEach(
-                staged.stdout.split("\0").filter((entry) => entry.startsWith("160000 ")),
-                (entry) => {
-                  const tab = entry.indexOf("\t");
-                  const oid = entry.slice(7, entry.indexOf(" ", 7));
-                  const relativePath = entry.slice(tab + 1);
-                  if (!included(relativePath) || removedPaths.has(relativePath)) return Effect.void;
-                  const absolutePath = path.join(identity.worktreeRoot, relativePath);
-                  return Effect.tryPromise({
-                    // Only a real folder qualifies: a file or symlink in its place is
-                    // ordinary content that update-index captures itself.
-                    try: async () => {
-                      const info = await NodeFSP.lstat(absolutePath).catch(
-                        (error: NodeJS.ErrnoException) =>
-                          error.code === "ENOENT" || error.code === "ENOTDIR"
-                            ? undefined
-                            : Promise.reject(error),
+              ),
+            ]);
+            // A tracked file that is gone is a deletion. One replaced by a folder
+            // is captured through the folder's own paths, unless the folder is a
+            // repository and so a gitlink. Neither kind can be added.
+            const removedPaths = new Set<string>();
+            yield* Effect.forEach(
+              changed.stdout.split("\0").filter(Boolean),
+              (relativePath) =>
+                Effect.tryPromise({
+                  try: async () => {
+                    const lstatIfPresent = (target: string) =>
+                      NodeFSP.lstat(target).catch((error: NodeJS.ErrnoException) =>
+                        error.code === "ENOENT" || error.code === "ENOTDIR"
+                          ? undefined
+                          : Promise.reject(error),
                       );
-                      if (info === undefined || !info.isDirectory()) return;
-                      await NodeFSP.lstat(path.join(absolutePath, ".git")).then(
-                        () => undefined,
-                        (error: NodeJS.ErrnoException) => {
-                          if (error.code !== "ENOENT") throw error;
-                          uninitializedGitlinks.set(relativePath, oid);
-                        },
-                      );
-                    },
-                    catch: () =>
-                      checkpointError(
-                        "SidecarCheckpointRepository.capture.gitlinks",
-                        input.cwd,
-                        "Unable to inspect a submodule path.",
-                      ),
-                  });
-                },
-                { concurrency: 16, discard: true },
-              );
-              const paths = workspace.filter(
-                (relativePath) => included(relativePath) && !removedPaths.has(relativePath),
-              );
-              const addedPaths = paths.filter(
-                (relativePath) => !uninitializedGitlinks.has(relativePath),
-              );
-              const indexKey = yield* persistedIndexKey(paths);
-              const storedIndexKey = yield* fileSystem
-                .readFileString(indexKeyPath)
-                .pipe(Effect.orElseSucceed(() => ""));
-              if (storedIndexKey !== indexKey) {
-                yield* git(
-                  `SidecarCheckpointRepository.capture.emptyIndex.${operationSuffix}`,
-                  input.cwd,
-                  sidecarGitArgs(gitDir, identity.worktreeRoot, ["read-tree", "--empty"]),
-                  { env: environment },
-                );
-                yield* fileSystem
-                  .writeFileString(indexKeyPath, indexKey)
-                  .pipe(
-                    Effect.mapError(() =>
-                      checkpointError(
-                        "SidecarCheckpointRepository.capture",
-                        input.cwd,
-                        "Unable to record the checkpoint index key.",
-                      ),
+                    const absolutePath = path.join(identity.worktreeRoot, relativePath);
+                    const info = await lstatIfPresent(absolutePath);
+                    if (
+                      info === undefined ||
+                      (info.isDirectory() &&
+                        (await lstatIfPresent(path.join(absolutePath, ".git"))) === undefined)
+                    ) {
+                      removedPaths.add(relativePath);
+                    }
+                  },
+                  catch: () =>
+                    checkpointError(
+                      "SidecarCheckpointRepository.capture.changedPaths",
+                      input.cwd,
+                      "Unable to inspect a checkpoint path.",
                     ),
-                  );
-              } else {
-                // Drop entries the workspace no longer has, such as deleted or
-                // newly ignored files, so only current paths reach the tree.
-                const pathSet = new Set(paths);
-                const indexed = yield* git(
-                  `SidecarCheckpointRepository.capture.indexedPaths.${operationSuffix}`,
-                  input.cwd,
-                  sidecarGitArgs(gitDir, identity.worktreeRoot, ["ls-files", "-z"]),
-                  { env: environment, maxOutputBytes: CHECKPOINT_PATHS_MAX_BYTES },
-                );
-                const stalePaths = indexed.stdout
-                  .split("\0")
-                  .filter((relativePath) => relativePath.length > 0 && !pathSet.has(relativePath));
-                if (stalePaths.length > 0) {
-                  yield* git(
-                    `SidecarCheckpointRepository.capture.removeStale.${operationSuffix}`,
-                    input.cwd,
-                    sidecarGitArgs(gitDir, identity.worktreeRoot, [
-                      "update-index",
-                      "--force-remove",
-                      "-z",
-                      "--stdin",
-                    ]),
-                    { env: environment, stdin: `${stalePaths.join("\0")}\0` },
-                  );
-                }
-              }
-              // update-index skips entries whose stat is unchanged, and unlike
-              // `git add` it does not match every path against every pathspec.
-              if (addedPaths.length > 0) {
+                }),
+              { concurrency: 16, discard: true },
+            );
+            // An uninitialized submodule is an empty folder at a tracked gitlink.
+            // Git reports it unmodified but update-index cannot add a folder
+            // without its repository, so its recorded commit is staged instead.
+            // Entries read `<mode> <oid> <stage>\t<path>`.
+            const staged = yield* git(
+              "SidecarCheckpointRepository.capture.gitlinks",
+              input.cwd,
+              ["-C", identity.worktreeRoot, "ls-files", "--stage", "-z"],
+              { maxOutputBytes: CHECKPOINT_PATHS_MAX_BYTES },
+            );
+            const uninitializedGitlinks = new Map<string, string>();
+            yield* Effect.forEach(
+              staged.stdout.split("\0").filter((entry) => entry.startsWith("160000 ")),
+              (entry) => {
+                const tab = entry.indexOf("\t");
+                const oid = entry.slice(7, entry.indexOf(" ", 7));
+                const relativePath = entry.slice(tab + 1);
+                if (!included(relativePath) || removedPaths.has(relativePath)) return Effect.void;
+                const absolutePath = path.join(identity.worktreeRoot, relativePath);
+                return Effect.tryPromise({
+                  // Only a real folder qualifies: a file or symlink in its place is
+                  // ordinary content that update-index captures itself.
+                  try: async () => {
+                    const info = await NodeFSP.lstat(absolutePath).catch(
+                      (error: NodeJS.ErrnoException) =>
+                        error.code === "ENOENT" || error.code === "ENOTDIR"
+                          ? undefined
+                          : Promise.reject(error),
+                    );
+                    if (info === undefined || !info.isDirectory()) return;
+                    await NodeFSP.lstat(path.join(absolutePath, ".git")).then(
+                      () => undefined,
+                      (error: NodeJS.ErrnoException) => {
+                        if (error.code !== "ENOENT") throw error;
+                        uninitializedGitlinks.set(relativePath, oid);
+                      },
+                    );
+                  },
+                  catch: () =>
+                    checkpointError(
+                      "SidecarCheckpointRepository.capture.gitlinks",
+                      input.cwd,
+                      "Unable to inspect a submodule path.",
+                    ),
+                });
+              },
+              { concurrency: 16, discard: true },
+            );
+            const paths = workspace.filter(
+              (relativePath) => included(relativePath) && !removedPaths.has(relativePath),
+            );
+            const addedPaths = paths.filter(
+              (relativePath) => !uninitializedGitlinks.has(relativePath),
+            );
+            const indexKey = yield* persistedIndexKey(paths);
+            if (storedIndexKey !== indexKey) {
+              yield* git(
+                `SidecarCheckpointRepository.capture.emptyIndex.${operationSuffix}`,
+                input.cwd,
+                sidecarGitArgs(gitDir, identity.worktreeRoot, ["read-tree", "--empty"]),
+                { env: environment },
+              );
+              storedIndexKey = indexKey;
+            } else {
+              // Drop entries the workspace no longer has, such as deleted or
+              // newly ignored files, so only current paths reach the tree.
+              const pathSet = new Set(paths);
+              const indexed = yield* git(
+                `SidecarCheckpointRepository.capture.indexedPaths.${operationSuffix}`,
+                input.cwd,
+                sidecarGitArgs(gitDir, identity.worktreeRoot, ["ls-files", "-z"]),
+                { env: environment, maxOutputBytes: CHECKPOINT_PATHS_MAX_BYTES },
+              );
+              const stalePaths = indexed.stdout
+                .split("\0")
+                .filter((relativePath) => relativePath.length > 0 && !pathSet.has(relativePath));
+              if (stalePaths.length > 0) {
                 yield* git(
-                  `SidecarCheckpointRepository.capture.add.${operationSuffix}`,
+                  `SidecarCheckpointRepository.capture.removeStale.${operationSuffix}`,
                   input.cwd,
                   sidecarGitArgs(gitDir, identity.worktreeRoot, [
                     "update-index",
-                    "--add",
-                    "--replace",
+                    "--force-remove",
                     "-z",
                     "--stdin",
                   ]),
-                  { env: environment, stdin: `${addedPaths.join("\0")}\0` },
+                  { env: environment, stdin: `${stalePaths.join("\0")}\0` },
                 );
               }
-              if (uninitializedGitlinks.size > 0) {
-                yield* git(
-                  `SidecarCheckpointRepository.capture.addGitlinks.${operationSuffix}`,
-                  input.cwd,
-                  sidecarGitArgs(gitDir, identity.worktreeRoot, [
-                    "update-index",
-                    "--add",
-                    "-z",
-                    "--index-info",
-                  ]),
-                  {
-                    env: environment,
-                    stdin: [...uninitializedGitlinks]
-                      .map(([relativePath, oid]) => `160000 ${oid}\t${relativePath}\0`)
-                      .join(""),
-                  },
-                );
-              }
-              // update-index wrote every entry's blob; only eviction (the remote has
-              // it) or gc (which drops this index) can remove one afterwards.
-              const tree = yield* git(
-                `SidecarCheckpointRepository.capture.writeTree.${operationSuffix}`,
+            }
+            // update-index skips entries whose stat is unchanged, and unlike
+            // `git add` it does not match every path against every pathspec.
+            if (addedPaths.length > 0) {
+              yield* git(
+                `SidecarCheckpointRepository.capture.add.${operationSuffix}`,
                 input.cwd,
-                sidecarGitArgs(gitDir, identity.worktreeRoot, ["write-tree", "--missing-ok"]),
-                { env: environment, maxOutputBytes: 4_096 },
+                sidecarGitArgs(gitDir, identity.worktreeRoot, [
+                  "update-index",
+                  "--add",
+                  "--replace",
+                  "-z",
+                  "--stdin",
+                ]),
+                { env: environment, stdin: `${addedPaths.join("\0")}\0` },
               );
-              return tree.stdout.trim();
-            },
-            Effect.onError(() => removeTemporaryPath(indexDirectory, input.cwd)),
-          );
+            }
+            if (uninitializedGitlinks.size > 0) {
+              yield* git(
+                `SidecarCheckpointRepository.capture.addGitlinks.${operationSuffix}`,
+                input.cwd,
+                sidecarGitArgs(gitDir, identity.worktreeRoot, [
+                  "update-index",
+                  "--add",
+                  "-z",
+                  "--index-info",
+                ]),
+                {
+                  env: environment,
+                  stdin: [...uninitializedGitlinks]
+                    .map(([relativePath, oid]) => `160000 ${oid}\t${relativePath}\0`)
+                    .join(""),
+                },
+              );
+            }
+            // update-index wrote every entry's blob; only eviction (the remote has
+            // it) or gc (which drops this index) can remove one afterwards.
+            const tree = yield* git(
+              `SidecarCheckpointRepository.capture.writeTree.${operationSuffix}`,
+              input.cwd,
+              sidecarGitArgs(gitDir, identity.worktreeRoot, ["write-tree", "--missing-ok"]),
+              { env: environment, maxOutputBytes: 4_096 },
+            );
+            return tree.stdout.trim();
+          });
           // The project HEAD at capture lets authoredPaths tell the turn's own
           // commits from ones a pull or rebase brought in.
           const headOid =
@@ -2061,9 +2196,16 @@ export const make = Effect.gen(function* () {
               ? `${lastMove.at} ${observedMoves.filter((move) => move.at === lastMove.at).length}`
               : undefined;
           const verifyWorkspaceTree = Effect.gen(function* () {
+            // Without its key a capture interrupted before publication leaves no reusable index.
+            indexHasUnpublishedObjects = true;
+            storedIndexKey = yield* fileSystem
+              .readFileString(indexKeyPath)
+              .pipe(Effect.orElseSucceed(() => ""));
+            yield* fileSystem.remove(indexKeyPath, { force: true });
             const first = yield* buildTree("initial");
             // A second pass detects concurrent edits while reusing the index's stat data.
-            if (!first || (yield* buildTree("verification")) !== first) {
+            const second = first === "" ? "" : yield* buildTree("verification");
+            if (first === "" || second !== first) {
               return yield* checkpointError(
                 "SidecarCheckpointRepository.capture",
                 input.cwd,
@@ -2096,10 +2238,13 @@ export const make = Effect.gen(function* () {
                       sidecarGitArgs(gitDir, identity.worktreeRoot, [
                         "pack-objects",
                         "-q",
-                        path.join(gitDir, "objects", "pack", "pack"),
+                        path.join(newObjects, "pack", "pack"),
                       ]),
                       {
-                        env: projectObjectsEnvironment(identity),
+                        env: {
+                          ...projectObjectsEnvironment(identity),
+                          GIT_OBJECT_DIRECTORY: newObjects,
+                        },
                         stdin: `${missing.join("\n")}\n`,
                       },
                     );
@@ -2108,7 +2253,7 @@ export const make = Effect.gen(function* () {
                     directory: gitDir,
                     prefix: "clean-head-",
                   });
-                  const env = { ...baseEnvironment, GIT_INDEX_FILE: path.join(scratch, "index") };
+                  const env = { ...environment, GIT_INDEX_FILE: path.join(scratch, "index") };
                   if (entries.length > 0) {
                     yield* git(
                       "SidecarCheckpointRepository.captureHead.index",
@@ -2165,10 +2310,14 @@ export const make = Effect.gen(function* () {
                   if (!previous) return null;
                   const readEnv = {
                     ...baseEnvironment,
-                    GIT_ALTERNATE_OBJECT_DIRECTORIES: OnlineObjects.alternateObjectDirectories(
-                      path.join(identity.commonDir, "objects"),
-                      hostPlatform,
-                    ),
+                    GIT_OBJECT_DIRECTORY: newObjects,
+                    GIT_ALTERNATE_OBJECT_DIRECTORIES: [
+                      OnlineObjects.alternateObjectDirectories(storeObjects, hostPlatform),
+                      OnlineObjects.alternateObjectDirectories(
+                        path.join(identity.commonDir, "objects"),
+                        hostPlatform,
+                      ),
+                    ].join(hostPlatform === "win32" ? ";" : ":"),
                   };
                   const run = (args: ReadonlyArray<string>, stdin?: string) =>
                     git(
@@ -2261,11 +2410,11 @@ export const make = Effect.gen(function* () {
                     input.cwd,
                     gitDir,
                     [...destinationBlobs],
-                    baseEnvironment,
+                    environment,
                   );
                   if (missing.length > 0) {
                     yield* run(
-                      ["pack-objects", "-q", path.join(gitDir, "objects", "pack", "pack")],
+                      ["pack-objects", "-q", path.join(newObjects, "pack", "pack")],
                       `${missing.join("\n")}\n`,
                     );
                   }
@@ -2281,7 +2430,7 @@ export const make = Effect.gen(function* () {
                       `t3 checkpoint turn start head=${landedOn} from=${commit}`,
                     ]),
                     {
-                      env: { ...readEnv, GIT_COMMITTER_DATE: `@${observedAt} +0000` },
+                      env: { ...startEnv, GIT_COMMITTER_DATE: `@${observedAt} +0000` },
                       maxOutputBytes: 4096,
                     },
                   );
@@ -2306,14 +2455,14 @@ export const make = Effect.gen(function* () {
                 headOid === "" ? "" : ` head=${headOid}`
               }${input.seenAt === undefined ? "" : ` observed=${input.seenAt}`}${headMark === undefined ? "" : `\n\nT3-Head-Moved-At: ${headMark}`}`,
             ]),
-            { env: baseEnvironment, maxOutputBytes: 4_096 },
+            { env: environment, maxOutputBytes: 4_096 },
           );
           const commitOid = commit.stdout.trim();
           const verificationTree = yield* git(
             "SidecarCheckpointRepository.capture.verify",
             input.cwd,
             sidecarGitArgs(gitDir, identity.worktreeRoot, ["rev-parse", `${commitOid}^{tree}`]),
-            { maxOutputBytes: 4_096 },
+            { env: environment, maxOutputBytes: 4_096 },
           );
           if (!commitOid || verificationTree.stdout.trim() !== treeOid) {
             return yield* checkpointError(
@@ -2321,6 +2470,26 @@ export const make = Effect.gen(function* () {
               input.cwd,
               "Sidecar checkpoint verification failed.",
             );
+          }
+          const added = yield* measureObjects(newObjects);
+          if (
+            input.anySize !== true &&
+            added.bytes > newObjectsMaxBytes &&
+            // A scope's first snapshot records the folder as it is, so a large but stable file
+            // costs one copy instead of disabling checkpoints.
+            (yield* scopeHasSnapshot(input.cwd, gitDir, locator.snapshotId))
+          ) {
+            return yield* new VcsCheckpointSizeLimitError({
+              operation: "SidecarCheckpointRepository.capture",
+              cwd: input.cwd,
+              limit: newObjectsMaxBytes,
+              observed: added.bytes,
+            });
+          }
+          yield* publishObjects(newObjects, storeObjects, added.files);
+          if (input.head === undefined) {
+            yield* fileSystem.writeFileString(indexKeyPath, storedIndexKey);
+            indexHasUnpublishedObjects = false;
           }
           const publish = yield* git(
             "SidecarCheckpointRepository.capture.publish",
@@ -2340,8 +2509,39 @@ export const make = Effect.gen(function* () {
             );
           }
           yield* Effect.forkIn(maintainRepository(identity, input.cwd, false), serviceScope);
-        });
+        }).pipe(
+          Effect.onError(() =>
+            indexHasUnpublishedObjects
+              ? removeTemporaryPath(indexDirectory, input.cwd)
+              : Effect.void,
+          ),
+        );
         yield* captureSnapshot;
+      }).pipe(Effect.scoped),
+    );
+  });
+
+  const mark: SidecarCheckpointRepository["Service"]["mark"] = Effect.fn(
+    "SidecarCheckpointRepository.mark",
+  )(function* (input) {
+    const operation = "SidecarCheckpointRepository.mark";
+    const identity = yield* identities.resolve(input.cwd);
+    const locator = yield* locatorForIdentity(operation, input.cwd, input.checkpointRef, identity);
+    const gitDir = repositoryDirectory(identity.repositoryKey);
+    if (!(yield* fileSystem.exists(gitDir))) return;
+    const run = (args: ReadonlyArray<string>, stdin?: string) =>
+      git(operation, input.cwd, bareGitArgs(gitDir, args), {
+        env: snapshotCommitEnvironment(),
+        maxOutputBytes: 4_096,
+        ...(stdin === undefined ? {} : { stdin }),
+      }).pipe(Effect.map((result) => result.stdout.trim()));
+    yield* withRepositoryLock(
+      identity.repositoryKey,
+      Effect.gen(function* () {
+        const emptyTree = yield* run(["mktree"], "");
+        // No `snapshot=`, so a mark never counts as a saved snapshot. Retention dates it from now.
+        const commit = yield* run(["commit-tree", emptyTree, "-m", "t3 checkpoint mark"]);
+        yield* run(["update-ref", sidecarRef(locator), commit]);
       }),
     );
   });
@@ -3515,6 +3715,7 @@ export const make = Effect.gen(function* () {
     capture,
     captureWithMetadata,
     has,
+    mark,
     copy,
     restore,
     prepareRestore,

@@ -12,6 +12,11 @@ type Options = {
   distance: number;
   /** The handle is `touch-none`: the browser never scrolls with a finger that starts there. */
   touchNone?: boolean;
+  /**
+   * Start only on a second move in a row past `distance`. In macOS fullscreen on a second display,
+   * Electron follows a press near the top edge with one move far from the pointer (electron#55100).
+   */
+  ignoreLoneMove?: boolean;
   onAttach: (sensor: SidebarPointerSensor) => void;
   onFinish: (started: boolean) => void;
   /** Return true when the move is handled by an external drag destination. */
@@ -42,6 +47,7 @@ export class SidebarPointerSensor {
   autoScrollEnabled = true;
   private phase: "pending" | "dragging" | "finished" = "pending";
   private movesPastSlop = 0;
+  private movesPastDistance = 0;
   private readonly pointer: PointerEvent;
   private readonly document: Document;
   private readonly window: Window;
@@ -56,7 +62,11 @@ export class SidebarPointerSensor {
       target !== null && typeof (target as Element).setPointerCapture === "function"
         ? (target as Element)
         : null;
-    this.captureTarget?.setPointerCapture(this.pointer.pointerId);
+    try {
+      this.captureTarget?.setPointerCapture(this.pointer.pointerId);
+    } catch {
+      // The browser throws when the pointer is already gone; the listeners below still end the drag.
+    }
     this.document.addEventListener("pointermove", this.move, { passive: false, capture: true });
     this.document.addEventListener("pointerup", this.end, { capture: true });
     this.document.addEventListener("pointercancel", this.pointerCancel, { capture: true });
@@ -82,7 +92,9 @@ export class SidebarPointerSensor {
     this.document.removeEventListener("click", this.suppressClick, { capture: true });
     this.document.removeEventListener("pointerdown", this.clearClickSuppression, { capture: true });
   };
-  private suppressClick = (event: Event) => {
+  private suppressClick = (event: MouseEvent) => {
+    // Keyboard and assistive clicks have no click count; only the gesture's own click is dropped.
+    if (event.detail === 0) return;
     event.stopPropagation();
     this.clearClickSuppression();
   };
@@ -104,10 +116,12 @@ export class SidebarPointerSensor {
         y: event.clientY - this.pointer.clientY,
       };
       const distance = Math.hypot(offset.x, offset.y);
+      this.movesPastDistance =
+        distance > this.props.options.distance ? this.movesPastDistance + 1 : 0;
       const starts =
         this.pointer.pointerType === "touch" && !this.props.options.touchNone
           ? distance > TOUCH_SLOP && ++this.movesPastSlop > TOUCH_MOVES_BEFORE_DRAG
-          : distance > this.props.options.distance;
+          : this.movesPastDistance > (this.props.options.ignoreLoneMove ? 1 : 0);
       if (!starts) {
         this.props.onPending(
           this.props.active,

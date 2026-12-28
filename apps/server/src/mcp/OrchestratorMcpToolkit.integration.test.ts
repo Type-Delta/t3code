@@ -19,7 +19,6 @@ import {
   OrchestratorMcpCreateThreadsResult,
   OrchestratorMcpTaskCancelResult,
   OrchestratorMcpThreadListResult,
-  OrchestratorMcpThreadReadResult,
   OrchestratorMcpThreadWaitResult,
 } from "@t3tools/contracts/orchestratorMcp";
 import type { Project } from "@t3tools/contracts/project";
@@ -56,6 +55,7 @@ import {
   OrchestratorMcpDelegateTaskResult,
   OrchestratorMcpThreadInterruptResult,
   OrchestratorMcpThreadSendResult,
+  OrchestratorMcpThreadReadPage,
 } from "@t3tools/contracts/orchestratorMcp";
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type { ServerProvider } from "@t3tools/contracts/server";
@@ -110,7 +110,6 @@ const createdThreadPrompt = "Complete the newly created ordinary thread.";
 const decodeCreateThreadsResult = Schema.decodeUnknownEffect(OrchestratorMcpCreateThreadsResult);
 const decodeTaskCancelResult = Schema.decodeUnknownEffect(OrchestratorMcpTaskCancelResult);
 const decodeThreadListResult = Schema.decodeUnknownEffect(OrchestratorMcpThreadListResult);
-const decodeThreadReadResult = Schema.decodeUnknownEffect(OrchestratorMcpThreadReadResult);
 const decodeThreadWaitResult = Schema.decodeUnknownEffect(OrchestratorMcpThreadWaitResult);
 const decodeThreadUpdateResult = Schema.decodeUnknownEffect(ThreadMetadataMcpUpdateResult);
 const claudeSelection = {
@@ -147,7 +146,7 @@ const queuedFollowupPrompt = "Complete the queued follow-up and return the final
 const queuedFollowupResult = "Queued delegated follow-up completed.";
 const longFollowupResult = "Long delegated follow-up line. ".repeat(1_500);
 
-const decodeThreadRead = Schema.decodeUnknownEffect(OrchestratorMcpThreadReadResult);
+const decodeThreadRead = Schema.decodeUnknownEffect(OrchestratorMcpThreadReadPage);
 const decodeDelegateTaskResult = Schema.decodeUnknownEffect(OrchestratorMcpDelegateTaskResult);
 const decodeThreadInterruptResult = Schema.decodeUnknownEffect(
   OrchestratorMcpThreadInterruptResult,
@@ -1113,7 +1112,7 @@ describe("orchestrator MCP toolkit", () => {
                 limit: 1,
               },
             );
-            const childPromptRead = yield* decodeThreadReadResult(
+            const childPromptRead = yield* decodeThreadRead(
               childPromptReadCall.structuredContent,
             ).pipe(Effect.orDie);
             expect(childPromptRead.items.map((item) => item.type)).toEqual(["user_message"]);
@@ -1132,7 +1131,7 @@ describe("orchestrator MCP toolkit", () => {
               limit: 1,
               maxCharsPerItem: 1,
             });
-            const truncatedResultRead = yield* decodeThreadReadResult(
+            const truncatedResultRead = yield* decodeThreadRead(
               truncatedResultReadCall.structuredContent,
             ).pipe(Effect.orDie);
             expect(truncatedResultRead.items).toMatchObject([
@@ -1156,7 +1155,7 @@ describe("orchestrator MCP toolkit", () => {
                 maxCharsPerItem: 50_000,
               },
             );
-            const remainder = yield* decodeThreadReadResult(remainderCall.structuredContent).pipe(
+            const remainder = yield* decodeThreadRead(remainderCall.structuredContent).pipe(
               Effect.orDie,
             );
             expect(remainder.items).toHaveLength(1);
@@ -1175,14 +1174,13 @@ describe("orchestrator MCP toolkit", () => {
               afterPosition: childPromptRead.nextPosition,
               limit: 1,
             });
-            const terminalResultRead = yield* decodeThreadReadResult(
+            const terminalResultRead = yield* decodeThreadRead(
               terminalResultReadCall.structuredContent,
             ).pipe(Effect.orDie);
             expect(terminalResultRead.items).toMatchObject([
               {
                 type: "assistant_message",
                 text: "Claude completed: Complete before a parent reads this child result directly.",
-                textTruncated: false,
               },
             ]);
             const longText = "界🧪\n".repeat(20_000) + "FINAL_CONSTRAINT";
@@ -1218,7 +1216,7 @@ describe("orchestrator MCP toolkit", () => {
                 textOffset,
                 maxCharsPerItem: 50_000,
               });
-              const page: OrchestratorMcpThreadReadResult = yield* decodeThreadReadResult(
+              const page: OrchestratorMcpThreadReadPage = yield* decodeThreadRead(
                 pageCall.structuredContent,
               ).pipe(Effect.orDie);
               expect(page.items).toHaveLength(1);
@@ -2350,9 +2348,9 @@ describe("orchestrator MCP toolkit", () => {
             const metadataReadCall = yield* invoke("t3_thread_read", {
               threadId: emptyThread.threadId,
             });
-            const metadataRead = yield* decodeThreadReadResult(
-              metadataReadCall.structuredContent,
-            ).pipe(Effect.orDie);
+            const metadataRead = yield* decodeThreadRead(metadataReadCall.structuredContent).pipe(
+              Effect.orDie,
+            );
             expect(metadataRead.thread).toMatchObject({
               title: "Metadata-managed thread",
               linkedPullRequest: null,
@@ -2365,8 +2363,6 @@ describe("orchestrator MCP toolkit", () => {
               metadataList.threads.find((thread) => thread.threadId === emptyThread.threadId),
             ).toMatchObject({
               title: "Metadata-managed thread",
-              linkedPullRequest: null,
-              settled: false,
               settledAt: null,
             });
             expect(metadataRead.thread).toMatchObject({ settled: false, settledAt: null });
@@ -2380,9 +2376,9 @@ describe("orchestrator MCP toolkit", () => {
             const settledReadCall = yield* invoke("t3_thread_read", {
               threadId: emptyThread.threadId,
             });
-            const settledRead = yield* decodeThreadReadResult(
-              settledReadCall.structuredContent,
-            ).pipe(Effect.orDie);
+            const settledRead = yield* decodeThreadRead(settledReadCall.structuredContent).pipe(
+              Effect.orDie,
+            );
             expect(settledRead.thread).toMatchObject({
               settled: true,
               settledAt: "2026-01-01T00:00:00.000Z",
@@ -2395,7 +2391,6 @@ describe("orchestrator MCP toolkit", () => {
               emptyThread.threadId,
             ]);
             expect(settledList.threads[0]).toMatchObject({
-              settled: true,
               settledAt: "2026-01-01T00:00:00.000Z",
             });
             const activeListCall = yield* invoke("t3_thread_list", { settled: false, limit: 100 });
@@ -2427,15 +2422,14 @@ describe("orchestrator MCP toolkit", () => {
               emptyThread.threadId,
             ]);
             expect(snoozedList.threads[0]).toMatchObject({
-              snoozed: true,
               snoozedUntil: "2099-01-01T00:00:00.000Z",
             });
             const snoozedReadCall = yield* invoke("t3_thread_read", {
               threadId: emptyThread.threadId,
             });
-            const snoozedRead = yield* decodeThreadReadResult(
-              snoozedReadCall.structuredContent,
-            ).pipe(Effect.orDie);
+            const snoozedRead = yield* decodeThreadRead(snoozedReadCall.structuredContent).pipe(
+              Effect.orDie,
+            );
             expect(snoozedRead.thread).toMatchObject({
               snoozed: true,
               snoozedUntil: "2099-01-01T00:00:00.000Z",
@@ -2479,7 +2473,7 @@ describe("orchestrator MCP toolkit", () => {
             const otherRepositoryReadCall = yield* invoke("t3_thread_read", {
               threadId: emptyThread.threadId,
             });
-            const otherRepositoryRead = yield* decodeThreadReadResult(
+            const otherRepositoryRead = yield* decodeThreadRead(
               otherRepositoryReadCall.structuredContent,
             ).pipe(Effect.orDie);
             expect(otherRepositoryRead.thread).toMatchObject({
@@ -2494,10 +2488,11 @@ describe("orchestrator MCP toolkit", () => {
               otherRepositoryList.threads.find(
                 (thread) => thread.threadId === emptyThread.threadId,
               ),
-            ).toMatchObject({ linkedPullRequest: null, pullRequests: [otherRepositoryLink] });
+            ).toMatchObject({ pullRequests: [otherRepositoryLink] });
             expect(
-              otherRepositoryList.threads.find((thread) => thread.threadId === parentThreadId),
-            ).toMatchObject({ pullRequests: [] });
+              otherRepositoryList.threads.find((thread) => thread.threadId === parentThreadId)
+                ?.pullRequests,
+            ).toBeUndefined();
 
             const regenerateCall = yield* invoke("t3_thread_update", {
               threadId: emptyThread.threadId,
@@ -2579,9 +2574,9 @@ describe("orchestrator MCP toolkit", () => {
                 limit: 1,
               },
             );
-            const promptedRead = yield* decodeThreadReadResult(
-              promptedReadCall.structuredContent,
-            ).pipe(Effect.orDie);
+            const promptedRead = yield* decodeThreadRead(promptedReadCall.structuredContent).pipe(
+              Effect.orDie,
+            );
             expect(promptedRead.thread.status).toBe("completed");
             expect(promptedRead.thread).toMatchObject({
               createdBy: "agent",
@@ -2602,7 +2597,7 @@ describe("orchestrator MCP toolkit", () => {
               promptedReadNextCall.isError,
               JSON.stringify(promptedReadNextCall.content),
             ).not.toBe(true);
-            const promptedReadNext = yield* decodeThreadReadResult(
+            const promptedReadNext = yield* decodeThreadRead(
               promptedReadNextCall.structuredContent,
             ).pipe(Effect.orDie);
             expect(promptedReadNext.items.map((item) => item.type)).toEqual(["assistant_message"]);
@@ -2640,7 +2635,7 @@ describe("orchestrator MCP toolkit", () => {
               threadId: forkedThreadId,
             });
             expect(forkedReadCall.isError, JSON.stringify(forkedReadCall.content)).not.toBe(true);
-            const forkedRead = yield* decodeThreadReadResult(forkedReadCall.structuredContent).pipe(
+            const forkedRead = yield* decodeThreadRead(forkedReadCall.structuredContent).pipe(
               Effect.orDie,
             );
             expect(
@@ -4323,6 +4318,18 @@ describe("orchestrator MCP toolkit", () => {
           ).toMatchObject({ status: "queued", delegatedTaskId: delegated.taskId });
           expect(pendingParent.runs.some((run) => run.status === "running")).toBe(true);
 
+          const beforeProgress = threadRecordReads.length;
+          const progress = yield* invoke("t3_thread_read", {
+            threadId: delegated.childThreadId,
+            limit: 1,
+          });
+          const progressPage = yield* decodeThreadRead(progress.structuredContent);
+          expect(progressPage.items.map((item) => item.runId)).toEqual([runningFollowup.runId]);
+          expect(
+            threadRecordReads
+              .slice(beforeProgress)
+              .some(({ fields }) => fields.includes("turnItems")),
+          ).toBe(false);
           const pendingStatusCall = yield* invoke("task_status", {
             taskId: delegated.taskId,
           });
@@ -4555,7 +4562,10 @@ describe("orchestrator MCP toolkit", () => {
               textOffset: result.length,
             });
           } else {
-            expect(read.structuredContent).toEqual(parentlessRead.structuredContent);
+            const parentlessPage = yield* decodeThreadRead(parentlessRead.structuredContent);
+            expect(firstPage.items.map((item) => [item.itemId, item.text])).toEqual(
+              parentlessPage.items.map((item) => [item.itemId, item.text]),
+            );
           }
           let text = finalItem!.text ?? "";
           let nextTextOffset = finalItem?.nextTextOffset ?? null;

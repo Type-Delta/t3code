@@ -258,7 +258,7 @@ describe("shouldIncludeBranchPickerItem", () => {
         isDraftHeroState: false,
         persistInActiveThreads: true,
         hasActiveProject: true,
-        isGitRepo: false,
+        workspaceModesOffered: false,
         showEnvironmentIndicator: false,
         hasSubagentRuns: true,
       }),

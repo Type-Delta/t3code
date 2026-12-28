@@ -1,13 +1,18 @@
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { type ComponentProps } from "react";
 import { expect, it, vi } from "vite-plus/test";
-import { userEvent } from "vite-plus/test/browser";
+import { page, userEvent } from "vite-plus/test/browser";
 import "~/index.css";
 
 import { act, render } from "../../../test/render";
 import { ProviderModelsSection } from "./ProviderModelsSection";
 
 vi.mock("../chat/GlobalVoiceInputIndicator", () => ({ GlobalVoiceInputIndicator: () => null }));
+
+vi.mock(import("../../localApi"), async (original) => ({
+  ...(await original()),
+  ensureLocalApi: (() => ({ dialogs: { confirm: async () => true } })) as never,
+}));
 
 function section(props: Partial<ComponentProps<typeof ProviderModelsSection>>) {
   return (
@@ -26,7 +31,7 @@ function section(props: Partial<ComponentProps<typeof ProviderModelsSection>>) {
       onFavoriteModelsChange={() => {}}
       onToggleFavorite={() => {}}
       onModelOrderChange={() => {}}
-      onModelOverridesChange={() => {}}
+      onModelOverridesChange={async () => true}
       {...props}
     />
   );
@@ -52,14 +57,41 @@ it("allows metadata edits for every visible model but removes only user-added mo
       customModels: [custom],
     }),
   );
+  await userEvent.click(screen.getByRole("button", { name: "More actions for Built In" }));
   await expect
-    .element(screen.getByRole("button", { name: "Edit Built In metadata" }))
+    .element(page.getByRole("menuitem", { name: "Edit limits and metadata" }))
     .toBeVisible();
-  await expect.element(screen.getByRole("button", { name: "Edit Custom metadata" })).toBeVisible();
-  await expect.element(screen.getByRole("button", { name: "Remove custom" })).toBeVisible();
+  await expect.element(page.getByRole("menuitem", { name: "Remove" })).not.toBeInTheDocument();
+  await userEvent.keyboard("{Escape}");
+
+  await userEvent.click(screen.getByRole("button", { name: "More actions for Custom" }));
   await expect
-    .element(screen.getByRole("button", { name: "Remove built-in" }))
-    .not.toBeInTheDocument();
+    .element(page.getByRole("menuitem", { name: "Edit limits and metadata" }))
+    .toBeVisible();
+  await expect.element(page.getByRole("menuitem", { name: "Remove" })).toBeVisible();
+});
+
+it("saves custom model removal without issuing a stale metadata update", async () => {
+  const custom = { slug: "custom", name: "Custom", capabilities: null };
+  const onChange = vi.fn(async () => true);
+  const onModelOverridesChange = vi.fn(async () => true);
+  await using screen = await render(
+    section({
+      models: [{ ...custom, isCustom: true }],
+      customModels: [custom],
+      canWritePreferences: false,
+      modelOverrides: {
+        custom: { displayName: "Custom" },
+        retained: { contextWindowTokens: 200_000 },
+      },
+      onChange,
+      onModelOverridesChange,
+    }),
+  );
+  await screen.getByRole("button", { name: "More actions for Custom" }).click();
+  await page.getByRole("menuitem", { name: "Remove" }).click();
+  await vi.waitFor(() => expect(onChange).toHaveBeenCalledWith([]));
+  expect(onModelOverridesChange).not.toHaveBeenCalled();
 });
 
 it("keeps custom model drafts until they save, so a failed save can be retried", async () => {
@@ -94,8 +126,10 @@ it("keeps custom model drafts until they save, so a failed save can be retried",
   await act(() => saves[2]!(true));
   await expect.element(add).toBeEnabled();
 
-  await userEvent.click(screen.getByRole("button", { name: "Edit kept-model", exact: true }));
+  await userEvent.click(screen.getByRole("button", { name: "More actions for kept-model" }));
+  await userEvent.click(page.getByRole("menuitem", { name: "Edit name and options" }));
   const displayName = screen.getByRole("textbox", { name: "Display name", exact: true });
+  await expect.element(displayName).toHaveFocus();
   await userEvent.fill(displayName, "Renamed");
   await userEvent.click(screen.getByRole("button", { name: "Save", exact: true }));
   await act(() => saves[3]!(false));
@@ -112,7 +146,7 @@ it("names the custom model field and links its error for screen readers", async 
   await expect.element(input).not.toHaveAttribute("aria-invalid", "true");
 
   await userEvent.type(input, "{Enter}");
-  await expect.element(screen.getByRole("alert")).toHaveTextContent("Enter a model slug.");
+  await expect.element(screen.getByRole("alert")).toHaveTextContent("Enter a model ID.");
   await expect.element(input).toHaveAttribute("aria-invalid", "true");
-  await expect.element(input).toHaveAccessibleDescription("Enter a model slug.");
+  await expect.element(input).toHaveAccessibleDescription("Enter a model ID.");
 });

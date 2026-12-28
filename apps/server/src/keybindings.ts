@@ -109,18 +109,22 @@ function defaultKeybinding(command: KeybindingRule["command"], key: string): Key
 const LATE_DEFAULT_KEYBINDINGS: ReadonlyArray<{
   readonly id: string;
   readonly match: KeybindingRule;
+  /** Skips commands with any saved rule besides `match`, since the user changed those. */
+  readonly onlyStock?: true;
   readonly add?: KeybindingRule;
   readonly replaceWith?: KeybindingRule;
 }> = [
   {
-    id: "thread.next:ctrl+tab",
+    id: "thread.recent.next:browser-ctrl+tab",
     match: { key: "ctrl+tab", command: "thread.recent.next", when: "isDesktop" },
-    replaceWith: { key: "ctrl+tab", command: "thread.next", when: "isDesktop" },
+    onlyStock: true,
+    replaceWith: defaultKeybinding("thread.recent.next", "ctrl+tab"),
   },
   {
-    id: "thread.previous:ctrl+shift+tab",
+    id: "thread.recent.previous:browser-ctrl+shift+tab",
     match: { key: "ctrl+shift+tab", command: "thread.recent.previous", when: "isDesktop" },
-    replaceWith: { key: "ctrl+shift+tab", command: "thread.previous", when: "isDesktop" },
+    onlyStock: true,
+    replaceWith: defaultKeybinding("thread.recent.previous", "ctrl+shift+tab"),
   },
   {
     id: "composer.sendBackground:mod+enter",
@@ -513,16 +517,16 @@ const make = Effect.gen(function* () {
     return configState;
   });
 
-  const revalidateAndEmit = upsertSemaphore.withPermits(1)(
-    Effect.gen(function* () {
-      const previousState = yield* Ref.get(lastEmittedStateRef);
-      const configState = yield* reloadConfigState;
-      if (!(previousState && isSameKeybindingsConfigState(previousState, configState))) {
-        yield* emitChange(configState);
-      }
-      return configState;
-    }),
-  );
+  const reloadAndEmitIfChanged = Effect.gen(function* () {
+    const previousState = yield* Ref.get(lastEmittedStateRef);
+    const configState = yield* reloadConfigState;
+    if (!(previousState && isSameKeybindingsConfigState(previousState, configState))) {
+      yield* emitChange(configState);
+    }
+    return configState;
+  });
+
+  const revalidateAndEmit = upsertSemaphore.withPermits(1)(reloadAndEmitIfChanged);
 
   const syncDefaultKeybindingsOnStartup = upsertSemaphore.withPermits(1)(
     Effect.gen(function* () {
@@ -552,7 +556,6 @@ const make = Effect.gen(function* () {
             issues: runtimeConfig.issues,
           },
         );
-        yield* Cache.invalidate(resolvedConfigCache, resolvedConfigCacheKey);
         return;
       }
       const customConfig = runtimeConfig.keybindings;
@@ -568,8 +571,12 @@ const make = Effect.gen(function* () {
         if (existingCommands.has(defaultRule.command)) {
           continue;
         }
-        const conflictingEntry = customConfig.find((entry) =>
-          hasSameShortcutContext(entry, defaultRule),
+        const conflictingEntry = customConfig.find(
+          (entry) =>
+            hasSameShortcutContext(entry, defaultRule) ||
+            ((defaultRule.command === "thread.recent.next" ||
+              defaultRule.command === "thread.recent.previous") &&
+              keybindingShortcutContext(entry)?.split("\u0000", 1)[0] === defaultRule.key),
         );
         if (conflictingEntry) {
           shortcutConflictWarnings.push({
@@ -582,8 +589,19 @@ const make = Effect.gen(function* () {
         }
         missingDefaults.push(defaultRule);
       }
-      const matchedDefaults = pendingLateDefaults.filter(({ match }) =>
-        customConfig.some((entry) => isSameKeybindingRule(entry, match)),
+      const matchedDefaults = pendingLateDefaults.filter(
+        ({ match, onlyStock, replaceWith }) =>
+          customConfig.some((entry) => isSameKeybindingRule(entry, match)) &&
+          !(
+            onlyStock &&
+            customConfig.some(
+              (entry) =>
+                !isSameKeybindingRule(entry, match) &&
+                (entry.command === match.command ||
+                  (replaceWith !== undefined &&
+                    keybindingShortcutContext(entry)?.split("\u0000", 1)[0] === replaceWith.key)),
+            )
+          ),
       );
       for (const { add } of matchedDefaults) {
         if (
@@ -643,6 +661,7 @@ const make = Effect.gen(function* () {
             runtimeConfig.entries[index],
         );
         yield* writeConfigAtomically([...defaultsToAppend, ...updatedConfig]);
+        yield* reloadAndEmitIfChanged;
       }
       const settledLateDefaults = pendingLateDefaults.filter(
         (late) => !late.add || !skippedDefaults.includes(late.add),
@@ -653,7 +672,6 @@ const make = Effect.gen(function* () {
           ...settledLateDefaults.map((late) => late.id),
         ]);
       }
-      yield* Cache.invalidate(resolvedConfigCache, resolvedConfigCacheKey);
     }),
   );
 
@@ -780,10 +798,13 @@ const make = Effect.gen(function* () {
 
     const startup = Effect.gen(function* () {
       yield* startWatcher;
-      yield* syncDefaultKeybindingsOnStartup;
-      yield* Cache.invalidate(resolvedConfigCache, resolvedConfigCacheKey);
-      const initialState = yield* loadConfigStateFromCacheOrDisk;
+      const initialState = yield* reloadConfigState;
       yield* Ref.set(lastEmittedStateRef, initialState);
+      // Its synced file writes can take tens of milliseconds; clients get what it adds as a change.
+      yield* syncDefaultKeybindingsOnStartup.pipe(
+        Effect.ignoreCause({ log: true }),
+        Effect.forkIn(watcherScope),
+      );
     });
 
     const startupExit = yield* Effect.exit(startup);

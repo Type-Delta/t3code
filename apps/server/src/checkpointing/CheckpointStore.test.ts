@@ -6,7 +6,7 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { it } from "@effect/vitest";
 import { CheckpointRef, ThreadId } from "@t3tools/contracts/baseSchemas";
-import type { VcsError } from "@t3tools/contracts/vcs";
+import { VcsProcessExitError, type VcsError } from "@t3tools/contracts/vcs";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -1378,6 +1378,143 @@ it.layer(layerTest)("CheckpointStore.layer", (it) => {
       }),
     );
 
+    it.effect("refuses a capture over the new-data limit and leaves nothing of it behind", () =>
+      Effect.gen(function* () {
+        const tmp = yield* makeTmpDir("checkpoint-sidecar-size-limit-");
+        yield* initRepoWithCommit(tmp);
+        const realProcess = yield* VcsProcess.VcsProcess;
+        const config = yield* ServerConfig.ServerConfig;
+        const large = NodePath.join(tmp, "large.bin");
+        const store = NodePath.join(
+          config.checkpointsDir,
+          "repositories",
+          `${(yield* makeSidecarRef(tmp, "any")).split(":")[2]!.split(".")[0]}.git`,
+        );
+        const stored = (folder: string) =>
+          Effect.promise(() => NodeFSP.readdir(folder, { recursive: true }).catch(() => []));
+        const indexes = NodePath.join(store, "t3-indexes");
+        const reusableWhileUnsaved: boolean[] = [];
+        let failCommit = false;
+        const sidecars = yield* SidecarCheckpointRepository.make.pipe(
+          Effect.provideService(SidecarCheckpointRepository.CheckpointNewObjectsMaxBytes, 50_000),
+          Effect.provideService(
+            VcsProcess.VcsProcess,
+            VcsProcess.VcsProcess.of({
+              run: (input) =>
+                input.operation === "SidecarCheckpointRepository.capture.commitTree"
+                  ? Effect.gen(function* () {
+                      reusableWhileUnsaved.push(
+                        (yield* stored(indexes)).some((file) => file.endsWith("key")),
+                      );
+                      if (failCommit) {
+                        return yield* new VcsProcessExitError({
+                          operation: input.operation,
+                          command: input.command,
+                          cwd: input.cwd,
+                          exitCode: 1,
+                          detail: "Injected commit-tree failure",
+                        });
+                      }
+                      return yield* realProcess.run(input);
+                    })
+                  : realProcess.run(input),
+            }),
+          ),
+        );
+        const change = Effect.promise(() =>
+          NodeFSP.writeFile(large, crypto.getRandomValues(new Uint8Array(60_000))),
+        );
+        const capture = Effect.fnUntraced(function* (
+          snapshotId: string,
+          options?: {
+            readonly anySize?: true;
+            readonly head?: string;
+            readonly previousCheckpointRef?: CheckpointRef;
+          },
+        ) {
+          const checkpointRef = yield* makeSidecarRef(tmp, snapshotId);
+          const result = yield* Effect.result(
+            sidecars.capture({ cwd: tmp, checkpointRef, ...options }),
+          );
+          expect(yield* sidecars.has({ cwd: tmp, checkpointRef })).toBe(result._tag === "Success");
+          return result._tag === "Success" ? "saved" : result.failure._tag;
+        });
+
+        // The first snapshot of a scope is saved at any size, and an unchanged file adds nothing.
+        yield* change;
+        expect(yield* capture("scope-a-0")).toBe("saved");
+        expect(yield* capture("scope-a-1")).toBe("saved");
+
+        yield* change;
+        const before = yield* stored(NodePath.join(store, "objects"));
+        expect(yield* capture("scope-a-2")).toBe("VcsCheckpointSizeLimitError");
+        expect(yield* capture("baseline-scope-a-2")).toBe("VcsCheckpointSizeLimitError");
+        expect((yield* stored(NodePath.join(store, "objects"))).toSorted()).toEqual(
+          before.toSorted(),
+        );
+
+        // Clean-HEAD captures stage missing committed blobs in the same bounded object set.
+        yield* git(tmp, ["add", "large.bin"]);
+        yield* git(tmp, ["commit", "-m", "large clean head"]);
+        const cleanHead = (yield* git(tmp, ["rev-parse", "HEAD"])).trim();
+        expect(yield* capture("scope-a-3", { head: cleanHead })).toBe(
+          "VcsCheckpointSizeLimitError",
+        );
+
+        // A mark is no snapshot, so it leaves another scope's first one exempt.
+        const markRef = yield* makeSidecarRef(tmp, "refused-start-scope-b-1");
+        yield* sidecars.mark({ cwd: tmp, checkpointRef: markRef });
+        expect(yield* sidecars.has({ cwd: tmp, checkpointRef: markRef })).toBe(true);
+        expect(yield* capture("scope-b-1")).toBe("saved");
+
+        yield* change;
+        const kept = yield* Effect.promise(() => NodeFSP.readFile(large));
+        failCommit = true;
+        expect(yield* capture("pre-rewind-scope-a-0", { anySize: true })).toBe(
+          "VcsProcessExitError",
+        );
+        expect(yield* stored(indexes)).toEqual([]);
+        failCommit = false;
+        expect(yield* capture("pre-rewind-scope-a-0", { anySize: true })).toBe("saved");
+        yield* change;
+        expect(
+          yield* sidecars.restore({
+            cwd: tmp,
+            checkpointRef: yield* makeSidecarRef(tmp, "pre-rewind-scope-a-0"),
+          }),
+        ).toBe(true);
+        expect(yield* Effect.promise(() => NodeFSP.readFile(large))).toEqual(kept);
+        // A killed server would leave this index naming objects it never saved.
+        expect(reusableWhileUnsaved).not.toContain(true);
+      }),
+    );
+
+    it.effect("counts a branch switch's staged destination blob only once", () =>
+      Effect.gen(function* () {
+        const tmp = yield* makeTmpDir("checkpoint-sidecar-branch-size-");
+        yield* initRepoWithCommit(tmp);
+        yield* git(tmp, ["checkout", "-b", "destination"]);
+        yield* Effect.promise(() =>
+          NodeFSP.writeFile(
+            NodePath.join(tmp, "payload.bin"),
+            crypto.getRandomValues(new Uint8Array(32_000)),
+          ),
+        );
+        yield* git(tmp, ["add", "payload.bin"]);
+        yield* git(tmp, ["commit", "-m", "add destination payload"]);
+        yield* git(tmp, ["checkout", "-b", "source", "HEAD~1"]);
+        const sidecars = yield* SidecarCheckpointRepository.make.pipe(
+          Effect.provideService(SidecarCheckpointRepository.CheckpointNewObjectsMaxBytes, 50_000),
+        );
+        const previousCheckpointRef = yield* makeSidecarRef(tmp, "branch-size-0");
+        yield* sidecars.capture({ cwd: tmp, checkpointRef: previousCheckpointRef });
+        yield* git(tmp, ["checkout", "destination"]);
+        const checkpointRef = yield* makeSidecarRef(tmp, "branch-size-1");
+        yield* sidecars.capture({ cwd: tmp, checkpointRef, previousCheckpointRef });
+        expect(yield* sidecars.has({ cwd: tmp, checkpointRef })).toBe(true);
+      }),
+    );
+
     it.effect("rejects a capture whose verification tree observes a workspace mutation", () =>
       Effect.gen(function* () {
         const tmp = yield* makeTmpDir("checkpoint-sidecar-verification-");
@@ -2189,6 +2326,59 @@ it.layer(layerTest)("CheckpointStore.layer", (it) => {
             toCheckpointRef,
           }),
         ).toContain("later.txt");
+      }),
+    );
+
+    it.effect("writes, copies and deletes checkpoint refs without running repository hooks", () =>
+      Effect.gen(function* () {
+        const tmp = yield* makeTmpDir();
+        const checkpointStore = yield* CheckpointStore.CheckpointStore;
+        yield* initRepoWithCommit(tmp);
+        const head = yield* git(tmp, ["rev-parse", "HEAD"]);
+        const fileSystem = yield* FileSystem.FileSystem;
+        const hookLog = NodePath.join(tmp, ".git", "hook.log");
+        const hooks = NodePath.join(tmp, ".git", "hooks");
+        const hook = NodePath.join(hooks, "reference-transaction");
+        yield* fileSystem.makeDirectory(hooks, { recursive: true });
+        yield* writeTextFile(hookLog, "");
+        yield* writeTextFile(hook, `#!/bin/sh\ncat >> '${hookLog}'\n`);
+        yield* fileSystem.chmod(hook, 0o755);
+        yield* git(tmp, ["config", "core.hooksPath", hooks]);
+        const ref = (name: string) => CheckpointRef.make(`refs/t3/test/hooks/${name}`);
+        const captured = ref("1");
+        const copy = { cwd: tmp, fromCheckpointRef: captured };
+
+        yield* checkpointStore.captureCheckpoint({ cwd: tmp, checkpointRef: captured });
+        yield* checkpointStore.markCheckpointScope({
+          cwd: tmp,
+          checkpointRef: captured,
+          markRef: ref("mark"),
+        });
+        yield* checkpointStore.captureHeadCheckpoint({ cwd: tmp, checkpointRef: ref("2"), head });
+        expect(
+          yield* checkpointStore.copyCheckpointRef({ ...copy, toCheckpointRef: ref("3") }),
+        ).toBe(true);
+        expect(
+          yield* checkpointStore.copyCheckpointRefIfUnchanged({
+            ...copy,
+            toCheckpointRef: ref("4"),
+          }),
+        ).toBe(true);
+        yield* checkpointStore.deleteCheckpointRefs({
+          cwd: tmp,
+          checkpointRefs: [captured, ref("2"), ref("mark")],
+        });
+        // An invalid name aborts the batch, so the others are deleted one by one.
+        yield* checkpointStore.deleteCheckpointRefs({
+          cwd: tmp,
+          checkpointRefs: [ref("3"), ref("4"), ref("in..valid")],
+        });
+
+        expect(yield* git(tmp, ["for-each-ref", "refs/t3/"])).toBe("");
+        expect(yield* fileSystem.readFileString(hookLog)).toBe("");
+        // The hook does run for the user's own Git commands.
+        yield* git(tmp, ["update-ref", "refs/heads/user", "HEAD"]);
+        expect(yield* fileSystem.readFileString(hookLog)).toContain("refs/heads/user");
       }),
     );
   });

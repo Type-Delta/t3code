@@ -254,7 +254,14 @@ const hasManagementTokenShape = (token: string) =>
   token.length <= MANAGEMENT_TOKEN_MAX_LENGTH && managementTokenShape.test(token);
 const asJsonRpcRequests = (body: unknown): ReadonlyArray<Record<PropertyKey, unknown>> =>
   (Array.isArray(body) ? body : [body]).filter(Predicate.isObject);
-const deniedManagementToolResponse = (request: Record<PropertyKey, unknown>, message: string) =>
+const managementMcpMethods: ReadonlySet<unknown> = new Set([
+  "initialize",
+  "notifications/initialized",
+  "ping",
+  "tools/list",
+  "tools/call",
+]);
+const deniedManagementResponse = (request: Record<PropertyKey, unknown>, message: string) =>
   HttpServerResponse.jsonUnsafe({
     jsonrpc: "2.0",
     id:
@@ -504,38 +511,41 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
       });
     }
     const authenticatedInvocation = invocation;
-    const isManagementKey = McpInvocationContext.isManagementKeyPrincipal(
-      authenticatedInvocation.principal,
-    );
-    const body = isManagementKey
-      ? yield* request.json.pipe(Effect.orElseSucceed(() => undefined))
-      : undefined;
-    const requests = asJsonRpcRequests(body);
-    const rejected = requests.find(
-      (message) =>
-        message.method === "tools/call" &&
-        Predicate.isObject(message.params) &&
-        (typeof message.params.name !== "string" ||
-          !McpInvocationContext.managementKeyCanUseTool(
-            authenticatedInvocation,
-            message.params.name,
-            message.params.arguments,
-          )),
-    );
-    if (rejected) {
-      const name =
-        Predicate.isObject(rejected.params) && typeof rejected.params.name === "string"
-          ? rejected.params.name
-          : "";
-      return deniedManagementToolResponse(
-        rejected,
-        McpInvocationContext.isManagementMcpToolAllowed(name)
-          ? "The management API key does not grant the required scope for this tool."
-          : "Management API keys cannot use this tool.",
-      );
-    }
     let requestInvocation = authenticatedInvocation;
-    if (isManagementKey) {
+    if (McpInvocationContext.isManagementKeyPrincipal(authenticatedInvocation.principal)) {
+      if (request.method === "GET") return HttpServerResponse.empty({ status: 403 });
+      const body = yield* request.json.pipe(Effect.orElseSucceed(() => undefined));
+      const requests = asJsonRpcRequests(body);
+      const rejectedMethod = requests.find((message) => !managementMcpMethods.has(message.method));
+      if (rejectedMethod) {
+        return deniedManagementResponse(
+          rejectedMethod,
+          "Management API keys cannot use this method.",
+        );
+      }
+      const rejected = requests.find(
+        (message) =>
+          message.method === "tools/call" &&
+          Predicate.isObject(message.params) &&
+          (typeof message.params.name !== "string" ||
+            !McpInvocationContext.managementKeyCanUseTool(
+              authenticatedInvocation,
+              message.params.name,
+              message.params.arguments,
+            )),
+      );
+      if (rejected) {
+        const name =
+          Predicate.isObject(rejected.params) && typeof rejected.params.name === "string"
+            ? rejected.params.name
+            : "";
+        return deniedManagementResponse(
+          rejected,
+          McpInvocationContext.isManagementMcpToolAllowed(name)
+            ? "The management API key does not grant the required scope for this tool."
+            : "Management API keys cannot use this tool.",
+        );
+      }
       const capabilities = new Set(authenticatedInvocation.capabilities ?? []);
       for (const message of requests) {
         if (message.method !== "tools/call" || !Predicate.isObject(message.params)) continue;
@@ -1190,9 +1200,18 @@ const registerDeviceScreenshot = Effect.fn("McpHttpServer.registerDeviceScreensh
           ? error.message
           : (parameterValidationMessage(error) ?? "Device screenshot failed.");
       }
-      return error._tag === "DeviceOperationError" && error.reason === "hub_rejected"
-        ? `${error.message} Call device_list to check the device state, and device_open if it needs to be reopened.`
-        : error.message;
+      if (error._tag !== "DeviceOperationError" || error.operation !== "screenshot") {
+        return error.message;
+      }
+      return [
+        error.message,
+        ...(error.reason === "hub_rejected"
+          ? [
+              "Call device_list to check the device state, and device_open if it needs to be reopened.",
+            ]
+          : []),
+        "If the device is still open, try once with the agent-device command device_open returned: screenshot <path> (after open <app>), then read the file. If that fails too, report both failures and stop.",
+      ].join(" ");
     },
   );
 });
@@ -1630,17 +1649,24 @@ const withAdvertisedSchemas = Effect.fn("McpHttpServer.withAdvertisedSchemas")(f
     ...server,
     addTool: Effect.fn("McpServer.addTool", { attributes: routineSpan })(function (options) {
       const tool = tools[options.tool.name];
-      return server.addTool(
-        tool === undefined
-          ? options
-          : {
-              ...options,
-              tool: new McpSchema.Tool({
-                ...options.tool,
-                inputSchema: advertisedJsonSchema(tool),
-              }),
-            },
-      );
+      if (tool === undefined) return server.addTool(options);
+      const enabledWhen = Context.getOrUndefined(options.annotations, McpSchema.EnabledWhen);
+      return server.addTool({
+        ...options,
+        annotations:
+          enabledWhen === McpInvocationContext.hiddenFromThreads &&
+          McpInvocationContext.isManagementMcpToolAllowed(tool.name)
+            ? Context.add(
+                options.annotations,
+                McpSchema.EnabledWhen,
+                McpInvocationContext.hiddenFromThreadsForTool(tool.name),
+              )
+            : options.annotations,
+        tool: new McpSchema.Tool({
+          ...options.tool,
+          inputSchema: advertisedJsonSchema(tool),
+        }),
+      });
     }),
   });
   return yield* registration.pipe(Effect.provideService(McpServer.McpServer, advertisingServer));

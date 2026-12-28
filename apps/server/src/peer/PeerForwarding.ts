@@ -101,9 +101,11 @@ export const remoteTarget = (scope: Scope, environmentId: EnvironmentId | undefi
 
 // Older peers reject beforePosition during parameter validation.
 const BEFORE_POSITION_REFUSAL =
-  /^Invalid parameters for tool 't3_thread_read': Unknown arguments? (?:"[^"]+", )*"beforePosition"(?:, "[^"]+")*\. Accepted arguments: /;
-const refusesBeforePosition = (failure: { readonly code: string; readonly message: string }) =>
-  failure.code === "invalid_request" && BEFORE_POSITION_REFUSAL.test(failure.message);
+  /^Invalid parameters for tool 't3_thread_read': (?:Unknown arguments? (?:"[^"]+", )*"beforePosition"(?:, "[^"]+")*\. Accepted arguments: |Expected no excess property\s+at \["beforePosition"\])/;
+export const refusesBeforePosition = (failure: {
+  readonly code: string;
+  readonly message: string;
+}) => failure.code === "invalid_request" && BEFORE_POSITION_REFUSAL.test(failure.message);
 
 /** A newest-page read, retried as the peer always served it when the peer refuses the cursor. */
 const readNewestOrRetry = Effect.fn("PeerForwarding.readNewestOrRetry")(function* <A>(
@@ -279,7 +281,7 @@ const make = Effect.gen(function* () {
       return yield* waitForThread(scope, environmentId, input);
     const first = yield* waitForThread(scope, environmentId, { ...input, timeoutMs });
     if (!("results" in first)) return first;
-    const { threadId, runId: _, targets: __, ...options } = input;
+    const { threadId, runId: _, targets, ...options } = input;
     let results = first.results;
     for (
       let remaining = timeoutMs - MAX_WAIT_TIMEOUT_MS;
@@ -289,10 +291,14 @@ const make = Effect.gen(function* () {
       const waiting = results.filter((result) => result.timedOut);
       const next = yield* waitForThread(scope, environmentId, {
         ...options,
-        targets: waiting.map((result) => ({
-          threadId: result.threadId,
-          ...(result.runId === null ? {} : { runId: result.runId }),
-        })),
+        targets: waiting.map((result) => {
+          const original = targets?.[results.indexOf(result)];
+          return {
+            ...original,
+            threadId: result.threadId,
+            ...(result.runId === null ? {} : { runId: result.runId }),
+          };
+        }),
         timeoutMs: remaining,
       });
       if (!("results" in next)) break;

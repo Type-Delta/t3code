@@ -9,7 +9,7 @@ import {
   formatRunningThreadCountStatus,
   formatTrayBackendStatus,
   summarizeRunningThreadCounts,
-} from "./DesktopTray.ts";
+} from "../window/DesktopTray.ts";
 
 describe("summarizeRunningThreadCounts", () => {
   it("sums backend counts and marks retained counts stale", () => {

@@ -375,12 +375,20 @@ export const hiddenWithoutBackgroundWait = (): boolean => {
   );
 };
 
-/** `McpSchema.EnabledWhen` for tools only a client outside a thread drives, such as the CLI. */
-export const hiddenFromThreads = (): boolean => {
+const outsideThread = (managementTool?: string): boolean => {
   const fiber = Fiber.getCurrent();
   const scope = fiber && Context.getOrUndefined(fiber.context, McpInvocationContext);
-  return scope?.thread === undefined;
+  return (
+    scope?.thread === undefined &&
+    (!isManagementKeyPrincipal(scope?.principal) ||
+      (managementTool !== undefined && managementKeyCanUseTool(scope, managementTool)))
+  );
 };
+
+/** `McpSchema.EnabledWhen` for registrations reserved for clients outside a thread. */
+export const hiddenFromThreads = (): boolean => outsideThread();
+
+export const hiddenFromThreadsForTool = (name: string) => () => outsideThread(name);
 
 /**
  * `McpSchema.EnabledWhen` for tools one environment calls on another over a link, which no agent
@@ -417,7 +425,12 @@ export const hiddenWhileFeedbackOff = (): boolean => {
 export const hiddenUnlessWorkflowEvents = (): boolean => {
   const fiber = Fiber.getCurrent();
   const scope = fiber && Context.getOrUndefined(fiber.context, McpInvocationContext);
-  return scope !== undefined && scope.thread === undefined && scope.workflows === true;
+  return (
+    scope !== undefined &&
+    scope.thread === undefined &&
+    !isManagementKeyPrincipal(scope.principal) &&
+    scope.workflows === true
+  );
 };
 
 /** `McpSchema.EnabledWhen` for tools that act on the thread's forge, hidden where it has none. */

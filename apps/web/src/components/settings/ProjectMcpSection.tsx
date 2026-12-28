@@ -1,4 +1,4 @@
-import { useAtomValue } from "@effect/atom-react";
+import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import type { McpServerProjectOverrides, NativeMcpServer } from "@t3tools/contracts/agentTools";
 import {
   AuthOrchestrationOperateScope,
@@ -9,7 +9,9 @@ import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
 import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type { ServerSettingsPatch } from "@t3tools/contracts/settings";
 import { ChevronRightIcon, PlusIcon } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { refreshToolsEnvironment } from "@t3tools/client-runtime/tools-matrix";
+import { RefreshIcon } from "../ui/refresh-icon";
+import { useContext, useState, type ReactNode } from "react";
 import { T, useGT, Var } from "gt-react";
 
 import { useEnvironmentSettings, useUpdateEnvironmentSettings } from "../../hooks/useSettings";
@@ -92,10 +94,19 @@ export function ProjectMcpSection(props: {
   environmentId: EnvironmentId;
   projectId: ProjectId;
   workspaceRoot: string;
+  providerFilter?: ProviderInstanceId | null;
+  onProviderFilterChange?: (next: ProviderInstanceId | null) => void;
 }) {
   const { environmentId, projectId } = props;
   const gt = useGT();
-  const [selectedFilter, setFilter] = useState<ProviderInstanceId | null>(null);
+  const registry = useContext(RegistryContext);
+  const [localProviderFilter, setLocalProviderFilter] = useState<ProviderInstanceId | null>(
+    props.providerFilter ?? null,
+  );
+  const selectedFilter = props.onProviderFilterChange
+    ? (props.providerFilter ?? null)
+    : localProviderFilter;
+  const setFilter = props.onProviderFilterChange ?? setLocalProviderFilter;
   const environmentServers = useEnvironmentSettings(
     environmentId,
     (settings) => settings.mcpServers,
@@ -150,7 +161,7 @@ export function ProjectMcpSection(props: {
   const filterName = entries.find((entry) => entry.instanceId === filter)?.displayName ?? filter;
 
   return (
-    <section className="space-y-2.5">
+    <section id="project-mcp-servers" className="space-y-2.5">
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-3 sm:px-4">
         <div className="min-w-0 flex-1 basis-56">
           <h2 className="text-base font-semibold text-foreground">{gt`MCP servers`}</h2>
@@ -161,13 +172,32 @@ export function ProjectMcpSection(props: {
             </T>
           </p>
         </div>
-        <div className="w-full sm:w-56">
+        <div className="flex w-full items-center gap-2 sm:w-56">
           <ProviderFilterSelect
             environmentId={environmentId}
             value={filter}
             onChange={setFilter}
             instanceIds={enabledIds}
           />
+          <Button
+            size="xs"
+            variant="ghost-muted"
+            disabled={inventory.isPending}
+            aria-busy={inventory.isPending}
+            aria-label={gt`Refresh MCP servers`}
+            onClick={() => {
+              refreshToolsEnvironment(registry, serverEnvironment, {
+                environmentId,
+                projects: new Map(),
+              });
+              inventory.refresh();
+            }}
+          >
+            <RefreshIcon refreshing={inventory.isPending} />
+            <span className="hidden sm:inline">
+              {inventory.isPending ? <T>Checking…</T> : <T>Refresh</T>}
+            </span>
+          </Button>
         </div>
         <div className="basis-full">
           <ToolsSearchInput value={query} onChange={setQuery} label={gt`Search MCP servers`} />

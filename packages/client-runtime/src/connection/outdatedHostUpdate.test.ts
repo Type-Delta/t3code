@@ -130,6 +130,76 @@ class OutdatedHostSocket {
 }
 
 describe("updateOutdatedHost", () => {
+  it.effect("directs an incompatible desktop-managed gateway to the desktop app", () =>
+    Effect.gen(function* () {
+      const current: ExecutionEnvironmentDescriptor = {
+        ...descriptor(undefined, "0.0.45"),
+        capabilities: { repositoryIdentity: true, serverSelfUpdate: "desktop-managed" },
+      };
+      const entries = yield* SubscriptionRef.make<
+        ReadonlyMap<EnvironmentId, ConnectionCatalogEntry>
+      >(
+        new Map([
+          [
+            TARGET.environmentId,
+            { target: TARGET, profile: Option.none(), enabled: false, serverUpdateRequired: true },
+          ],
+        ]),
+      );
+      const registry = EnvironmentRegistry.EnvironmentRegistry.of({
+        entries,
+      } as unknown as EnvironmentRegistry.EnvironmentRegistry["Service"]);
+      const resolver = ConnectionResolver.ConnectionResolver.of({
+        prepare: () => Effect.die(new Error("The update must bypass the protocol gate.")),
+        prepareForUpdate: () =>
+          Effect.succeed({
+            descriptor: current,
+            prepared: {
+              environmentId: TARGET.environmentId,
+              label: TARGET.label,
+              httpBaseUrl: TARGET.httpBaseUrl,
+              socketUrl: TARGET.wsBaseUrl,
+              httpAuthorization: null,
+              target: TARGET,
+            },
+          }),
+      });
+      const error = yield* updateOutdatedHost(
+        TARGET.environmentId,
+        { targetVersion: "0.0.46" },
+        () => Effect.void,
+      ).pipe(
+        Effect.provide(
+          Layer.mergeAll(
+            Layer.succeed(EnvironmentRegistry.EnvironmentRegistry, registry),
+            Layer.succeed(ConnectionResolver.ConnectionResolver, resolver),
+            Layer.succeed(
+              HttpClient.HttpClient,
+              HttpClient.make(() => Effect.die("Unexpected HTTP request")),
+            ),
+            Layer.succeed(Socket.WebSocketConstructor, () => {
+              throw new Error("Unexpected socket");
+            }),
+            Layer.succeed(
+              RelayEnvironmentDiscovery.RelayEnvironmentDiscovery,
+              RelayEnvironmentDiscovery.RelayEnvironmentDiscovery.of({
+                state: yield* SubscriptionRef.make(
+                  RelayEnvironmentDiscovery.EMPTY_RELAY_ENVIRONMENT_DISCOVERY_STATE,
+                ),
+                refresh: Effect.void,
+              }),
+            ),
+          ),
+        ),
+        Effect.flip,
+      );
+      expect(error).toMatchObject({
+        _tag: "OutdatedHostUpdateError",
+        i18nMessage: ["The desktop app that started this server updates it when it reconnects."],
+      });
+    }),
+  );
+
   it.effect("updates a protocol-1 host over a bearer-authenticated socket", () =>
     Effect.gen(function* () {
       const blocked = orchestrationProtocolCompatibilityError(descriptor(undefined, "0.0.45"));

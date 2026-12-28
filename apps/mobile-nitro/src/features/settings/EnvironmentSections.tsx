@@ -1,3 +1,4 @@
+import { providerUpdateCheckFailed } from "@t3tools/client-runtime/provider-update";
 import { useAtomValue } from "@effect/atom-react";
 import {
   canRemoveRoute,
@@ -23,7 +24,11 @@ import {
   DESKTOP_SSH_UPDATE_NOTE,
   managedUpdatesDenial,
 } from "@t3tools/client-runtime/contract-labels";
-import { serverUpdateFailureText } from "@t3tools/client-runtime/state/server";
+import {
+  refusedUpdateReason,
+  serverUpdateFailureText,
+  splitMoreInfoLink,
+} from "@t3tools/client-runtime/state/server";
 import {
   AuthEnvironmentMaintainScope,
   AuthOrchestrationReadScope,
@@ -242,12 +247,21 @@ export function ServerUpdateSection(props: {
   const updatesDenial = managedUpdatesDenial(managedPolicy, m);
   const running = state.status === "running";
   const release = check !== null && check.fromVersion === version ? check : null;
-  const canUpdate = props.outdated
-    ? true
-    : props.connected &&
-      canMaintain &&
-      capabilities !== undefined &&
-      supportsEnvironmentUpdate(capabilities);
+  // A check on an outdated server asks the host itself, so its version is current.
+  const versionIsCurrent = props.connected || (props.outdated && release !== null);
+  const desktopUpdateNote =
+    capabilities?.serverSelfUpdate === "desktop-managed" && capabilities.desktopAppUpdate !== true
+      ? m(msg("Update the desktop app on this machine."))
+      : capabilities?.serverSelfUpdate === undefined && capabilities?.desktopSshLaunch === true
+        ? m(DESKTOP_SSH_UPDATE_NOTE)
+        : undefined;
+  const canUpdate =
+    desktopUpdateNote === undefined &&
+    (props.outdated ||
+      (props.connected &&
+        canMaintain &&
+        capabilities !== undefined &&
+        supportsEnvironmentUpdate(capabilities)));
 
   const runCheck = async () => {
     if (busy !== null || running) return;
@@ -307,25 +321,36 @@ export function ServerUpdateSection(props: {
           ? m(msg("You are up to date."))
           : m(msg`Version ${{ version: release.targetVersion }} is available.`);
 
+  const refusal =
+    release?.targetVersion != null && desktopUpdateNote === undefined
+      ? refusedUpdateReason(config, release.targetVersion)
+      : null;
+  const failureMessage =
+    error ?? (state.status === "failed" ? serverUpdateFailureText(state, m) : refusal);
+  const failure = failureMessage === null ? null : splitMoreInfoLink(failureMessage);
+
   return (
     <GroupedSection title="T3 Code">
       <TextBlock
-        title={version === null ? m(msg("Update required")) : m(msg`Version ${{ version }}`)}
+        title={
+          version === null
+            ? m(msg("Update required"))
+            : versionIsCurrent
+              ? m(msg`Version ${{ version }}`)
+              : m(msg`Last known host version ${{ version }}`)
+        }
         lines={[
           managedPolicy === undefined
             ? undefined
             : m(msg`Managed by ${{ organization: managedPolicy.organization }}.`),
           updatesDenial,
           updatesDenial === undefined ? status : undefined,
-          release?.targetVersion != null &&
-          !canUpdate &&
-          updatesDenial === undefined &&
-          capabilities?.serverSelfUpdate === undefined &&
-          capabilities?.desktopSshLaunch === true
-            ? m(DESKTOP_SSH_UPDATE_NOTE)
+          release?.targetVersion != null && updatesDenial === undefined
+            ? desktopUpdateNote
             : undefined,
           notice,
-          capabilities?.serverSelfUpdate === "desktop-managed"
+          capabilities?.serverSelfUpdate === "desktop-managed" &&
+          capabilities.desktopAppUpdate === true
             ? m(msg("The desktop app on this machine closes and relaunches to update."))
             : undefined,
         ]}
@@ -337,10 +362,12 @@ export function ServerUpdateSection(props: {
           onPress={() => openUrl(supportUrl)}
         />
       )}
-      {error !== null || state.status === "failed" ? (
-        <TextBlock
-          lines={[error ?? (state.status === "failed" ? serverUpdateFailureText(state, m) : null)]}
-          tone="danger"
+      {failure === null ? null : <TextBlock lines={[failure.text]} tone="danger" />}
+      {failure?.moreInfoUrl ? (
+        <ActionRow
+          icon="safari"
+          title={m(msg("More info"))}
+          onPress={() => openUrl(failure.moreInfoUrl!)}
         />
       ) : null}
       {updatesDenial !== undefined ? null : (
@@ -353,7 +380,10 @@ export function ServerUpdateSection(props: {
           onPress={() => void runCheck()}
         />
       )}
-      {release?.targetVersion != null && canUpdate && updatesDenial === undefined ? (
+      {release?.targetVersion != null &&
+      canUpdate &&
+      refusal === null &&
+      updatesDenial === undefined ? (
         <ConfirmRow
           icon="arrow.up.circle"
           title={
@@ -467,7 +497,11 @@ export function ProvidersSection(props: { readonly environmentId: EnvironmentId 
             : provider.driver !== "acpRegistry" && isProviderCheckPending(provider)
               ? m(msg("Checking…"))
               : m(msg("Not installed"));
-          const latest = provider.versionAdvisory?.latestVersion;
+          const checkFailed = providerUpdateCheckFailed(
+            provider.versionAdvisory,
+            provider.compatibilityAdvisory,
+          );
+          const latest = checkFailed ? null : provider.versionAdvisory?.latestVersion;
           const update = provider.updateState;
           const providerUpdating = updatingProviders.has(provider.instanceId);
           return (
@@ -481,6 +515,7 @@ export function ProvidersSection(props: { readonly environmentId: EnvironmentId 
                   update === undefined || update.status === "idle"
                     ? undefined
                     : (update.message ?? m(PROVIDER_UPDATE_LABELS[update.status])),
+                  checkFailed ? m(msg("Could not check for updates")) : undefined,
                   provider.compatibilityAdvisory?.message,
                   provider.unavailableReason ?? provider.message,
                   provider.versionAdvisory?.status === "behind_latest" &&

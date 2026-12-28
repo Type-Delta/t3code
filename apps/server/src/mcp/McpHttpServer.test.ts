@@ -2089,7 +2089,7 @@ it.effect(
     ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );
 
-it.effect("authorizes review-guide management keys without opening thread PR tools", () =>
+it.effect("limits management keys to scoped tools and MCP handshake and discovery", () =>
   Effect.scoped(
     Effect.gen(function* () {
       const seen: Array<McpInvocationContext.McpInvocationScope> = [];
@@ -2108,6 +2108,13 @@ it.effect("authorizes review-guide management keys without opening thread PR too
           failure: OrchestratorMcpFailure,
           dependencies: [McpInvocationContext.McpInvocationContext],
         }),
+        Tool.make("t3_thread_force_stop", {
+          description: "test",
+          parameters: Tool.EmptyParams,
+          success: Schema.Struct({ ok: Schema.Boolean }),
+          failure: OrchestratorMcpFailure,
+          dependencies: [McpInvocationContext.McpInvocationContext],
+        }).annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromThreads),
         Tool.make("link_pull_request", {
           description: "test",
           parameters: Tool.EmptyParams,
@@ -2129,18 +2136,19 @@ it.effect("authorizes review-guide management keys without opening thread PR too
             Effect.as({ ok: true }),
           ),
         ),
+        t3_thread_force_stop: McpToolAccess.reads(() => Effect.succeed({ ok: true })),
         link_pull_request: McpToolAccess.reads(() => Effect.succeed({ ok: true })),
       });
       const reviewPrincipal: ManagementApiKeyService.ManagementApiKeyPrincipal = {
         type: "management-key",
         keyId: ManagementApiKeyId.make("management-review"),
         name: "Review guides",
-        scopes: new Set(["pullRequests:review"]),
+        scopes: new Set(["pullRequests:review", "threads:message"]),
       };
       const noReviewPrincipal: ManagementApiKeyService.ManagementApiKeyPrincipal = {
         ...reviewPrincipal,
         keyId: ManagementApiKeyId.make("management-no-review"),
-        scopes: new Set(),
+        scopes: new Set(["models:read"]),
       };
       const reviewToken = "t3mgmt_review_secret";
       const noReviewToken = "t3mgmt_no_review_secret";
@@ -2176,7 +2184,7 @@ it.effect("authorizes review-guide management keys without opening thread PR too
         disableLogger: true,
       }).pipe(Layer.build);
       const httpClient = yield* HttpClient.HttpClient;
-      const call = (token: string, tool: string) =>
+      const sessionHeaders = (token: string) =>
         Effect.gen(function* () {
           const headers = {
             accept: "application/json, text/event-stream",
@@ -2189,23 +2197,25 @@ it.effect("authorizes review-guide management keys without opening thread PR too
               "application/json",
             ),
           });
-          return yield* httpClient.post("/mcp", {
-            headers: {
-              ...headers,
-              "mcp-session-id": initialize.headers["mcp-session-id"]!,
-              "mcp-protocol-version": "2025-06-18",
-            },
-            body: HttpBody.text(
-              JSON.stringify({
-                jsonrpc: "2.0",
-                id: 2,
-                method: "tools/call",
-                params: { name: tool, arguments: {} },
-              }),
-              "application/json",
-            ),
-          });
+          expect(initialize.status).toBe(200);
+          return {
+            ...headers,
+            "mcp-session-id": initialize.headers["mcp-session-id"]!,
+            "mcp-protocol-version": "2025-06-18",
+          };
         });
+      const post = (headers: Record<string, string>, method: string, params?: object) =>
+        httpClient.post("/mcp", {
+          headers: { ...headers, "mcp-method": method },
+          body: HttpBody.text(
+            JSON.stringify({ jsonrpc: "2.0", id: 2, method, params }),
+            "application/json",
+          ),
+        });
+      const call = (token: string, tool: string) =>
+        sessionHeaders(token).pipe(
+          Effect.flatMap((headers) => post(headers, "tools/call", { name: tool, arguments: {} })),
+        );
 
       const allowed = yield* call(reviewToken, "write_pull_request_guides");
       expect(allowed.status).toBe(200);
@@ -2214,6 +2224,10 @@ it.effect("authorizes review-guide management keys without opening thread PR too
       const readAllowed = yield* call(reviewToken, "read_pull_request_guide");
       expect(readAllowed.status).toBe(200);
       expect(seen[1]?.capabilities).toEqual(new Set(["pull-requests"]));
+
+      const forceStop = yield* call(reviewToken, "t3_thread_force_stop");
+      expect(forceStop.status).toBe(200);
+      expect(yield* forceStop.json).toMatchObject({ result: { structuredContent: { ok: true } } });
 
       const missingScope = yield* call(noReviewToken, "write_pull_request_guides");
       expect(missingScope.status).toBe(200);
@@ -2228,6 +2242,37 @@ it.effect("authorizes review-guide management keys without opening thread PR too
       expect(yield* threadTool.json).toMatchObject({
         error: { message: "Management API keys cannot use this tool." },
       });
+
+      const headers = yield* sessionHeaders(noReviewToken);
+      expect(yield* (yield* post(headers, "ping")).json).toMatchObject({ result: {} });
+      expect(yield* (yield* post(headers, "tools/list")).json).toMatchObject({
+        result: { tools: expect.any(Array) },
+      });
+      const eventHeaders = {
+        accept: headers.accept,
+        authorization: headers.authorization,
+        "mcp-protocol-version": "2026-07-28",
+        "mcp-name": "thread.completed",
+      };
+      for (const method of ["events/list", "events/poll", "events/stream", "resources/list"]) {
+        const denied = yield* post(eventHeaders, method, {
+          name: "thread.completed",
+          _meta: {
+            "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+            "io.modelcontextprotocol/clientCapabilities": {},
+          },
+        });
+        expect(denied.status).toBe(200);
+        expect(yield* denied.json).toEqual({
+          jsonrpc: "2.0",
+          id: 2,
+          error: { code: -32003, message: "Management API keys cannot use this method." },
+        });
+      }
+      const stream = yield* httpClient.get("/mcp", {
+        headers: { ...headers, accept: "text/event-stream" },
+      });
+      expect(stream.status).toBe(403);
     }),
   ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );
@@ -2302,6 +2347,15 @@ it.effect("tool_search for pull_request finds the tools that create and merge on
     expect(found.notice).toContain("6 omitted");
   }),
 );
+
+// regression: #64624 Qwen Code's own tool_search answers for T3's and only finds listed tools.
+it("lists t3_submit_output to a proxying client before any search", () => {
+  const exposure = McpToolExposure.make(
+    () => [],
+    () => Effect.void,
+  );
+  expect(exposure.isListed("session", "t3_submit_output", "deferred-proxy")).toBe(true);
+});
 
 it.effect("lists optional tools to a deferring client only after tool_search loads them", () =>
   Effect.scoped(

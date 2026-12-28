@@ -1,6 +1,6 @@
 import { T, useGT, useMessages, plural, part } from "gt-react";
 import { useAtomValue } from "@effect/atom-react";
-import type { ServerUpdateState } from "@t3tools/client-runtime/state/server";
+import { refusedUpdateReason, type ServerUpdateState } from "@t3tools/client-runtime/state/server";
 import { DESKTOP_SSH_UPDATE_NOTE } from "@t3tools/client-runtime/contract-labels";
 import { useState } from "react";
 
@@ -20,6 +20,7 @@ import {
 } from "~/versionSkew";
 import {
   ServerUpdateAction,
+  ServerUpdateErrorText,
   ServerUpdateProgress,
   ServerUpdatesAction,
 } from "../ServerUpdateAction";
@@ -60,6 +61,7 @@ export function useAutoBalanceUpdateBanner(
       return [];
     const selfUpdate = resolveServerSelfUpdateCapability(environment.serverConfig);
     const desktopAppUpdate = supportsDesktopAppUpdate(environment.serverConfig);
+    const targetVersion = state.status === "idle" ? mismatch!.clientVersion : state.targetVersion;
     return [
       {
         environmentId: environment.environmentId,
@@ -67,7 +69,8 @@ export function useAutoBalanceUpdateBanner(
         selfUpdate,
         installation: environment.serverConfig?.environment.capabilities.serverInstallation,
         desktopAppUpdate,
-        targetVersion: state.status === "idle" ? mismatch!.clientVersion : state.targetVersion,
+        targetVersion,
+        refusal: refusedUpdateReason(environment.serverConfig, targetVersion),
         connected: environment.connection.phase === "connected",
         remoteUpdate: selfUpdate !== null && (selfUpdate !== "desktop-managed" || desktopAppUpdate),
         desktopSshLaunch: selfUpdate === null && isDesktopSshLaunched(environment.serverConfig),
@@ -84,7 +87,11 @@ export function useAutoBalanceUpdateBanner(
     (machine) => !machine.remoteUpdate && !machine.desktopSshLaunch,
   ).length;
   const targets = machines.filter(
-    (machine) => machine.connected && machine.remoteUpdate && machine.state.status !== "running",
+    (machine) =>
+      machine.connected &&
+      machine.remoteUpdate &&
+      machine.refusal === null &&
+      machine.state.status !== "running",
   );
   const count = running || failed || machines.length;
   const status = running ? "running" : failed ? "failed" : "idle";
@@ -141,6 +148,10 @@ export function useAutoBalanceUpdateBanner(
                     </div>
                     <ServerUpdateAction {...machine} />
                   </>
+                ) : machine.refusal !== null ? (
+                  <div className="text-muted-foreground">
+                    <ServerUpdateErrorText message={machine.refusal} />
+                  </div>
                 ) : (
                   <div className="text-muted-foreground">
                     {machine.connected

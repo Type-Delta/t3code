@@ -1382,6 +1382,11 @@ it.effect.each([false, true])(
         true,
         false,
       );
+      // The test sends the wake itself, so the live worker must not send it first.
+      const requests = Layer.succeed(ProviderContinuationRequests.ProviderContinuationRequests, {
+        offer: () => Effect.void,
+        take: Effect.never,
+      });
       yield* Effect.gen(function* () {
         const orchestrator = yield* Orchestrator.OrchestratorV2;
         const { threadId, steered, firstTaskId, finishTurn } = yield* restartCompletionWake(
@@ -1396,7 +1401,7 @@ it.effect.each([false, true])(
           tasks.find((task) => task.id === firstTaskId)?.completionDelivery?.state,
           "delivered",
         );
-      }).pipe(Effect.provide(harness.layer));
+      }).pipe(Effect.provide(harness.layerWith(requests)));
     }),
 );
 

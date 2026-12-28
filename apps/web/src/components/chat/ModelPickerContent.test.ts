@@ -1,6 +1,6 @@
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { describe, expect, it } from "vite-plus/test";
-import { providerModelKey } from "../../modelOrdering";
+import { providerModelKey } from "@t3tools/client-runtime/model-ordering";
 import { filterModelPickerModels, type ModelPickerItem } from "./ModelPickerContent";
 
 const first = ProviderInstanceId.make("codex_primary");

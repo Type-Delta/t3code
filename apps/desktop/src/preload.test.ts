@@ -26,11 +26,22 @@ describe("desktop preload", () => {
     )?.[1] as DesktopBridge | undefined;
     expect(bridge).toBeDefined();
 
-    await bridge!.getLocalEnvironmentBearerToken("wsl:Ubuntu");
+    await bridge!.getLocalEnvironmentBearerToken({ environmentId: "wsl:Ubuntu" });
+    await bridge!.flushLocalStorage?.();
+    await bridge!.getSharedRuntimeState?.();
+    await bridge!.joinSharedRuntime?.("password");
+    await bridge!.leaveSharedRuntime?.();
 
     expect(electron.invoke).toHaveBeenCalledWith(
       IpcChannels.GET_LOCAL_ENVIRONMENT_BEARER_TOKEN_CHANNEL,
-      "wsl:Ubuntu",
+      { environmentId: "wsl:Ubuntu" },
     );
+    expect(electron.invoke).toHaveBeenCalledWith(IpcChannels.FLUSH_LOCAL_STORAGE_CHANNEL);
+    expect(electron.invoke).toHaveBeenCalledWith(IpcChannels.GET_SHARED_RUNTIME_STATE_CHANNEL);
+    expect(electron.invoke).toHaveBeenCalledWith(
+      IpcChannels.JOIN_SHARED_RUNTIME_CHANNEL,
+      "password",
+    );
+    expect(electron.invoke).toHaveBeenCalledWith(IpcChannels.LEAVE_SHARED_RUNTIME_CHANNEL);
   });
 });

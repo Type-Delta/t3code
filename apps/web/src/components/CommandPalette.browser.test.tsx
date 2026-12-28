@@ -8,14 +8,16 @@ import { useCommandPaletteStore } from "../commandPaletteStore";
 import { LAST_USED_PROJECT_STORAGE_KEY } from "../hooks/useHandleNewThread";
 import { removeLocalStorageItem } from "../hooks/useLocalStorage";
 import { makeThreadFixture } from "../test-fixtures";
+import type { ScopedProjectRef } from "@t3tools/contracts/environment";
 import type { Project, Thread } from "../types";
-import { CommandPalette } from "./CommandPalette";
+import { CommandPalette } from "./CommandPaletteHost";
 import { filterCommandPaletteGroups } from "./CommandPalette.logic";
 
 const entities = vi.hoisted(() => ({
   projects: [] as ReadonlyArray<Project>,
   threads: [] as ReadonlyArray<Thread>,
   activeThread: undefined as Thread | undefined,
+  defaultProjectRef: null as ScopedProjectRef | null,
   handleNewThread: vi.fn(async () => undefined),
   preloadThreadPullRequestsPanel: vi.fn(),
 }));
@@ -45,7 +47,7 @@ vi.mock("../hooks/useHandleNewThread", async (original) => {
     useHandleNewThread: () => ({
       ...actual.useHandleNewThread(),
       // Keep default-project discovery from changing the root menu while the fixture opens it.
-      defaultProjectRef: null,
+      defaultProjectRef: entities.defaultProjectRef,
       defaultProjectFallbackReady: false,
       activeThread: entities.activeThread,
       handleNewThread: entities.handleNewThread,
@@ -69,6 +71,7 @@ function setup(state: Partial<typeof entities> = {}) {
   entities.projects = state.projects ?? [];
   entities.threads = state.threads ?? [];
   entities.activeThread = state.activeThread;
+  entities.defaultProjectRef = state.defaultProjectRef ?? null;
   entities.handleNewThread.mockClear();
   entities.preloadThreadPullRequestsPanel.mockClear();
 }
@@ -265,17 +268,20 @@ describe("CommandPalette open intents", () => {
     expect(entities.preloadThreadPullRequestsPanel).toHaveBeenCalled();
   });
 
-  it("preloads the linked items panel when ArrowDown after typing highlights its row", async () => {
+  it("highlights the first row after typing, and one ArrowDown reaches and preloads the second", async () => {
     setupThreadWithLinkedPullRequest();
     await using _screen = await render(<CommandPalette>{null}</CommandPalette>);
 
     openCommandPalette({});
-    await userEvent.fill(page.getByRole("combobox"), "linked");
-    const option = page.getByRole("option", { name: /Show linked items/ });
-    await expect.element(option).toBeVisible();
+    await userEvent.fill(page.getByRole("combobox"), "stack");
+    const rows = page.getByRole("option");
+    await expect.element(rows.nth(1)).toMatchTextContent("Show linked items");
+    await expect.element(rows.first()).toHaveAttribute("data-active");
+    expect(entities.preloadThreadPullRequestsPanel).not.toHaveBeenCalled();
     await userEvent.keyboard("{ArrowDown}");
 
-    await expect.element(option).toHaveAttribute("data-highlighted");
+    await expect.element(rows.nth(1)).toHaveAttribute("data-active");
+    await expect.element(rows.first()).not.toHaveAttribute("data-active");
     expect(entities.preloadThreadPullRequestsPanel).toHaveBeenCalled();
   });
 
@@ -304,5 +310,43 @@ describe("CommandPalette open intents", () => {
 
     await userEvent.keyboard("{Enter}");
     await vi.waitFor(() => expect(screen.router?.state.location.pathname).toBe("/local/alpha-17"));
+  });
+
+  it.each([
+    { name: "opens the typed thread", text: "alpha 7", opens: "/local/alpha-7" },
+    {
+      name: "keeps a mouse choice that still matches",
+      settled: "alpha",
+      text: "alpha 1",
+      hover: /alpha 12/,
+      opens: "/local/alpha-12",
+    },
+  ])("Enter before the rows follow the text $name", async (row) => {
+    const { settled = "", text, hover, opens } = row;
+    const project = makeProject("server");
+    setup({
+      projects: [project],
+      threads: makeSearchableThreads(20),
+      defaultProjectRef: { environmentId: project.environmentId, projectId: project.id },
+    });
+    await using screen = await render(<CommandPalette>{null}</CommandPalette>);
+    openCommandPalette({ query: settled });
+    const oldRow = page.getByRole("option", { name: hover ?? /New thread in server/ });
+    await expect.element(oldRow).toBeVisible();
+    const oldRowElement = oldRow.element();
+
+    // One task: the browser gets no chance to render the deferred rows between the events.
+    const input = page.getByRole("combobox").element() as HTMLInputElement;
+    const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+    setValue.call(input, text);
+    input.dispatchEvent(new InputEvent("input", { bubbles: true }));
+    if (hover) oldRowElement.dispatchEvent(new MouseEvent("mousemove", { bubbles: true }));
+    input.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }),
+    );
+
+    await expect.element(oldRow).not.toBeInTheDocument();
+    expect(entities.handleNewThread).not.toHaveBeenCalled();
+    await vi.waitFor(() => expect(screen.router?.state.location.pathname).toBe(opens));
   });
 });

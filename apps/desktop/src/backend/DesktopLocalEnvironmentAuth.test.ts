@@ -79,7 +79,7 @@ const makeSessionResponse = (request: HttpClientRequest.HttpClientRequest, token
   );
 
 describe("DesktopLocalEnvironmentAuth", () => {
-  it.effect("exchanges the desktop bootstrap credential only once", () =>
+  it.effect("coalesces bearer exchanges and replaces only the rejected cached token", () =>
     Effect.gen(function* () {
       const requestCount = yield* Ref.make(0);
       const waiting = yield* Deferred.make<void>();
@@ -88,8 +88,8 @@ describe("DesktopLocalEnvironmentAuth", () => {
       const httpClientLayer = Layer.succeed(
         HttpClient.HttpClient,
         HttpClient.make((request) =>
-          Ref.update(requestCount, (count) => count + 1).pipe(
-            Effect.as(makeSessionResponse(request, "desktop-bearer-token")),
+          Ref.updateAndGet(requestCount, (count) => count + 1).pipe(
+            Effect.map((count) => makeSessionResponse(request, `desktop-bearer-token-${count}`)),
           ),
         ),
       );
@@ -107,7 +107,7 @@ describe("DesktopLocalEnvironmentAuth", () => {
         Layer.provide(Layer.mergeAll(poolLayer, httpClientLayer, NodeCrypto.layerMac)),
       );
 
-      const [first, second] = yield* Effect.gen(function* () {
+      yield* Effect.gen(function* () {
         const auth = yield* DesktopLocalEnvironmentAuth.DesktopLocalEnvironmentAuth;
         const tokens = yield* Effect.all([auth.getBearerToken(), auth.getBearerToken()], {
           concurrency: "unbounded",
@@ -116,12 +116,24 @@ describe("DesktopLocalEnvironmentAuth", () => {
         yield* TestClock.adjust(Duration.seconds(16));
         assert.strictEqual(yield* Ref.get(requestCount), 0);
         yield* Deferred.succeed(ready, true);
-        return yield* Fiber.join(tokens);
+        assert.deepStrictEqual(yield* Fiber.join(tokens), [
+          "desktop-bearer-token-1",
+          "desktop-bearer-token-1",
+        ]);
+        assert.strictEqual(yield* Ref.get(requestCount), 1);
+        const rejected = { rejectedToken: "desktop-bearer-token-1" };
+        const refreshed = yield* Effect.all(
+          [auth.getBearerToken(rejected), auth.getBearerToken(rejected)],
+          { concurrency: "unbounded" },
+        );
+        assert.deepStrictEqual(refreshed, ["desktop-bearer-token-2", "desktop-bearer-token-2"]);
+        yield* TestClock.adjust(Duration.minutes(58));
+        assert.strictEqual(yield* auth.getBearerToken(rejected), "desktop-bearer-token-2");
+        assert.strictEqual(yield* Ref.get(requestCount), 2);
+        yield* TestClock.adjust(Duration.minutes(1));
+        assert.strictEqual(yield* auth.getBearerToken(), "desktop-bearer-token-3");
+        assert.strictEqual(yield* Ref.get(requestCount), 3);
       }).pipe(Effect.provide(testLayer));
-
-      assert.strictEqual(first, "desktop-bearer-token");
-      assert.strictEqual(second, "desktop-bearer-token");
-      assert.strictEqual(yield* Ref.get(requestCount), 1);
     }).pipe(Effect.provide(TestClock.layer())),
   );
 
@@ -223,7 +235,9 @@ describe("DesktopLocalEnvironmentAuth", () => {
         const [window, tray] = yield* Effect.all([auth.getBearerToken(), auth.getBearerToken()], {
           concurrency: "unbounded",
         });
-        const secondary = yield* auth.getBearerToken(SECONDARY_LOCAL_ENVIRONMENT_ID);
+        const secondary = yield* auth.getBearerToken({
+          environmentId: SECONDARY_LOCAL_ENVIRONMENT_ID,
+        });
         return [window, tray, secondary] as const;
       }).pipe(Effect.provide(testLayer));
 
@@ -267,7 +281,9 @@ describe("DesktopLocalEnvironmentAuth", () => {
         const [first, cached, afterConfigChange] = yield* Effect.gen(function* () {
           const auth = yield* DesktopLocalEnvironmentAuth.DesktopLocalEnvironmentAuth;
           const firstToken = yield* auth.getBearerToken();
-          const cachedToken = yield* auth.getBearerToken(PRIMARY_LOCAL_ENVIRONMENT_ID);
+          const cachedToken = yield* auth.getBearerToken({
+            environmentId: PRIMARY_LOCAL_ENVIRONMENT_ID,
+          });
           yield* Ref.set(configRef, Option.some(makeConfig(3773, "rotated-bootstrap-token")));
           const rotatedToken = yield* auth.getBearerToken();
           return [firstToken, cachedToken, rotatedToken] as const;

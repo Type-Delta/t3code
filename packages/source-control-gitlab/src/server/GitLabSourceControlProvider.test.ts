@@ -242,7 +242,20 @@ it.effect.each([
             "description=@-",
           ]);
           assert.strictEqual(input.stdin, "Body");
-          return Effect.succeed(processOutput("{}"));
+          return Effect.succeed(
+            processOutput(
+              JSON.stringify({
+                iid: 42,
+                web_url: "https://gitlab.com/team/t3code/-/merge_requests/42",
+                target_branch: "main",
+                source_branch: "feature/fix",
+                title: "Fix remote flow",
+                state: "opened",
+                source_project_id: 50,
+                target_project_id: 100,
+              }),
+            ),
+          );
         },
       },
     });
@@ -257,7 +270,7 @@ it.effect.each([
         ),
       ),
     );
-    yield* provider.createChangeRequest({
+    const created = yield* provider.createChangeRequest({
       cwd: "/repo",
       baseRefName: "main",
       headSelector: testCase.headSelector,
@@ -265,6 +278,15 @@ it.effect.each([
       repository: testCase.targetRepository,
       title: "Fix remote flow",
       bodyFile: "/tmp/body.md",
+    });
+    assert.deepInclude(created, {
+      number: 42,
+      url: "https://gitlab.com/team/t3code/-/merge_requests/42",
+      baseRefName: "main",
+      headRefName: "feature/fix",
+      title: "Fix remote flow",
+      state: "open",
+      isCrossRepository: true,
     });
     assert.strictEqual(requests.length, 2);
     assert.deepStrictEqual(requests[0], ["api", "projects/fork%2Ft3code"]);

@@ -10,7 +10,6 @@ import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as FileSystem from "effect/FileSystem";
-import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import type * as PlatformError from "effect/PlatformError";
 import * as Schedule from "effect/Schedule";
@@ -75,6 +74,7 @@ import {
 } from "@t3tools/provider-core/server/instanceEnvironment";
 import {
   enrichProviderSnapshotWithVersionAdvisory,
+  lookUpLatestVersion,
   makeCachedProviderMaintenanceResolution,
   makePackageManagedProviderMaintenanceResolver,
   resolveProviderMaintenanceCapabilitiesEffect,
@@ -89,6 +89,7 @@ import {
 import {
   codexContinuationIdentity,
   codexHomeLaunchArgs,
+  codexSharedConfigChanges,
   materializeCodexShadowHome,
   resolveCodexHomeLayout,
   withCodexSqliteHome,
@@ -202,9 +203,7 @@ function withCodexNativeLatestVersion(
       Effect.flatMap((response) => response.json),
       Effect.flatMap(Schema.decodeUnknownEffect(CodexNativeRelease)),
       Effect.map((release) => /^rust-v(\d+\.\d+\.\d+)$/.exec(release.tag_name)?.[1] ?? null),
-      Effect.timeoutOption("4 seconds"),
-      Effect.map(Option.getOrNull),
-      Effect.orElseSucceed(() => null),
+      lookUpLatestVersion,
     ),
   };
 }
@@ -297,8 +296,9 @@ export const CodexDriver: ProviderDriver<
     const processEnv = withCodexSqliteHome(homeLayout, instanceEnv);
     const baseLaunchArgs = resolveCodexLaunchArgs(config.launchArgs, processEnv);
     const effectiveProcessEnv: NodeJS.ProcessEnv = { ...processEnv };
+    let currentLaunchArgs = baseLaunchArgs;
     const refreshGatewayLaunchArgs = (catalog: GatewayCatalogSnapshot) => {
-      const launchArgs = syncCodexGatewayLaunchArgs({
+      currentLaunchArgs = syncCodexGatewayLaunchArgs({
         environment: effectiveProcessEnv,
         baseLaunchArgs,
         apiGateway: config.apiGateway,
@@ -307,11 +307,10 @@ export const CodexDriver: ProviderDriver<
       effectiveProcessEnv[T3CODE_CODEX_LAUNCH_ARGS_ENV] = codexHomeLaunchArgs(
         pathService,
         homeLayout,
-        launchArgs,
+        currentLaunchArgs,
       );
-      return launchArgs;
     };
-    const effectiveLaunchArgs = refreshGatewayLaunchArgs(gatewayCatalog);
+    refreshGatewayLaunchArgs(gatewayCatalog);
     const continuationIdentity = codexContinuationIdentity(homeLayout);
     const stampInstance = withInstanceIdentity({
       instanceId,
@@ -344,7 +343,7 @@ export const CodexDriver: ProviderDriver<
       enabled,
       binaryPath: expandHomePath(config.binaryPath, yield* HostProcess.HomeDirectory),
       homePath: homeLayout.effectiveHomePath ?? "",
-      launchArgs: effectiveProcessEnv[T3CODE_CODEX_LAUNCH_ARGS_ENV] ?? effectiveLaunchArgs,
+      launchArgs: effectiveProcessEnv[T3CODE_CODEX_LAUNCH_ARGS_ENV] ?? currentLaunchArgs,
     } satisfies CodexSettings;
     const resolveModelContextWindows = (
       catalog: GatewayCatalogSnapshot,
@@ -427,11 +426,12 @@ export const CodexDriver: ProviderDriver<
             accentColor,
             environment,
             enabled,
-            config: { ...homeConfig, launchArgs: effectiveLaunchArgs },
+            config: { ...homeConfig, launchArgs: currentLaunchArgs },
           },
           {
             onUsageLimits: (update) => snapshot.applyUsageLimits(update),
             usageLogin: () => login,
+            resolveLaunchArgs: () => currentLaunchArgs,
             resolveModelContextWindow: (model) => modelContextWindows[model],
             ...(config.apiGateway?.enabled ? { supportsHostedWebSearch } : {}),
             resolveToolMode,
@@ -653,19 +653,32 @@ export const CodexDriver: ProviderDriver<
         );
 
     // `codex login` and `codex logout` rewrite auth.json outside T3.
+    // A running app-server can keep using the previous login after auth.json changes.
+    const invalidateLogin = Effect.sync(() => {
+      const previous = login.changed;
+      login = { changed: Deferred.makeUnsafe<void>(), account: "" };
+      Deferred.doneUnsafe(previous, Exit.void);
+    });
     // A missing home cannot be watched, so wait for it, watch it, and recheck once that watch
     // is ready: a login written before then produces no event.
-    const authChanges = (
+    const homeFileChanges = (
       recheckWhenReady: boolean,
-    ): Stream.Stream<unknown, PlatformError.PlatformError> =>
+    ): Stream.Stream<void, PlatformError.PlatformError> =>
       Stream.unwrap(
         Effect.gen(function* () {
           const ready = yield* Deferred.make<void>();
           const changes = fileSystem
             .watch(accountKey, { onReady: () => Deferred.doneUnsafe(ready, Exit.void) })
-            .pipe(Stream.filter((event) => pathService.basename(event.path) === "auth.json"));
+            .pipe(
+              Stream.map((event) => pathService.basename(event.path)),
+              Stream.filter((name) => name === "auth.json" || name === "config.toml"),
+              Stream.mapEffect((name) => (name === "auth.json" ? invalidateLogin : Effect.void)),
+            );
           return recheckWhenReady
-            ? Stream.merge(changes, Stream.fromEffect(Deferred.await(ready)))
+            ? Stream.merge(
+                changes,
+                Stream.fromEffect(Deferred.await(ready).pipe(Effect.andThen(invalidateLogin))),
+              )
             : changes;
         }),
       ).pipe(
@@ -674,7 +687,7 @@ export const CodexDriver: ProviderDriver<
             fileSystem
               .exists(accountKey)
               .pipe(Effect.repeat({ until: Boolean, schedule: Schedule.spaced("1 second") })),
-          ).pipe(Stream.drain, Stream.concat(Stream.suspend(() => authChanges(true)))),
+          ).pipe(Stream.drain, Stream.concat(Stream.suspend(() => homeFileChanges(true)))),
         ),
       );
     const watchHomeParent = yield* CodexHomeParentWatcher;
@@ -685,25 +698,37 @@ export const CodexDriver: ProviderDriver<
       Stream.suspend(() => {
         const replaced = homeWatched;
         homeWatched = true;
-        return authChanges(replaced).pipe(Stream.as(undefined), Stream.ignoreCause({ log: true }));
+        return homeFileChanges(replaced).pipe(Stream.ignoreCause({ log: true }));
       }),
     );
     if (effectiveConfig.enabled) {
-      yield* homeChanges.pipe(
-        // A running app-server can keep using the previous login after auth.json changes.
-        Stream.tap(() =>
-          Effect.sync(() => {
-            const previous = login.changed;
-            login = { changed: Deferred.makeUnsafe<void>(), account: "" };
-            Deferred.doneUnsafe(previous, Exit.void);
-          }),
-        ),
+      // A shared config created after overlay setup has no link yet. Only add the
+      // missing file before debouncing both events. Leave local files and live locks alone.
+      const linkSharedConfig = Effect.gen(function* () {
+        const shared = pathService.join(homeLayout.sharedHomePath, "config.toml");
+        const local = pathService.join(accountKey, "config.toml");
+        if ((yield* fileSystem.exists(local)) || !(yield* fileSystem.exists(shared))) return;
+        yield* fileSystem
+          .symlink(shared, local)
+          .pipe(Effect.catchReason("PlatformError", "AlreadyExists", () => Effect.void));
+      }).pipe(Effect.ignoreCause({ log: true }));
+      const changes =
+        homeLayout.mode === "authOverlay"
+          ? Stream.merge(
+              homeChanges,
+              codexSharedConfigChanges(homeLayout).pipe(Stream.tap(() => linkSharedConfig)),
+            )
+          : homeChanges;
+      let helperLogin = login;
+      yield* changes.pipe(
         Stream.debounce(Duration.millis(250)),
         Stream.runForEach(() =>
-          codexHelper.invalidateAll.pipe(
-            Effect.andThen(snapshot.refresh),
-            Effect.ignoreCause({ log: true }),
-          ),
+          Effect.suspend(() => {
+            // A config edit leaves the warm helper usable; only a new login replaces it.
+            if (helperLogin === login) return snapshot.refresh;
+            helperLogin = login;
+            return codexHelper.invalidateAll.pipe(Effect.andThen(snapshot.refresh));
+          }).pipe(Effect.ignoreCause({ log: true })),
         ),
         Effect.ignoreCause({ log: true }),
         Effect.forkScoped,
