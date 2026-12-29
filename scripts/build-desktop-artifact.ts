@@ -3248,10 +3248,12 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
             // No Team ID: hardened library validation can reject Electron's nested code.
             hardenedRuntime: false,
             preAutoEntitlements: false,
+            // Self-signed certs are not Apple-issued; skip Apple's TSA to avoid external flakes.
+            timestamp: "none",
             entitlementsInherit: macSigning?.entitlementsPath,
           }
         : {}),
-      ...(signed ? { sign: path.join(repoRoot, "scripts/sign-macos.ts") } : {}),
+      ...(signed || selfSigned ? { sign: path.join(repoRoot, "scripts/sign-macos.ts") } : {}),
       ...(macSigning
         ? {
             entitlements: macSigning.entitlementsPath,

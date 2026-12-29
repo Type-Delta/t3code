@@ -1448,10 +1448,13 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
       assert.equal(mac.notarize, false);
       assert.equal(mac.hardenedRuntime, false);
       assert.equal(mac.preAutoEntitlements, false);
+      assert.equal(mac.timestamp, "none");
       assert.equal(mac.entitlements, "/stage/entitlements.mac.plist");
       assert.equal(mac.entitlementsInherit, mac.entitlements);
       assert.notProperty(mac, "provisioningProfile");
-      assert.notProperty(mac, "sign");
+      const path = yield* Path.Path;
+      assert.isString(mac.sign);
+      assert.isTrue((mac.sign as string).endsWith(path.join("scripts", "sign-macos.ts")));
       assert.deepStrictEqual(mac.target, ["dmg", "zip"]);
       assert.include(MAC_SELF_SIGNED_ENTITLEMENTS, "com.apple.security.cs.allow-jit");
       for (const restricted of [
