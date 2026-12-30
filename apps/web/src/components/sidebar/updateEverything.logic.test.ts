@@ -8,6 +8,7 @@ import {
   localSwitchBlockReason,
   collectServerUpdateTargets,
   describeUpdateCapsule,
+  describeUpdateEverything,
   finishMachineProviders,
   machineProviderFailure,
   resolveUpdateRunMachineStatus,
@@ -153,6 +154,55 @@ describe("collectServerUpdateTargets", () => {
       ["refused", "old launcher"],
     ]);
   });
+});
+
+it("updates a gateway-owned desktop backend through its helper", () => {
+  const base = machine("gateway", "0.0.40", "desktop-managed");
+  const gateway = {
+    ...base,
+    serverConfig: {
+      ...base.serverConfig!,
+      environment: {
+        ...base.serverConfig!.environment,
+        capabilities: {
+          repositoryIdentity: true,
+          serverSelfUpdate: "desktop-managed" as const,
+          gatewaySelfUpdate: true,
+        },
+      },
+    },
+  };
+  const result = collectServerUpdateTargets([gateway], "0.0.50");
+  expect(result.targets.map((target) => target.serverLabel)).toEqual(["gateway"]);
+  expect(result.targets[0]!.gatewaySelfUpdate).toBe(true);
+});
+
+it("labels gateway updates as server updates", () => {
+  const result = describeUpdateEverything({
+    localVersion: null,
+    localMachines: [],
+    servers: [
+      {
+        environmentId: EnvironmentId.make("gateway"),
+        serverLabel: "gateway",
+        selfUpdate: "desktop-managed",
+        gatewaySelfUpdate: true,
+        targetVersion: "0.0.50",
+      },
+    ],
+    providerMachines: [],
+    skipped: [],
+  });
+
+  expect(result.rows).toEqual([
+    {
+      environmentId: EnvironmentId.make("gateway"),
+      label: "gateway",
+      app: "server",
+      skipped: null,
+      providers: [],
+    },
+  ]);
 });
 
 describe("collectChannelSwitchTargets", () => {

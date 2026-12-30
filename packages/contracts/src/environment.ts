@@ -178,6 +178,8 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   serverSelfUpdate: Schema.optionalKey(ServerSelfUpdateCapability),
   /** A desktop app started this server over SSH and replaces it with its own version on reconnect. */
   desktopSshLaunch: Schema.optionalKey(Schema.Boolean),
+  /** A shared gateway helper can update this desktop-owned backend and restart the gateway. */
+  gatewaySelfUpdate: Schema.optionalKey(Schema.Boolean),
   /** Server answers server.getNpmRelease using its configured npm registry. */
   npmReleaseLookup: Schema.optionalKey(Schema.Boolean),
   /** Manual commands must update this install, not the host's default global prefix. */

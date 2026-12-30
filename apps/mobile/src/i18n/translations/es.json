@@ -1433,6 +1433,7 @@
   "df0efc81cb7bcfa1": ["Versión ", ["version"]],
   "004b2b37fbbf025e": ["Gestionado por ", ["organization"], "."],
   "8970e5abf453eb43": "La app de escritorio de esta máquina se cierra y se vuelve a abrir para actualizarse.",
+  "9247ea808c236976": "Shared T3 Code restarts on this machine to update.",
   "513d89bb3dc1272b": ["Obtener ayuda de ", ["organization"]],
   "785d723afe13e35d": "Buscar actualizaciones",
   "98221e86b713e652": "Comprobando…",

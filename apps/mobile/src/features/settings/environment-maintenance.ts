@@ -24,11 +24,16 @@ export function canMaintainEnvironment(session: AuthSessionState | null, connect
 }
 
 export function supportsEnvironmentUpdate(
-  capabilities: Pick<ExecutionEnvironmentCapabilities, "serverSelfUpdate" | "desktopAppUpdate">,
+  capabilities: Pick<
+    ExecutionEnvironmentCapabilities,
+    "serverSelfUpdate" | "desktopAppUpdate" | "gatewaySelfUpdate"
+  >,
 ) {
   return (
     capabilities.serverSelfUpdate !== undefined &&
-    (capabilities.serverSelfUpdate !== "desktop-managed" || capabilities.desktopAppUpdate === true)
+    (capabilities.serverSelfUpdate !== "desktop-managed" ||
+      capabilities.desktopAppUpdate === true ||
+      capabilities.gatewaySelfUpdate === true)
   );
 }
 

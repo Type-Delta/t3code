@@ -122,7 +122,9 @@ function EnvironmentDetail({ environmentId }: { readonly environmentId: Environm
   const updatesDenial = managedUpdatesDenial(managedPolicy, messages);
   const parsedError = error ? splitMoreInfoLink(error) : null;
   const desktopUpdateNote =
-    capabilities?.serverSelfUpdate === "desktop-managed" && capabilities.desktopAppUpdate !== true
+    capabilities?.serverSelfUpdate === "desktop-managed" &&
+    capabilities.desktopAppUpdate !== true &&
+    capabilities.gatewaySelfUpdate !== true
       ? gt`Update the desktop app on this machine.`
       : capabilities?.serverSelfUpdate === undefined && capabilities?.desktopSshLaunch === true
         ? messages(DESKTOP_SSH_UPDATE_NOTE)
@@ -169,7 +171,7 @@ function EnvironmentDetail({ environmentId }: { readonly environmentId: Environm
       environment
         ? gt`Update ${{ environment: environment.environmentLabel }}?`
         : gt`Update environment?`,
-      capabilities.serverSelfUpdate === "desktop-managed"
+      capabilities.serverSelfUpdate === "desktop-managed" && capabilities.gatewaySelfUpdate !== true
         ? gt`Install ${{ product: "T3 Code" }} ${{ version: targetVersion }}. The desktop app will close and relaunch. Running threads may be interrupted.`
         : gt`Install ${{ product: "T3 Code" }} ${{ version: targetVersion }}. The server will restart and reconnect. Running threads may be interrupted.`,
       [

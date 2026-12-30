@@ -215,10 +215,13 @@ export function RoutesSection(props: { readonly environmentId: EnvironmentId }) 
 function supportsEnvironmentUpdate(capabilities: {
   readonly serverSelfUpdate?: string | undefined;
   readonly desktopAppUpdate?: boolean | undefined;
+  readonly gatewaySelfUpdate?: boolean | undefined;
 }) {
   return (
     capabilities.serverSelfUpdate !== undefined &&
-    (capabilities.serverSelfUpdate !== "desktop-managed" || capabilities.desktopAppUpdate === true)
+    (capabilities.serverSelfUpdate !== "desktop-managed" ||
+      capabilities.desktopAppUpdate === true ||
+      capabilities.gatewaySelfUpdate === true)
   );
 }
 
@@ -250,7 +253,9 @@ export function ServerUpdateSection(props: {
   // A check on an outdated server asks the host itself, so its version is current.
   const versionIsCurrent = props.connected || (props.outdated && release !== null);
   const desktopUpdateNote =
-    capabilities?.serverSelfUpdate === "desktop-managed" && capabilities.desktopAppUpdate !== true
+    capabilities?.serverSelfUpdate === "desktop-managed" &&
+    capabilities.desktopAppUpdate !== true &&
+    capabilities.gatewaySelfUpdate !== true
       ? m(msg("Update the desktop app on this machine."))
       : capabilities?.serverSelfUpdate === undefined && capabilities?.desktopSshLaunch === true
         ? m(DESKTOP_SSH_UPDATE_NOTE)
@@ -352,7 +357,9 @@ export function ServerUpdateSection(props: {
           capabilities?.serverSelfUpdate === "desktop-managed" &&
           capabilities.desktopAppUpdate === true
             ? m(msg("The desktop app on this machine closes and relaunches to update."))
-            : undefined,
+            : capabilities?.gatewaySelfUpdate === true
+              ? m(msg("Shared T3 Code restarts on this machine to update."))
+              : undefined,
         ]}
       />
       {supportUrl === undefined ? null : (

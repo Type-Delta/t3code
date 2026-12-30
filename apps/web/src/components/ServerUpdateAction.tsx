@@ -143,6 +143,7 @@ export interface ServerUpdateTarget {
   readonly selfUpdate: ServerSelfUpdateCapability | null;
   readonly installation?: ServerInstallation | undefined;
   readonly desktopAppUpdate?: boolean;
+  readonly gatewaySelfUpdate?: boolean;
   readonly targetVersion: string;
   /** Set only by a track switch; the host's desktop app moves to this track. */
   readonly channel?: DesktopUpdateChannel;
@@ -169,7 +170,7 @@ export function useServerUpdate() {
     target: ServerUpdateTarget,
     { quiet = false }: { readonly quiet?: boolean } = {},
   ): Promise<ServerUpdateOutcome> => {
-    const { environmentId, serverLabel, selfUpdate, targetVersion } = target;
+    const { environmentId, serverLabel, selfUpdate, gatewaySelfUpdate, targetVersion } = target;
     const denial = readUpdatesDenial(environmentId, m);
     if (denial !== undefined) {
       if (!quiet) {
@@ -210,8 +211,9 @@ export function useServerUpdate() {
       toastManager.add({
         type: "success",
         title: m(msg`${{ serverLabel }} updated`),
-        description:
-          selfUpdate === "desktop-managed"
+        description: gatewaySelfUpdate
+          ? m(msg`Shared T3 Code restarted on ${{ serverLabel }}.`)
+          : selfUpdate === "desktop-managed"
             ? m(msg`Desktop app relaunched on ${{ version: result.value.targetVersion }}.`)
             : m(msg`Reconnected on t3@${{ version: result.value.targetVersion }}.`),
       });
@@ -238,7 +240,9 @@ export function ServerUpdatesAction({
   const eligible = targets.filter(
     (target) =>
       target.selfUpdate !== null &&
-      (target.selfUpdate !== "desktop-managed" || target.desktopAppUpdate) &&
+      (target.selfUpdate !== "desktop-managed" ||
+        target.desktopAppUpdate ||
+        target.gatewaySelfUpdate) &&
       managedUpdatesDenial(serverConfigs.get(target.environmentId)?.managedPolicy, messages) ===
         undefined &&
       refusedUpdateReason(serverConfigs.get(target.environmentId), target.targetVersion) === null &&
@@ -252,11 +256,22 @@ export function ServerUpdatesAction({
       const available = eligible.filter(
         (target) => !pendingUpdateEnvironmentIds.has(target.environmentId),
       );
-      const desktopTargets = available.filter((target) => target.selfUpdate === "desktop-managed");
+      const desktopTargets = available.filter(
+        (target) => target.selfUpdate === "desktop-managed" && !target.gatewaySelfUpdate,
+      );
+      const gatewayTargets = available.filter((target) => target.gatewaySelfUpdate === true);
       if (desktopTargets.length > 0) {
         const confirmed =
           (await requestConfirmDialog(
             gt`Update the T3 Code desktop apps on ${{ servers: desktopTargets.map((target) => target.serverLabel).join(", ") }}? They will close and relaunch on those machines.`,
+            { initialFocus: "confirm" },
+          )) ?? true;
+        if (!confirmed) return;
+      }
+      if (gatewayTargets.length > 0 && desktopTargets.length === 0) {
+        const confirmed =
+          (await requestConfirmDialog(
+            gt`Restart shared T3 Code on ${{ servers: gatewayTargets.map((target) => target.serverLabel).join(", ") }}? Running threads may be interrupted.`,
             { initialFocus: "confirm" },
           )) ?? true;
         if (!confirmed) return;
@@ -329,6 +344,7 @@ export function ServerUpdateAction({
   selfUpdate,
   installation,
   desktopAppUpdate = false,
+  gatewaySelfUpdate = false,
   targetVersion,
   channel,
   label,
@@ -339,7 +355,7 @@ export function ServerUpdateAction({
 }: ServerUpdateTarget & UpdateButtonProps) {
   const gt = useGT();
   const messages = useMessages();
-  const isDesktopAppUpdate = selfUpdate === "desktop-managed";
+  const isDesktopAppUpdate = selfUpdate === "desktop-managed" && !gatewaySelfUpdate;
   const serverConfig = useServerConfigs().get(environmentId);
   const serverVersion = serverConfig?.environment.serverVersion;
   const refusal = refusedUpdateReason(serverConfig, targetVersion);
@@ -390,7 +406,7 @@ export function ServerUpdateAction({
     ) {
       return;
     }
-    if (isDesktopAppUpdate) {
+    if (isDesktopAppUpdate && !gatewaySelfUpdate) {
       const confirmed =
         (await requestConfirmDialog(
           gt`Update the T3 Code desktop app that runs the ${{ serverLabel }}? It will close and relaunch on that machine.`,
@@ -406,6 +422,7 @@ export function ServerUpdateAction({
       serverLabel,
       selfUpdate,
       desktopAppUpdate,
+      gatewaySelfUpdate,
       targetVersion,
     });
   };
@@ -431,7 +448,7 @@ export function ServerUpdateAction({
     );
   }
 
-  if (selfUpdate === "desktop-managed" && !desktopAppUpdate) {
+  if (selfUpdate === "desktop-managed" && !desktopAppUpdate && !gatewaySelfUpdate) {
     return (
       <span className="text-muted-foreground text-xs">
         <T>Update the desktop app on that machine to update this server.</T>

@@ -1433,6 +1433,7 @@
   "df0efc81cb7bcfa1": ["Version ", ["version"]],
   "004b2b37fbbf025e": ["Géré par ", ["organization"], "."],
   "8970e5abf453eb43": "L’app de bureau de cette machine se ferme et se relance pour se mettre à jour.",
+  "9247ea808c236976": "Shared T3 Code restarts on this machine to update.",
   "513d89bb3dc1272b": ["Obtenir de l’aide de ", ["organization"]],
   "785d723afe13e35d": "Rechercher des mises à jour",
   "98221e86b713e652": "Vérification…",

@@ -33,6 +33,11 @@ import { isSpeechPlatformSupported } from "../speech/platform.ts";
 import { opensWindowsDrivePaths } from "../workspace/hostDrivePath.ts";
 import { resolveServerEnvironmentLabel } from "./ServerEnvironmentLabel.ts";
 import { detectServerEnvironmentMachineKind } from "./ServerEnvironmentMachine.ts";
+import { isGatewayBackendArguments } from "../gateway/constants.ts";
+import { currentGatewayPlatform } from "../gateway/platform/GatewayPlatform.ts";
+import { GATEWAY_CONFIG_PATH_ENV, GatewayConfig } from "../gateway/GatewayConfig.ts";
+
+const decodeGatewayConfig = Schema.decodeUnknownOption(Schema.fromJsonString(GatewayConfig));
 
 export class ServerEnvironmentIdPersistenceError extends Schema.TaggedError<ServerEnvironmentIdPersistenceError>()(
   "ServerEnvironmentIdPersistenceError",
@@ -189,6 +194,7 @@ const makeIdentity = Effect.gen(function* () {
 /** @public */
 export const make = Effect.gen(function* () {
   const path = yield* Path.Path;
+  const fileSystem = yield* FileSystem.FileSystem;
   const serverConfig = yield* ServerConfig.ServerConfig;
   const secrets = yield* ServerSecretStore.ServerSecretStore;
   const identity = yield* ServerEnvironmentIdentity;
@@ -207,6 +213,7 @@ export const make = Effect.gen(function* () {
   ).pipe(Effect.forkScoped);
   const serverSettings = yield* ServerSettings.ServerSettingsService;
   const launcher = yield* resolveServiceLauncherMode();
+  const gatewayBackend = isGatewayBackendArguments(yield* HostProcess.Arguments);
   const serverSelfUpdate = resolveServerSelfUpdateCapability({
     desktopManaged: serverConfig.mode === "desktop",
     launcherManaged: launcher.managed,
@@ -222,6 +229,23 @@ export const make = Effect.gen(function* () {
     serverSelfUpdate === "desktop-managed" &&
     serverConfig.desktopAppUpdate === true &&
     serverConfig.desktopTelemetryControlFd !== undefined;
+  const gatewaySelfUpdate =
+    serverSelfUpdate === "desktop-managed" &&
+    gatewayBackend &&
+    (yield* Effect.gen(function* () {
+      const platform = yield* currentGatewayPlatform();
+      const environment = yield* HostProcess.Environment;
+      const configPath = environment[GATEWAY_CONFIG_PATH_ENV] || platform.layout.configPath;
+      const raw = yield* fileSystem.readFileString(configPath).pipe(Effect.option);
+      return Option.match(raw, {
+        onNone: () => false,
+        onSome: (text) =>
+          Option.match(decodeGatewayConfig(text), {
+            onNone: () => false,
+            onSome: (gatewayConfig) => gatewayConfig.selfService === true,
+          }),
+      });
+    }).pipe(Effect.orElseSucceed(() => false)));
 
   const databaseMigration = databaseMigrationHead(serverConfig.dbPath);
   const windowsDrivePaths = yield* opensWindowsDrivePaths();
@@ -322,8 +346,9 @@ export const make = Effect.gen(function* () {
       voiceM4a: (yield* findVoiceDecoder) ? "decode" : "passthrough",
       ...(serverSelfUpdate === null ? {} : { serverSelfUpdate }),
       ...(desktopSshLaunch ? { desktopSshLaunch: true } : {}),
+      ...(gatewaySelfUpdate ? { gatewaySelfUpdate: true } : {}),
       ...(serverInstallation === null ? {} : { serverInstallation }),
-      ...(serverSelfUpdate === "boot-service" || desktopAppUpdate
+      ...(serverSelfUpdate === "boot-service" || desktopAppUpdate || gatewaySelfUpdate
         ? { serverSelfUpdateProgress: true }
         : {}),
       ...(serverSelfUpdate === "boot-service" ? { serverUpdateStaging: true } : {}),

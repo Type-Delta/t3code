@@ -99,6 +99,7 @@ import {
   resolveServerConfigVersionMismatch,
   resolveServerSelfUpdateCapability,
   supportsDesktopAppUpdate,
+  supportsGatewaySelfUpdate,
 } from "~/versionSkew";
 import { hasCloudPublicConfig } from "~/cloud/publicConfig";
 import { RemoveT3ConnectEnvironmentDialog } from "../clerk/RemoveT3ConnectEnvironmentDialog";
@@ -364,6 +365,7 @@ function ConnectionsSettingsContent({
       const mismatch = resolveServerConfigVersionMismatch(environment.serverConfig, m);
       const selfUpdate = resolveServerSelfUpdateCapability(environment.serverConfig);
       const desktopAppUpdate = supportsDesktopAppUpdate(environment.serverConfig);
+      const gatewaySelfUpdate = supportsGatewaySelfUpdate(environment.serverConfig);
       if (
         !mismatch ||
         updateStatus === "running" ||
@@ -371,7 +373,7 @@ function ConnectionsSettingsContent({
         environment.connection.phase !== "connected" ||
         isDesktopLocalConnectionTarget(environment.entry.target) ||
         selfUpdate === null ||
-        (selfUpdate === "desktop-managed" && !desktopAppUpdate)
+        (selfUpdate === "desktop-managed" && !desktopAppUpdate && !gatewaySelfUpdate)
       ) {
         return [];
       }
@@ -382,6 +384,7 @@ function ConnectionsSettingsContent({
           selfUpdate,
           installation: environment.serverConfig?.environment.capabilities.serverInstallation,
           desktopAppUpdate,
+          ...(gatewaySelfUpdate ? { gatewaySelfUpdate: true } : {}),
           targetVersion: mismatch.clientVersion,
         },
       ];
@@ -1293,6 +1296,7 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
                         primaryServerConfig?.environment.capabilities.serverInstallation
                       }
                       desktopAppUpdate={supportsDesktopAppUpdate(primaryServerConfig)}
+                      gatewaySelfUpdate={supportsGatewaySelfUpdate(primaryServerConfig)}
                       targetVersion={primaryVersionMismatch.clientVersion}
                       label={
                         primaryServerUpdateState.status === "failed"

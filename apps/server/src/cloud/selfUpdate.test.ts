@@ -49,6 +49,7 @@ interface HarnessOptions {
   readonly httpClient?: HttpClient.HttpClient;
   readonly requestUpdate?: ServiceLauncherClient.ServiceLauncherClient["Service"]["requestUpdate"];
   readonly desktopAppUpdate?: DesktopAppUpdate.DesktopAppUpdate["Service"];
+  readonly gatewayBackend?: boolean;
   readonly policy?: ManagedPolicyDocument;
 }
 
@@ -205,6 +206,10 @@ const makeHarness = Effect.fn("test.make_self_update_harness")(function* (
     ),
     Effect.provideService(HostProcess.Platform, "linux"),
     Effect.provideService(HostProcess.Architecture, "x64"),
+    Effect.provideService(
+      HostProcess.Arguments,
+      options.gatewayBackend ? ["t3", "gateway", "run-backend"] : ["t3", "serve"],
+    ),
     Effect.provide(
       Layer.merge(
         ServerConfig.layer({ ...config, mode: options.mode ?? "web" }),
@@ -255,6 +260,38 @@ it.layer(NodeServices.layer)("server self update", (it) => {
         expect((yield* selfUpdate.update({ targetVersion: "1.1.0" })).updateId).toBe("launcher-id");
         expect(order).toEqual(["extract", "preflight", "accept"]);
       }),
+  );
+
+  it.effect("updates a gateway backend through the local helper", () =>
+    Effect.gen(function* () {
+      const requests: string[] = [];
+      const { selfUpdate } = yield* makeHarness({
+        mode: "desktop",
+        gatewayBackend: true,
+        httpClient: HttpClient.make((request) => {
+          requests.push(request.url);
+          return Effect.succeed(
+            HttpClientResponse.fromWeb(
+              request,
+              new Response(
+                JSON.stringify({
+                  version: 1,
+                  runtimeVersion: "1.1.0",
+                  selfService: true,
+                  joinNeedsPassword: false,
+                  user: "alice",
+                  enrolled: true,
+                }),
+                { status: 202 },
+              ),
+            ),
+          );
+        }),
+      });
+      const result = yield* selfUpdate.update({ targetVersion: "1.2.0" });
+      expect(result).toEqual({ targetVersion: "1.2.0", method: "respawn" });
+      expect(requests).toEqual(["http://127.0.0.1:3774/v1/update"]);
+    }),
   );
 
   // regression: #34502 a remote update never replaces the launcher, so it can be older than the server
@@ -334,6 +371,23 @@ it.layer(NodeServices.layer)("server self update", (it) => {
       expect(urls.length).toBeGreaterThan(0);
       for (const url of urls)
         expect(url).toMatch(/^https:\/\/updates\.example\.com\/t3code\/v1\.[12]\.0\//);
+    }),
+  );
+
+  it.effect("applies managed nightly policy to gateway-owned updates", () =>
+    Effect.gen(function* () {
+      const policy: ManagedPolicyDocument = {
+        schemaVersion: 1,
+        organization: "Example Corp",
+        limits: { updates: { mode: "auto", allowNightly: false } },
+      };
+      const { selfUpdate } = yield* makeHarness({ mode: "desktop", gatewayBackend: true, policy });
+      const error = yield* selfUpdate
+        .update({ targetVersion: "1.2.0-nightly.20261230.1" })
+        .pipe(Effect.flip);
+      expect(error.reason).toBe(
+        "Example Corp manages T3 Code updates. Only stable releases can be installed.",
+      );
     }),
   );
 

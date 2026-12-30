@@ -110,7 +110,8 @@ export const updateOutdatedHost = Effect.fn("clientRuntime.connection.updateOutd
     if (
       capabilities.serverSelfUpdate === undefined ||
       (capabilities.serverSelfUpdate === "desktop-managed" &&
-        capabilities.desktopAppUpdate !== true)
+        capabilities.desktopAppUpdate !== true &&
+        capabilities.gatewaySelfUpdate !== true)
     ) {
       return yield* new OutdatedHostUpdateError({
         environmentId,

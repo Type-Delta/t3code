@@ -1,4 +1,9 @@
 import { DESKTOP_UPDATE_IN_PROGRESS_MARKER_FILE } from "@t3tools/contracts/desktopBootstrap";
+import {
+  GATEWAY_HELPER_HEADER,
+  GATEWAY_HELPER_PORT,
+  GatewayHelperError,
+} from "@t3tools/contracts/gatewayHelper";
 import type { ServerSelfUpdateCapability } from "@t3tools/contracts/environment";
 import {
   ServerSelfUpdateError,
@@ -23,6 +28,7 @@ import * as Schedule from "effect/Schedule";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientRequest from "effect/http/HttpClientRequest";
 
 import {
   CLI_RELEASE_BASE_URL_ENV,
@@ -52,6 +58,7 @@ import { readAlwaysOn } from "./alwaysOn.ts";
 import { bootServiceProgramOf, bootServiceUnitPath } from "./bootService.ts";
 import { runStagedServicePreflight } from "./servicePreflight.ts";
 import * as ServiceLauncherClient from "./serviceLauncherClient.ts";
+import { isGatewayBackendArguments } from "../gateway/constants.ts";
 import {
   compareExactServiceVersions,
   decodeServiceUnit,
@@ -59,6 +66,7 @@ import {
 } from "./serviceProtocol.ts";
 
 const isPreflightBlocked = Schema.is(PinnedRuntimePreflightBlockedError);
+const decodeGatewayHelperError = Schema.decodeOption(Schema.fromJsonString(GatewayHelperError));
 
 export function resolveServerSelfUpdateCapability(input: {
   readonly desktopManaged: boolean;
@@ -178,6 +186,7 @@ export const make = Effect.fn("cloud.server_self_update.make")(function* () {
   const path = yield* Path.Path;
   const platform = yield* HostProcess.Platform;
   const arch = yield* HostProcess.Architecture;
+  const gatewayBackend = isGatewayBackendArguments(yield* HostProcess.Arguments);
   const httpClient = yield* HttpClient.HttpClient;
   const mirror = managedUpdateMirror(policy.document);
   const releaseBaseUrl =
@@ -206,24 +215,71 @@ export const make = Effect.fn("cloud.server_self_update.make")(function* () {
       databaseMigration: () => databaseMigrationHead(serverConfig.dbPath),
     });
 
+  const updateGatewayRuntime = Effect.fn("cloud.server_self_update.update_gateway_runtime")(
+    (targetVersion: string): Effect.Effect<ServerSelfUpdateResult, ServerSelfUpdateError> =>
+      Effect.gen(function* () {
+        const request = HttpClientRequest.post(
+          `http://127.0.0.1:${GATEWAY_HELPER_PORT}/v1/update`,
+        ).pipe(
+          HttpClientRequest.setHeader(GATEWAY_HELPER_HEADER, "1"),
+          HttpClientRequest.setHeader("host", `127.0.0.1:${GATEWAY_HELPER_PORT}`),
+          HttpClientRequest.bodyJsonUnsafe({ version: targetVersion }),
+        );
+        const response = yield* httpClient
+          .execute(request)
+          .pipe(
+            Effect.mapError((cause) =>
+              failWith("Could not contact the shared T3 Code updater.", cause),
+            ),
+          );
+        if (response.status < 200 || response.status >= 300) {
+          const body = yield* response.text.pipe(Effect.orElseSucceed(() => ""));
+          const error = decodeGatewayHelperError(body);
+          return yield* failWith(
+            Option.getOrElse(error, () => ({
+              error: "The shared T3 Code updater refused the update.",
+            })).error,
+          );
+        }
+        return { targetVersion, method: "respawn" as const };
+      }),
+  );
+
   const update: ServerSelfUpdate["Service"]["update"] = Effect.fn(
     "cloud.server_self_update.update",
   )(function* (input, reportProgress = () => Effect.void, onHandoffAccepted = () => Effect.void) {
     const policyRefusal = managedUpdateRefusal(
       policy.document,
-      capability === "boot-service" ? cliReleaseChannelOf(input.targetVersion.trim()) : undefined,
+      capability === "boot-service" || gatewayBackend
+        ? cliReleaseChannelOf(input.targetVersion.trim())
+        : undefined,
     );
     if (policyRefusal !== undefined) {
       return yield* failWith(policyRefusal);
     }
     if (capability === "desktop-managed") {
-      const unsafeCrossing = input.channel === undefined ? null : crossesTrackUnsafely(input);
+      const unsafeCrossing =
+        gatewayBackend || input.channel !== undefined ? crossesTrackUnsafely(input) : null;
       if (unsafeCrossing !== null) return yield* failWith(unsafeCrossing);
+      if (gatewayBackend && mirror !== undefined) {
+        return yield* failWith(
+          "Shared T3 Code updates require the gateway's configured update mirror.",
+        );
+      }
       if (desktopAppUpdate.available) {
         return yield* desktopAppUpdate.run(reportProgress, {
           targetVersion: input.targetVersion,
           ...(input.channel === undefined ? {} : { channel: input.channel }),
         });
+      }
+      if (gatewayBackend) {
+        if (input.stageOnly === true) {
+          return yield* failWith("Shared gateway updates cannot be staged separately.");
+        }
+        yield* reportProgress("downloading");
+        const result = yield* updateGatewayRuntime(input.targetVersion);
+        yield* reportProgress("installing");
+        return result;
       }
       return yield* failWith(
         "This server is managed by the T3 Code desktop app on its machine; update the desktop app to update it.",

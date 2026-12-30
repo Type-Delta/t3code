@@ -17,6 +17,7 @@ import {
   resolveServerConfigVersionMismatch,
   resolveServerSelfUpdateCapability,
   supportsDesktopAppUpdate,
+  supportsGatewaySelfUpdate,
 } from "~/versionSkew";
 import {
   ServerUpdateAction,
@@ -61,6 +62,7 @@ export function useAutoBalanceUpdateBanner(
       return [];
     const selfUpdate = resolveServerSelfUpdateCapability(environment.serverConfig);
     const desktopAppUpdate = supportsDesktopAppUpdate(environment.serverConfig);
+    const gatewaySelfUpdate = supportsGatewaySelfUpdate(environment.serverConfig);
     const targetVersion = state.status === "idle" ? mismatch!.clientVersion : state.targetVersion;
     return [
       {
@@ -72,7 +74,10 @@ export function useAutoBalanceUpdateBanner(
         targetVersion,
         refusal: refusedUpdateReason(environment.serverConfig, targetVersion),
         connected: environment.connection.phase === "connected",
-        remoteUpdate: selfUpdate !== null && (selfUpdate !== "desktop-managed" || desktopAppUpdate),
+        remoteUpdate:
+          selfUpdate !== null &&
+          (selfUpdate !== "desktop-managed" || desktopAppUpdate || gatewaySelfUpdate),
+        gatewaySelfUpdate,
         desktopSshLaunch: selfUpdate === null && isDesktopSshLaunched(environment.serverConfig),
         state,
         dismissKey,

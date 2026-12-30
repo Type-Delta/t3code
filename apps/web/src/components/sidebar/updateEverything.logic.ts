@@ -19,6 +19,7 @@ import {
   isDesktopSshLaunched,
   resolveServerSelfUpdateCapability,
   resolveVersionMismatch,
+  supportsGatewaySelfUpdate,
   supportsDesktopAppUpdate,
 } from "~/versionSkew";
 import {
@@ -146,7 +147,9 @@ export function collectServerUpdateTargets(
     const selfUpdate = resolveServerSelfUpdateCapability(config);
     const managedDenial = managedMachineUpdateDenial(
       config,
-      selfUpdate === "desktop-managed" ? undefined : targetVersion,
+      selfUpdate === "desktop-managed" && !supportsGatewaySelfUpdate(config)
+        ? undefined
+        : targetVersion,
       resolve,
     );
     if (managedDenial !== undefined) {
@@ -154,11 +157,12 @@ export function collectServerUpdateTargets(
       continue;
     }
     const desktopAppUpdate = supportsDesktopAppUpdate(config);
+    const gatewaySelfUpdate = supportsGatewaySelfUpdate(config);
     if (selfUpdate === null) {
       skip(manualUpdateReason(config, targetVersion, resolve));
       continue;
     }
-    if (selfUpdate === "desktop-managed" && !desktopAppUpdate) {
+    if (selfUpdate === "desktop-managed" && !desktopAppUpdate && !gatewaySelfUpdate) {
       skip(resolve(UPDATE_ON_THAT_MACHINE));
       continue;
     }
@@ -167,7 +171,7 @@ export function collectServerUpdateTargets(
     // Nightly host behind a Stable target has something newer; a Stable host may not.
     if (
       serverChannel !== cliReleaseChannelOf(targetVersion) &&
-      (selfUpdate !== "desktop-managed" || serverChannel === "stable")
+      (selfUpdate !== "desktop-managed" || gatewaySelfUpdate || serverChannel === "stable")
     ) {
       skip(resolve(msg`on the ${{ channel: serverChannel }} channel`));
       continue;
@@ -184,6 +188,7 @@ export function collectServerUpdateTargets(
       selfUpdate,
       installation: config.environment.capabilities.serverInstallation,
       desktopAppUpdate,
+      ...(gatewaySelfUpdate ? { gatewaySelfUpdate: true } : {}),
       targetVersion,
     };
     targets.push(target);
@@ -376,6 +381,7 @@ export function collectChannelSwitchTargets(
       selfUpdate,
       installation: config?.environment.capabilities.serverInstallation,
       desktopAppUpdate: config !== null && supportsDesktopAppUpdate(config),
+      ...(config !== null && supportsGatewaySelfUpdate(config) ? { gatewaySelfUpdate: true } : {}),
       targetVersion,
       ...(selfUpdate === "desktop-managed" ? { channel: release.channel } : {}),
       ...(release.databaseMigration === undefined
@@ -907,7 +913,10 @@ export interface UpdateEverythingPlan {
     readonly label: string;
   }>;
   readonly servers: ReadonlyArray<
-    Pick<ServerUpdateTarget, "environmentId" | "serverLabel" | "selfUpdate" | "targetVersion">
+    Pick<
+      ServerUpdateTarget,
+      "environmentId" | "serverLabel" | "selfUpdate" | "gatewaySelfUpdate" | "targetVersion"
+    >
   >;
   readonly providerMachines: ReadonlyArray<{
     readonly environmentId: EnvironmentId;
@@ -1145,7 +1154,10 @@ export function describeUpdateEverything(
   }
   for (const server of plan.servers) {
     update(server.environmentId, server.serverLabel, {
-      app: server.selfUpdate === "desktop-managed" ? "desktop-app" : "server",
+      app:
+        server.gatewaySelfUpdate === true || server.selfUpdate !== "desktop-managed"
+          ? "server"
+          : "desktop-app",
     });
   }
   const drivers = new Set<ProviderDriverKind>();

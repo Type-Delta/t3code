@@ -7,6 +7,7 @@ import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Path from "effect/Path";
 
 import { DEFAULT_SIGNAL_EXPORT } from "@t3tools/shared/observability";
 import * as HostProcess from "@t3tools/shared/HostProcess";
@@ -153,6 +154,82 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("ServerEnvironmen
         );
         expect(descriptor.capabilities.desktopSshLaunch).toBe(advertised);
       }),
+  );
+  it.effect("advertises gateway-owned desktop updates without a desktop control fd", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const baseDir = yield* fs.makeTempDirectoryScoped();
+      const config = yield* makeServerConfig(baseDir);
+      const gatewayConfigPath = path.join(baseDir, "gateway.json");
+      yield* fs.writeFileString(
+        gatewayConfigPath,
+        JSON.stringify({
+          version: 1,
+          listen: { host: "0.0.0.0", port: 3773 },
+          users: {},
+          selfService: true,
+        }),
+      );
+      yield* fs.makeDirectory(config.stateDir, { recursive: true });
+      const descriptor = yield* Effect.gen(function* () {
+        const environment = yield* ServerEnvironment.ServerEnvironment;
+        return yield* environment.getDescriptor;
+      }).pipe(
+        Effect.provide(
+          ServerEnvironment.layer.pipe(
+            Layer.provide(layerEmptySecretStore),
+            Layer.provide(ServerSettings.layerTest()),
+            Layer.provide(ServerConfig.layer({ ...config, mode: "desktop" })),
+          ),
+        ),
+        Effect.provideService(HostProcess.Arguments, ["t3", "gateway", "run-backend"]),
+        Effect.provideService(HostProcess.Environment, {
+          T3CODE_GATEWAY_CONFIG: gatewayConfigPath,
+        }),
+      );
+      expect(descriptor.capabilities).toMatchObject({
+        serverSelfUpdate: "desktop-managed",
+        gatewaySelfUpdate: true,
+        serverSelfUpdateProgress: true,
+      });
+    }),
+  );
+  it.effect("does not advertise gateway updates when self-service is disabled", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const baseDir = yield* fs.makeTempDirectoryScoped();
+      const config = yield* makeServerConfig(baseDir);
+      const gatewayConfigPath = path.join(baseDir, "gateway.json");
+      yield* fs.writeFileString(
+        gatewayConfigPath,
+        JSON.stringify({
+          version: 1,
+          listen: { host: "0.0.0.0", port: 3773 },
+          users: {},
+          selfService: false,
+        }),
+      );
+      yield* fs.makeDirectory(config.stateDir, { recursive: true });
+      const descriptor = yield* Effect.gen(function* () {
+        const environment = yield* ServerEnvironment.ServerEnvironment;
+        return yield* environment.getDescriptor;
+      }).pipe(
+        Effect.provide(
+          ServerEnvironment.layer.pipe(
+            Layer.provide(layerEmptySecretStore),
+            Layer.provide(ServerSettings.layerTest()),
+            Layer.provide(ServerConfig.layer({ ...config, mode: "desktop" })),
+          ),
+        ),
+        Effect.provideService(HostProcess.Arguments, ["t3", "gateway", "run-backend"]),
+        Effect.provideService(HostProcess.Environment, {
+          T3CODE_GATEWAY_CONFIG: gatewayConfigPath,
+        }),
+      );
+      expect(descriptor.capabilities.gatewaySelfUpdate).toBeUndefined();
+    }),
   );
   it.effect.each([
     { desktopAppUpdate: false, advertised: undefined },

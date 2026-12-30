@@ -107,6 +107,12 @@ export function supportsDesktopAppUpdate(
   return serverConfig?.environment.capabilities.desktopAppUpdate === true;
 }
 
+export function supportsGatewaySelfUpdate(
+  serverConfig: Pick<ServerConfig, "environment"> | null | undefined,
+): boolean {
+  return serverConfig?.environment.capabilities.gatewaySelfUpdate === true;
+}
+
 export function manualServerUpdateCommand(
   targetVersion: string,
   installation?: ServerInstallation,
