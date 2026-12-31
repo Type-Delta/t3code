@@ -41,6 +41,7 @@ import * as DesktopWebLinks from "./app/DesktopWebLinks.ts";
 import * as DesktopAppIdentity from "./app/DesktopAppIdentity.ts";
 import * as DesktopConnectionCatalogStore from "./app/DesktopConnectionCatalogStore.ts";
 import * as DesktopClerk from "./app/DesktopClerk.ts";
+import * as DesktopClerkTokenStorage from "./app/DesktopClerkTokenStorage.ts";
 import * as DesktopCustomFrontend from "./app/DesktopCustomFrontend.ts";
 import * as DesktopCliCommand from "./app/DesktopCliCommand.ts";
 import * as DesktopApplicationMenu from "./window/DesktopApplicationMenu.ts";
@@ -139,13 +140,16 @@ const layerDesktopSshEnvironment = Layer.unwrap(
   }),
 );
 
+const layerElectronSafeStorage = ElectronSafeStorage.layer.pipe(
+  Layer.provide(MacKeychainStorage.layer),
+);
+
 const layerElectron = Layer.mergeAll(
   ElectronApp.layer,
   ElectronDialog.layer,
   ElectronMenu.layer,
   ElectronPowerMonitor.layer,
   ElectronProtocol.layer,
-  ElectronSafeStorage.layer.pipe(Layer.provide(MacKeychainStorage.layer)),
   ElectronShell.layer,
   ElectronTheme.layer,
   ElectronUpdater.layer,
@@ -280,8 +284,11 @@ const layerDesktopApplication = Layer.mergeAll(
 );
 
 // Clerk resolves userData before Electron is ready, so it gets the synchronous FileSystem.
+// Token storage and MacKeychainStorage stay outside it so post-ready writes use Node's FileSystem.
 const layerDesktopClerk = DesktopClerk.layer.pipe(
   Layer.provide(DesktopPreReadyFileSystem.layer),
+  Layer.provide(DesktopClerkTokenStorage.layer),
+  Layer.provideMerge(layerElectronSafeStorage),
   Layer.provideMerge(ElectronShell.layer),
   Layer.provideMerge(layerDesktopEnvironment),
   Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),

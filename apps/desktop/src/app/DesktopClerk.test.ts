@@ -43,9 +43,11 @@ import * as Exit from "effect/Exit";
 import * as FileSystem from "effect/FileSystem";
 import * as ElectronApp from "../electron/ElectronApp.ts";
 import * as ElectronDialog from "../electron/ElectronDialog.ts";
+import * as ElectronSafeStorage from "../electron/ElectronSafeStorage.ts";
 import * as ElectronShell from "../electron/ElectronShell.ts";
 import * as ElectronWindow from "../electron/ElectronWindow.ts";
 import * as DesktopClerk from "./DesktopClerk.ts";
+import * as DesktopClerkTokenStorage from "./DesktopClerkTokenStorage.ts";
 import * as DesktopState from "./DesktopState.ts";
 import * as DesktopWebLinks from "./DesktopWebLinks.ts";
 import * as DesktopEnvironment from "./DesktopEnvironment.ts";
@@ -117,6 +119,24 @@ const layerDesktopClerk = (
       ).pipe(Effect.asVoid),
   } as unknown as ElectronApp.ElectronApp["Service"];
 
+  const safeStorage = ElectronSafeStorage.ElectronSafeStorage.of({
+    isEncryptionAvailable: Effect.succeed(true),
+    encryptString: (value) => Effect.succeed(Buffer.from(value, "utf8")),
+    decryptString: (value) => Effect.succeed(Buffer.from(value).toString("utf8")),
+    selectedStorageBackend: Effect.succeedNone,
+  });
+
+  const tokenStorageLayer = DesktopClerkTokenStorage.layer.pipe(
+    Layer.provide(
+      Layer.mergeAll(
+        pathLayer,
+        fileSystemLayer,
+        Layer.succeed(HostProcess.Platform, platform),
+        Layer.succeed(ElectronSafeStorage.ElectronSafeStorage, safeStorage),
+      ),
+    ),
+  );
+
   return DesktopClerk.layer.pipe(
     Layer.provide(
       Layer.mergeAll(
@@ -124,6 +144,7 @@ const layerDesktopClerk = (
         Layer.succeed(DesktopEnvironment.DesktopEnvironment, environment),
         Layer.succeed(ElectronApp.ElectronApp, electronApp),
         Layer.succeed(ElectronShell.ElectronShell, shell),
+        tokenStorageLayer,
         fileSystemLayer,
       ),
     ),
@@ -182,10 +203,19 @@ describe("DesktopClerk", () => {
         "on:open-file",
         "createClerkBridge",
       ]);
-      assert.deepEqual(storageMock.mock.calls, [
-        [{ path: NodePath.posix.resolve(clerkStateDir, "clerk") }],
-      ]);
-      assert.strictEqual(createClerkBridgeMock.mock.calls[0]?.[0]?.storage, storageAdapter);
+      if (platform === "darwin") {
+        assert.deepEqual(storageMock.mock.calls, []);
+        assert.notStrictEqual(createClerkBridgeMock.mock.calls[0]?.[0]?.storage, storageAdapter);
+        assert.strictEqual(
+          typeof createClerkBridgeMock.mock.calls[0]?.[0]?.storage?.getItem,
+          "function",
+        );
+      } else {
+        assert.deepEqual(storageMock.mock.calls, [
+          [{ path: NodePath.posix.resolve(clerkStateDir, "clerk") }],
+        ]);
+        assert.strictEqual(createClerkBridgeMock.mock.calls[0]?.[0]?.storage, storageAdapter);
+      }
     },
   );
 

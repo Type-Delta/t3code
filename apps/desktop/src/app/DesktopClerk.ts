@@ -1,6 +1,5 @@
 import { createClerkBridge } from "@clerk/electron";
 import * as NodeURL from "node:url";
-import { storage } from "@clerk/electron/storage";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -27,6 +26,7 @@ import * as ElectronApp from "../electron/ElectronApp.ts";
 import * as ElectronProtocol from "../electron/ElectronProtocol.ts";
 import * as ElectronWindow from "../electron/ElectronWindow.ts";
 import * as DesktopUserData from "./DesktopUserData.ts";
+import * as DesktopClerkTokenStorage from "./DesktopClerkTokenStorage.ts";
 import * as DesktopEnvironment from "./DesktopEnvironment.ts";
 import * as DesktopState from "./DesktopState.ts";
 import * as DesktopWebLinks from "./DesktopWebLinks.ts";
@@ -110,9 +110,12 @@ const decodeLaunchInstanceMetadata = Schema.decodeUnknownOption(
   }),
 );
 
-function createDesktopClerkBridge(tokenDirectory: string, isDevelopment: boolean) {
+function createDesktopClerkBridge(
+  tokenStorage: DesktopClerkTokenStorage.ClerkTokenStorage,
+  isDevelopment: boolean,
+) {
   return createClerkBridge({
-    storage: storage({ path: tokenDirectory }),
+    storage: tokenStorage,
     manageSingleInstanceLock: false,
     passkeys: true,
     renderer: {
@@ -130,6 +133,7 @@ export const make = Effect.gen(function* () {
   const environment = yield* DesktopEnvironment.DesktopEnvironment;
   const electronApp = yield* ElectronApp.ElectronApp;
   const shell = yield* ElectronShell.ElectronShell;
+  const tokenStorage = yield* DesktopClerkTokenStorage.DesktopClerkTokenStorage;
   const path = yield* Path.Path;
 
   // Must not yield: the bridge registers a scheme Electron rejects once ready.
@@ -186,7 +190,7 @@ export const make = Effect.gen(function* () {
     Effect.try({
       try: () =>
         createDesktopClerkBridge(
-          path.resolve(environment.stateDir, "clerk"),
+          tokenStorage.create(path.resolve(environment.stateDir, "clerk")),
           environment.isDevelopment,
         ),
       catch: (cause) =>

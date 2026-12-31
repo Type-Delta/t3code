@@ -15,6 +15,7 @@ const { safeStorage } = vi.hoisted(() => ({
 }));
 vi.mock("electron", () => ({ safeStorage }));
 
+import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
 import * as ElectronSafeStorage from "./ElectronSafeStorage.ts";
 import * as MacKeychainStorage from "./MacKeychainStorage.ts";
 
@@ -64,4 +65,21 @@ describe("ElectronSafeStorage", () => {
       ),
     ),
   );
+
+  it("includes t3code Safe Storage as a fallback after the current stage item", () => {
+    const items = MacKeychainStorage.resolveMacKeychainItems({
+      branding: DesktopEnvironment.resolveDesktopAppBranding({
+        isDevelopment: false,
+        appVersion: "0.1.1801-nightly.20261231.1",
+      }),
+    });
+    assert.deepEqual(items[0], {
+      service: "T3 Code Nightly Safe Storage",
+      account: "T3 Code Nightly",
+    });
+    assert.deepEqual(items.at(-1), {
+      service: "t3code Safe Storage",
+      account: "t3code Key",
+    });
+  });
 });

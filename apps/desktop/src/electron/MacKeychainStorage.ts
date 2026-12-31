@@ -65,8 +65,8 @@ const resolveMacKeychainHelperPaths = (
   };
 };
 
-const resolveMacKeychainItems = (
-  environment: DesktopEnvironment.DesktopEnvironment["Service"],
+export const resolveMacKeychainItems = (
+  environment: Pick<DesktopEnvironment.DesktopEnvironment["Service"], "branding">,
 ): readonly MacKeychainItem[] => {
   const currentName = `${environment.branding.baseName} ${environment.branding.stageLabel}`;
   return [
@@ -75,6 +75,8 @@ const resolveMacKeychainItems = (
     { service: "T3 Code Safe Storage", account: "T3 Code Key" },
     { service: "T3 Code (Beta) Safe Storage", account: "T3 Code (Beta)" },
     { service: "T3 Code (Nightly) Safe Storage", account: "T3 Code (Nightly)" },
+    // Electron packaged with productName "t3code" wrote this item before DL076.
+    { service: "t3code Safe Storage", account: "t3code Key" },
   ].filter(
     (item, index, items) =>
       items.findIndex(
