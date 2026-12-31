@@ -98,14 +98,20 @@ failed startup status. Codex does the same through `mcpServerStatus/list` before
 connected status clears the startup failure even when the same provider process stayed open. T3's
 own server and Claude.ai connectors do not participate in the Claude retry loop. The Tools settings
 page has an explicit refresh action on web and both mobile clients that rereads the gateway and
-agent MCP inventories. Delegated children that have an armed usage-limit auto-resume remain pending
-in their parent until the resumed run settles, so the parent receives no completion wake for an
-automatic recovery.
+agent MCP inventories. Local delegated children that have an armed usage-limit auto-resume remain
+pending in their parent until the resumed run settles. When the reset time is under an hour away,
+the parent receives no wake. When the reset time is an hour or more away, the server sends the
+parent a non-terminal delegated-task notification with the delay and reset time so the parent can
+wait, switch the child thread to another model via `t3_thread_send` context handoff (preferred over
+cancelling; switching models disarms the stale `limitRecovery`), or cancel it with `task_cancel`
+and start over. Quiet follow-ups where the parent has not joined do not wake the parent.
 
 **Implementation evidence:** `apps/server/src/orchestration-v2/Adapters/ClaudeAdapter.ts`,
 `apps/server/src/orchestration-v2/Adapters/ClaudeAdapter.test.ts`,
 `apps/server/src/orchestration-v2/Adapters/CodexAdapter.ts`,
 `apps/server/src/orchestration-v2/Adapters/CodexAdapter.test.ts`,
+`apps/server/src/orchestration-v2/Orchestrator.ts`,
+`apps/server/src/orchestration-v2/usageLimitRecovery.ts`,
 `apps/server/src/orchestration-v2/DelegatedCompletionDelivery.test.ts`,
 `apps/web/src/components/settings/ToolsSettingsPanel.tsx`,
 `apps/mobile/src/features/settings/SettingsToolsRouteScreen.tsx`, and
