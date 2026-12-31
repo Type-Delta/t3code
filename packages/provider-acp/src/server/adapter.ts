@@ -822,10 +822,12 @@ export interface AcpAdapterFlavor {
    * True when a queued wake or in-flight reply has not streamed yet, so a settled turn waits
    * through `ACP_OPEN_REPLY_QUIET_LIMIT`. Wakes queued before `promptSentAt`, the clock millis of
    * the session's latest turn-opening prompt (not a steer), do not count.
+   * An early settlement check can also ask about commands the provider still expects to finish.
    */
   readonly hasPendingReply?: (
     sessionId: string,
     promptSentAt: number | undefined,
+    runningCommands?: { readonly tracked: boolean },
   ) => Effect.Effect<boolean>;
   /** The model the agent ran the session's latest reply on, when ACP does not report it. */
   readonly executedModel?: (sessionId: string) => Effect.Effect<string | undefined>;
@@ -1055,6 +1057,7 @@ export interface AcpAdapterOptions {
     readonly onCancelHeld?: () => Effect.Effect<void>;
     readonly afterPromptSettledWithBackgroundWork?: () => Effect.Effect<void>;
     readonly afterPromptCallback?: () => Effect.Effect<void>;
+    readonly afterUnsettledReplyVerification?: () => Effect.Effect<void>;
     /** The parked-subagent poller entered (`true`) or left (`false`) its sleep between reads. */
     readonly onParkedSubagentPollSleep?: (asleep: boolean) => Effect.Effect<void>;
   };
@@ -2247,26 +2250,40 @@ function acpPostSettleWakeEvidence(notification: EffectAcpSchema.SessionNotifica
 }
 
 /** Still-running tool updates can outlast the quiet window; they must not offer completion wakes. */
-function acpPostSettleContinuationOfferEvidence(
+function acpPostSettleContinuationTrigger(
   notification: EffectAcpSchema.SessionNotification,
   flavor: Pick<AcpAdapterFlavor, "normalizeToolCall"> = {},
-): boolean {
-  if (!acpPostSettleWakeEvidence(notification)) {
-    return false;
-  }
+  projectedTool?: AcpToolCallState,
+): "output" | { readonly toolCallId: string; readonly report: BackgroundWorkReport } | undefined {
+  if (!acpPostSettleWakeEvidence(notification)) return;
   const update = notification.update;
   if (update.sessionUpdate === "agent_message_chunk") {
-    return (acpContentBlockDisplayText(update.content)?.trim().length ?? 0) > 0;
+    if ((acpContentBlockDisplayText(update.content)?.trim().length ?? 0) > 0) return "output";
   }
   if (update.sessionUpdate === "tool_call" || update.sessionUpdate === "tool_call_update") {
-    return parseSessionUpdateEvent(notification).events.some((event) => {
-      if (event._tag !== "ToolCallUpdated") return false;
+    for (const event of parseSessionUpdateEvent(notification).events) {
+      if (event._tag !== "ToolCallUpdated") continue;
       // Normalized first: an agent can report a background start as completed.
       const toolCall = flavor.normalizeToolCall?.(event.toolCall) ?? event.toolCall;
-      return toolCall.status === "completed" || toolCall.status === "failed";
-    });
+      if (toolCall.status === "completed" || toolCall.status === "failed") {
+        const command = projectedTool ?? toolCall;
+        if (command.kind !== "execute" || !command.command) return "output";
+        const previousExitCode = commandExitCode(command.data.rawOutput ?? command.data.content);
+        const exitCode =
+          commandExitCode(toolCall.data.rawOutput ?? toolCall.data.content) ??
+          (toolCall.status === "failed" && previousExitCode === 0 ? undefined : previousExitCode);
+        return {
+          toolCallId: toolCall.toolCallId,
+          report: {
+            kind: "command",
+            label: command.command,
+            outcome: exitCode !== undefined && exitCode !== 0 ? "failed" : toolCall.status,
+            exitCode,
+          },
+        };
+      }
+    }
   }
-  return false;
 }
 
 /**
@@ -3666,6 +3683,7 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
         const continuationRequested = yield* Ref.make<false | "worker" | "provider">(false);
         const continuationGeneration = yield* Ref.make(0);
         const continuationPermit = yield* Semaphore.make(1);
+        let pendingCommandReports: Map<string, BackgroundWorkReport> | undefined;
         const continuationClosed = yield* Ref.make(false);
         // Quarantine stopped-run events so they cannot wake or attach to later runs.
         const stoppedRunQuarantine = yield* Ref.make(false);
@@ -3818,8 +3836,9 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
             subagents.some(acpSubagentHasPendingBackgroundWork) ||
             (yield* Ref.get(continuationRequested)) !== false ||
             (options?.allowBufferedWake !== true &&
-              (yield* Ref.get(wakeBuffer)).some((notification) =>
-                acpPostSettleContinuationOfferEvidence(notification, flavor),
+              (yield* Ref.get(wakeBuffer)).some(
+                (notification) =>
+                  acpPostSettleContinuationTrigger(notification, flavor) !== undefined,
               ))
           );
         });
@@ -7706,6 +7725,7 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
         const offerContinuationRun = Effect.fnUntraced(function* (
           sessionId: string,
           source: "worker" | "provider" = "provider",
+          trigger?: ReturnType<typeof acpPostSettleContinuationTrigger>,
         ) {
           if (continuationRequests === undefined) {
             return false;
@@ -7715,6 +7735,9 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
               if (yield* Ref.get(continuationClosed)) return Option.none();
               if (yield* Ref.get(stoppedRunQuarantine)) return Option.none();
               if (yield* Ref.get(continuationRequested)) {
+                if (typeof trigger === "object") {
+                  pendingCommandReports?.set(trigger.toolCallId, trigger.report);
+                }
                 // This completion piggybacks on the already-offered wake, so attach its ids to it.
                 const unassigned = yield* Ref.getAndSet(
                   unassignedEndedDetachedAwaitedIds,
@@ -7741,12 +7764,19 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
                 reports,
                 { reports, offered: new Set(reports.keys()) },
               ]);
-              return Option.some({ route, generation, reports });
+              const commands = new Map(pendingCommandReports ?? []);
+              if (typeof trigger === "object") commands.set(trigger.toolCallId, trigger.report);
+              pendingCommandReports = commands;
+              return Option.some({ route, generation, reports, commands });
             }),
           );
           if (Option.isNone(pending)) return false;
-          const { route, generation, reports } = pending.value;
-          const notification = backgroundWorkNotification([...reports.values()]);
+          const { route, generation, reports, commands } = pending.value;
+          const initialNotification =
+            backgroundWorkNotification([...reports.values(), ...commands.values()]) ?? undefined;
+          const closeCommandReports = () => {
+            if (pendingCommandReports === commands) pendingCommandReports = undefined;
+          };
           yield* Effect.logInfo("orchestration-v2.acp-wake-turn-detected", {
             driver,
             providerSessionId: input.providerSessionId,
@@ -7755,6 +7785,7 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
           });
           const clearOwner = Effect.gen(function* () {
             if ((yield* Ref.get(continuationGeneration)) !== generation) return;
+            closeCommandReports();
             yield* Ref.set(continuationRequested, false);
             const ownedEndedIds = yield* Ref.getAndSet(
               activeContinuationEndedAwaitedIds,
@@ -7771,7 +7802,13 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
             providerThreadId: route.providerThreadId,
             driver,
             detail: null,
-            ...(notification === null ? {} : { notification }),
+            ...(initialNotification === undefined ? {} : { notification: initialNotification }),
+            resolveNotification: Effect.sync(() => {
+              closeCommandReports();
+              return (
+                backgroundWorkNotification([...reports.values(), ...commands.values()]) ?? undefined
+              );
+            }),
             clearIfCurrent,
             onRunEndedWithoutStarting: clearIfCurrent,
             dispatchIfCurrent: (effect) =>
@@ -7803,7 +7840,7 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
           notification: EffectAcpSchema.SessionNotification,
           active: ActiveAcpTurn | null,
         ) {
-          const none = { projected: false, detachedAwaitedEnded: false } as const;
+          const none = { projected: false, detachedAwaitedEnded: false, tool: undefined } as const;
           const update = notification.update;
           if (update.sessionUpdate !== "tool_call" && update.sessionUpdate !== "tool_call_update") {
             return none;
@@ -7837,6 +7874,18 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
             const wasAwaited = (yield* Ref.get(detachedAwaitedToolIds)).has(update.toolCallId);
             if (wasAwaited) {
               detachedAwaitedEnded = true;
+              if (active === null && updatedTool?.kind === "execute" && updatedTool.command) {
+                pendingCommandReports ??= new Map();
+                const exitCode = commandExitCode(
+                  updatedTool.data.rawOutput ?? updatedTool.data.content,
+                );
+                pendingCommandReports.set(update.toolCallId, {
+                  kind: "command",
+                  label: updatedTool.command,
+                  outcome: exitCode !== undefined && exitCode !== 0 ? "failed" : "completed",
+                  exitCode,
+                });
+              }
               yield* Ref.update(detachedAwaitedToolIds, (current) => {
                 if (!current.has(update.toolCallId)) return current;
                 const next = new Map(current);
@@ -7859,7 +7908,7 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
               yield* reportKeptCommandEnded(owner);
             }
           }
-          return { projected: true, detachedAwaitedEnded } as const;
+          return { projected: true, detachedAwaitedEnded, tool: updatedTool } as const;
         });
 
         const suppressInterruptedToolWake = Effect.fnUntraced(function* (
@@ -7880,7 +7929,7 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
           // An unfinished tool_call reuses the id for a new tool, whose completion may wake.
           if (
             update.sessionUpdate === "tool_call" &&
-            !acpPostSettleContinuationOfferEvidence(notification, flavor)
+            acpPostSettleContinuationTrigger(notification, flavor) === undefined
           ) {
             const ids = new Set(tracked.ids);
             ids.delete(update.toolCallId);
@@ -7896,7 +7945,7 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
           if (!postSettleContinuationEnabled || continuationRequests === undefined) {
             return {
               buffered: false,
-              offerContinuation: false,
+              trigger: undefined,
               stopProcessing: false,
               detachedAwaitedEnded: false,
             };
@@ -7904,7 +7953,7 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
           if (yield* Ref.get(stoppedRunQuarantine)) {
             return {
               buffered: false,
-              offerContinuation: false,
+              trigger: undefined,
               stopProcessing: true,
               detachedAwaitedEnded: false,
             };
@@ -7913,17 +7962,20 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
           if (rootSessionId === null || notification.sessionId !== rootSessionId) {
             return {
               buffered: false,
-              offerContinuation: false,
+              trigger: undefined,
               stopProcessing: false,
               detachedAwaitedEnded: false,
             };
           }
-          const { projected: projectedDetachedUnawaitedTool, detachedAwaitedEnded } =
-            yield* projectDetachedUnawaitedTool(notification, null);
+          const {
+            projected: projectedDetachedUnawaitedTool,
+            detachedAwaitedEnded,
+            tool,
+          } = yield* projectDetachedUnawaitedTool(notification, null);
           if (!acpPostSettleWakeEvidence(notification)) {
             return {
               buffered: false,
-              offerContinuation: false,
+              trigger: undefined,
               stopProcessing: projectedDetachedUnawaitedTool,
               detachedAwaitedEnded,
             };
@@ -7933,7 +7985,7 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
           }
           return {
             buffered: !projectedDetachedUnawaitedTool,
-            offerContinuation: acpPostSettleContinuationOfferEvidence(notification, flavor),
+            trigger: acpPostSettleContinuationTrigger(notification, flavor, tool),
             stopProcessing: true,
             detachedAwaitedEnded,
           };
@@ -8244,18 +8296,21 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
           )
             return;
           if (yield* projectAgentTerminalUpdate(notification, context)) return;
-          if (
-            context !== null &&
-            (yield* projectDetachedUnawaitedTool(notification, context)).projected
-          ) {
+          const detached =
+            context === null
+              ? undefined
+              : yield* projectDetachedUnawaitedTool(notification, context);
+          if (detached?.projected && context !== null) {
             // Mid-finalize, bufferPostSettleWake cannot see this completion; offer its wake here.
             if (
               context.finalized &&
               context.finalizedStatus === "completed" &&
-              postSettleContinuationEnabled &&
-              acpPostSettleContinuationOfferEvidence(notification, flavor)
+              postSettleContinuationEnabled
             ) {
-              yield* offerContinuationRun(notification.sessionId);
+              const trigger = acpPostSettleContinuationTrigger(notification, flavor, detached.tool);
+              if (trigger !== undefined) {
+                yield* offerContinuationRun(notification.sessionId, "provider", trigger);
+              }
             }
             return;
           }
@@ -8418,9 +8473,14 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
                 }
               }
             }
-            const continuationOffered = bufferOutcome.offerContinuation
-              ? yield* offerContinuationRun(notification.sessionId)
-              : false;
+            const continuationOffered =
+              bufferOutcome.trigger === undefined
+                ? false
+                : yield* offerContinuationRun(
+                    notification.sessionId,
+                    "provider",
+                    bufferOutcome.trigger,
+                  );
             if (bufferOutcome.detachedAwaitedEnded && !continuationOffered) {
               yield* continuationPermit.withPermit(
                 Effect.gen(function* () {
@@ -11423,23 +11483,28 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
           if (
             postSettleContinuationEnabled &&
             settledStatus === "completed" &&
-            !directStopQuarantine &&
-            (yield* Ref.get(wakeBuffer)).some((notification) =>
-              acpPostSettleContinuationOfferEvidence(notification, flavor),
-            )
+            !directStopQuarantine
           ) {
-            const sessionId = yield* Ref.get(activeSessionId);
-            if (sessionId !== null) {
-              yield* offerContinuationRun(sessionId);
+            const trigger = (yield* Ref.get(wakeBuffer))
+              .values()
+              .map((notification) => acpPostSettleContinuationTrigger(notification, flavor))
+              .find((candidate) => candidate !== undefined);
+            if (trigger !== undefined) {
+              const sessionId = yield* Ref.get(activeSessionId);
+              if (sessionId !== null) yield* offerContinuationRun(sessionId, "provider", trigger);
             }
           }
           yield* Deferred.succeed(context.completed, undefined).pipe(Effect.ignore);
         });
 
-        const hasPendingReply = (context: ActiveAcpTurn) =>
+        const hasPendingReply = (
+          context: ActiveAcpTurn,
+          runningCommands?: { readonly tracked: boolean },
+        ) =>
           flavor.hasPendingReply?.(
             context.nativeThreadId,
             turnPromptSentAt.get(context.nativeThreadId),
+            runningCommands,
           ) ?? Effect.succeed(false);
 
         scheduleDeferredFinalize = Effect.fn("scheduleDeferredFinalize")(function* (context) {
@@ -11644,7 +11709,12 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
                 const pendingReply =
                   flavor.hasPendingReply === undefined
                     ? false
-                    : yield* hasPendingReply(context).pipe(
+                    : yield* hasPendingReply(
+                        context,
+                        context.unawaitedToolCallIds.size === 0
+                          ? { tracked: context.tools.values().some(isDetachableOpenPromptCommand) }
+                          : undefined,
+                      ).pipe(
                         Effect.timeout(PROMPT_OUTCOME_CHECK_TIMEOUT),
                         Effect.orElseSucceed(() => true),
                       );
@@ -11739,6 +11809,7 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
                 backgroundActivity,
               ),
             );
+            yield* options.testHooks?.afterUnsettledReplyVerification?.() ?? Effect.void;
           }).pipe(
             Effect.ensuring(
               Effect.sync(() => {

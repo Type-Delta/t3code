@@ -1642,16 +1642,20 @@ function finishedBackgroundTask(content: string) {
  * of a `manage_task` cancel call. A task announced before `agentStartedAt` belonged to an earlier
  * agent process and died with it.
  */
-function hasLiveBackgroundTask(steps: ReadonlyArray<TranscriptStep>, agentStartedAt: number) {
+function hasLiveBackgroundTask(
+  steps: ReadonlyArray<TranscriptStep>,
+  since: number,
+  runningCommands?: { readonly tracked: boolean },
+) {
   const live = new Set<string>();
-  let calls: ReadonlyArray<string | undefined> = [];
+  let calls: NonNullable<TranscriptStep["tool_calls"]> = [];
   let resultIndex = 0;
+  let commandWithoutTaskIdRunning = false;
   for (const step of steps) {
     if (step.type === "CHECKPOINT") continue;
     // Results pair 1-to-1 with the planner's calls in order, as in the transcript projection.
     if (NON_TOOL_RESULT_STEP_TYPES.has(step.type)) {
-      calls =
-        step.type === "PLANNER_RESPONSE" ? (step.tool_calls ?? []).map((call) => call.name) : [];
+      calls = step.type === "PLANNER_RESPONSE" ? (step.tool_calls ?? []) : [];
       resultIndex = 0;
       const finished =
         step.type === "SYSTEM_MESSAGE" && step.content !== undefined
@@ -1664,16 +1668,22 @@ function hasLiveBackgroundTask(steps: ReadonlyArray<TranscriptStep>, agentStarte
     resultIndex += 1;
     const content = step.content;
     if (content === undefined) continue;
-    if (call === "manage_task") {
+    if (call?.name === "manage_task") {
       const cancelled = BACKGROUND_TASK_CANCELLED.exec(content)?.[1];
       if (cancelled !== undefined) live.delete(cancelled);
       continue;
     }
-    if (!isRunningStep(step) || !recordedSince(step, agentStartedAt)) continue;
+    if (!isRunningStep(step) || !recordedSince(step, since)) continue;
     const taskId = BACKGROUND_TASK_STARTED.exec(content)?.[1];
+    if (runningCommands !== undefined) {
+      if (call?.name !== "run_command") continue;
+      const args = toolArguments(call.args);
+      if (Predicate.isObject(args) && Reflect.get(args, "IsDaemon") === true) continue;
+      if (taskId === undefined) commandWithoutTaskIdRunning = true;
+    }
     if (taskId !== undefined) live.add(taskId);
   }
-  return live.size > 0;
+  return commandWithoutTaskIdRunning || live.size > 0;
 }
 
 async function readDiskSwarmMembersByConversationId(
@@ -2065,6 +2075,7 @@ export const readAntigravityPendingReply = Effect.fn("readAntigravityPendingRepl
     readonly profileDirectory: string;
     readonly sessionId: string;
     readonly promptSentAt?: number | undefined;
+    readonly runningCommands?: { readonly tracked: boolean } | undefined;
   }) {
     if (!NATIVE_ID.test(input.sessionId)) return false;
     const read = async (): Promise<boolean> => {
@@ -2076,6 +2087,17 @@ export const readAntigravityPendingReply = Effect.fn("readAntigravityPendingRepl
         true
       ) {
         return true;
+      }
+      // agy emits usage for a progress reply while the same prompt still owes the command result.
+      if (input.runningCommands !== undefined && input.promptSentAt !== undefined) {
+        const since = Math.floor(input.promptSentAt / 1_000) * 1_000;
+        const transcript = await readTranscriptTail(profileRoot, input.sessionId);
+        if (transcript !== undefined) {
+          if (hasLiveBackgroundTask(transcript.entries, since, input.runningCommands)) return true;
+          if (transcript.truncated && input.runningCommands.tracked) {
+            return true;
+          }
+        }
       }
       const lastStep = await readLastTranscriptLine(profileRoot, input.sessionId, true);
       if (lastStep === undefined) return false;
@@ -2415,24 +2437,13 @@ interface WorkerTranscriptProgress {
   readonly hasUntimedRunningCommand: boolean;
 }
 
-async function readWorkerTranscriptProgress(
-  profileRoot: string,
-  conversationId: string,
-  agentStartedAt: number,
-): Promise<WorkerTranscriptProgress | undefined> {
-  const empty = {
-    lastStepIndex: -1,
-    hasOpenToolCall: false,
-    hasRunningCommand: false,
-    hasUntimedRunningCommand: false,
-  };
+async function readTranscriptTail(profileRoot: string, conversationId: string) {
   const transcript = await antigravityManagedPath(
     profileRoot,
     ["antigravity-acp", "brain", conversationId, ".system_generated", "logs", "transcript.jsonl"],
     "file",
   );
-  // A missing or unverifiable transcript gives a constant token, which never extends the deadline.
-  if (transcript === undefined) return { bytes: 0, ...empty };
+  if (transcript === undefined) return { bytes: 0, entries: [], truncated: false };
   const handle = await NodeFSP.open(
     transcript.path,
     NodeFS.constants.O_RDONLY | (NodeFS.constants.O_NOFOLLOW ?? 0),
@@ -2440,7 +2451,7 @@ async function readWorkerTranscriptProgress(
   try {
     const stat = await handle.stat();
     if (!stat.isFile()) return undefined;
-    if (stat.size === 0) return { bytes: 0, ...empty };
+    if (stat.size === 0) return { bytes: 0, entries: [], truncated: false };
     const tailStart = Math.max(0, stat.size - TRANSCRIPT_BYTE_CAP);
     const readStart = Math.max(0, tailStart - 1);
     const buffer = Buffer.alloc(stat.size - readStart);
@@ -2450,56 +2461,67 @@ async function readWorkerTranscriptProgress(
     if (tailStart > 0) {
       const newline = bytes.indexOf(0x0a);
       if (newline === -1) {
-        return { bytes: stat.size, ...empty };
+        return { bytes: stat.size, entries: [], truncated: true };
       }
       lineStart = newline + 1;
     }
-    const steps = bytes
+    const entries = bytes
       .toString("utf8", lineStart)
       .split("\n")
       .flatMap((line) => {
         const decoded = decodeTranscriptLine(line);
         return Option.isSome(decoded) ? [decoded.value] : [];
       });
-    const lastStepIndex = steps.at(-1)?.step_index ?? -1;
-    const resultSteps: Array<TranscriptStep> = [];
-    let planner: TranscriptStep | undefined;
-    for (let index = steps.length - 1; index >= 0; index -= 1) {
-      const step = steps[index]!;
-      if (step.type === "CHECKPOINT") continue;
-      if (!NON_TOOL_RESULT_STEP_TYPES.has(step.type)) {
-        resultSteps.unshift(step);
-        continue;
-      }
-      if (step.type === "PLANNER_RESPONSE") planner = step;
-      break;
-    }
-    // Results pair 1-to-1 with the planner's calls in order. `swarm_wait` waits on peers and
-    // holds nothing. Without its planner in the tail a result's call is unknown. A call planned
-    // before the current agent process started died with it; an untimed one only counts as progress.
-    const calls = planner?.tool_calls ?? [];
-    const current = planner !== undefined && recordedSince(planner, agentStartedAt);
-    const hasOpenToolCall =
-      current &&
-      calls.some((call, callIndex) => {
-        if (call.name === "swarm_wait") return false;
-        const result = resultSteps[callIndex];
-        return result === undefined || isRunningStep(result);
-      });
-    const runsCommand = calls.some((call, callIndex) => {
-      const result = resultSteps[callIndex];
-      return call.name === "run_command" && result !== undefined && isRunningStep(result);
-    });
-    return {
-      bytes: stat.size,
-      lastStepIndex,
-      hasOpenToolCall,
-      hasRunningCommand: (current && runsCommand) || hasLiveBackgroundTask(steps, agentStartedAt),
-      hasUntimedRunningCommand: runsCommand && planner?.created_at === undefined,
-    };
+    return { bytes: stat.size, entries, truncated: tailStart > 0 };
   } finally {
     await handle.close();
   }
+}
+
+async function readWorkerTranscriptProgress(
+  profileRoot: string,
+  conversationId: string,
+  agentStartedAt: number,
+): Promise<WorkerTranscriptProgress | undefined> {
+  const transcript = await readTranscriptTail(profileRoot, conversationId);
+  if (transcript === undefined) return undefined;
+  const { bytes, entries: steps } = transcript;
+  const lastStepIndex = steps.at(-1)?.step_index ?? -1;
+  const resultSteps: Array<TranscriptStep> = [];
+  let planner: TranscriptStep | undefined;
+  for (let index = steps.length - 1; index >= 0; index -= 1) {
+    const step = steps[index]!;
+    if (step.type === "CHECKPOINT") continue;
+    if (!NON_TOOL_RESULT_STEP_TYPES.has(step.type)) {
+      resultSteps.unshift(step);
+      continue;
+    }
+    if (step.type === "PLANNER_RESPONSE") planner = step;
+    break;
+  }
+  // Results pair 1-to-1 with the planner's calls in order. `swarm_wait` waits on peers and
+  // holds nothing. Without its planner in the tail a result's call is unknown. A call planned
+  // before the current agent process started died with it; an untimed one only counts as progress.
+  const calls = planner?.tool_calls ?? [];
+  const current = planner !== undefined && recordedSince(planner, agentStartedAt);
+  const hasOpenToolCall =
+    current &&
+    calls.some((call, callIndex) => {
+      if (call.name === "swarm_wait") return false;
+      const result = resultSteps[callIndex];
+      return result === undefined || isRunningStep(result);
+    });
+  const runsCommand = calls.some((call, callIndex) => {
+    const result = resultSteps[callIndex];
+    return call.name === "run_command" && result !== undefined && isRunningStep(result);
+  });
+  return {
+    bytes,
+    lastStepIndex,
+    hasOpenToolCall,
+    hasRunningCommand: (current && runsCommand) || hasLiveBackgroundTask(steps, agentStartedAt),
+    hasUntimedRunningCommand: runsCommand && planner?.created_at === undefined,
+  };
 }
 
 /**

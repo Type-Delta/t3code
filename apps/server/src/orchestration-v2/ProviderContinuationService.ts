@@ -273,25 +273,27 @@ export const layer = Layer.effectDiscard(
           }));
         const commandId = CommandId.make(`provider-continuation:${messageId}`);
         const detail = request.detail ?? CONTINUATION_MESSAGE_TEXT;
-        const dispatch = threads
-          .dispatch({
+        const dispatch = Effect.gen(function* () {
+          const notification = yield* request.resolveNotification ?? Effect.undefined;
+          return yield* threads.dispatch({
             type: "message.dispatch",
             commandId,
             threadId: request.threadId,
             messageId,
             text: request.delivery === "message_text" ? detail : bufferedWakeText(detail),
-            notification: request.notification ?? {
-              source: { kind: "background_task" },
-              outcome: "updated",
-              summary: "Background activity updated",
-            },
+            notification: notification ??
+              request.notification ?? {
+                source: { kind: "background_task" },
+                outcome: "updated",
+                summary: "Background activity updated",
+              },
             attachments: [],
             dispatchMode: { type: "queue_after_active" },
             createdBy: "agent",
             // Only buffered wakes use creationSource "provider"; Claude would drain an empty buffer instead of prompting message_text.
             creationSource: request.delivery === "message_text" ? "server" : "provider",
-          })
-          .pipe(Effect.tap((dispatched) => followRun(request, messageId, dispatched)));
+          });
+        }).pipe(Effect.tap((dispatched) => followRun(request, messageId, dispatched)));
         yield* (request.dispatchIfCurrent ?? Effect.asSome)(dispatch).pipe(
           // Catch after dispatchIfCurrent so adapters see raw failures first; clearIfCurrent is idempotent and covers others.
           Effect.catchTags({

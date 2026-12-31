@@ -932,14 +932,59 @@ it.layer(NodeServices.layer)("readAntigravityChildWork", (it) => {
             .makeDirectory(path.dirname(file), { recursive: true })
             .pipe(Effect.andThen(fs.writeFileString(file, body)));
         };
-        const pending = (promptSentAt?: number) =>
-          readAntigravityPendingReply({ profileDirectory: profile, sessionId: ROOT, promptSentAt });
+        const pending = (promptSentAt?: number, runningCommands?: { readonly tracked: boolean }) =>
+          readAntigravityPendingReply({
+            profileDirectory: profile,
+            sessionId: ROOT,
+            promptSentAt,
+            runningCommands,
+          });
 
         // Empty profile or invalid session id fails closed.
         expect(yield* pending()).toBe(false);
         expect(
           yield* readAntigravityPendingReply({ profileDirectory: profile, sessionId: "../escape" }),
         ).toBe(false);
+
+        // A command can be live without agy attaching its task-id marker to the transcript line.
+        yield* write(
+          ["logs", "transcript.jsonl"],
+          [
+            JSON.stringify({
+              step_index: 0,
+              type: "PLANNER_RESPONSE",
+              status: "DONE",
+              tool_calls: [{ name: "run_command", args: { CommandLine: "npm test" } }],
+              created_at: "2026-12-04T12:23:00.000Z",
+            }),
+            JSON.stringify({
+              step_index: 1,
+              type: "RUN_COMMAND",
+              status: "RUNNING",
+              content: "running without a task marker",
+              created_at: "2026-12-04T12:23:01.000Z",
+            }),
+          ].join("\n"),
+        );
+        expect(yield* pending(Date.parse("2026-12-04T12:22:59.000Z"), { tracked: true })).toBe(
+          true,
+        );
+
+        // An old command outside the bounded transcript tail remains unproven live, so the
+        // tracked early-settlement check fails closed and keeps the prompt open.
+        const fillerLine = JSON.stringify({
+          step_index: 2,
+          type: "GENERIC",
+          status: "DONE",
+          content: "x".repeat(12_000),
+        });
+        yield* write(
+          ["logs", "transcript.jsonl"],
+          `${Array.from({ length: 24 }, () => fillerLine).join("\n")}\n`,
+        );
+        expect(yield* pending(Date.parse("2026-12-04T12:22:59.000Z"), { tracked: true })).toBe(
+          true,
+        );
 
         // Low-priority unread notices (e.g. cancelled task / server restart) do not wake the agent.
         yield* write(

@@ -18,6 +18,29 @@ The rules:
 - When an ID conflicts from merges, renumber the IDs as needed.
 - A change that does not alter how the fork differs from upstream (formatting, or an edit to this file) needs no entry.
 
+### DL093 — Antigravity waits for running commands before settling its reply
+
+Antigravity can send usage for a progress reply while a command it is waiting on still runs. Before
+finalizing a silent prompt, T3 checks Antigravity's transcript for a current command start without a
+matching finish or cancellation. The turn remains live so it can receive the command result and the
+agent's follow-up. Daemons and commands explicitly released by the agent do not hold this check.
+
+When an ACP command completion wakes a settled thread, the continuation notice names the command
+and shows its exit code when the completion reports one. A partial update can use the command
+already tracked by the adapter. The existing continuation still handles provider output, and the
+generic notice remains available when the wake has no identifiable source.
+
+**Implementation evidence:** `packages/provider-acp/src/server/adapter.ts`,
+`apps/server/src/provider/acp/AntigravityChildWork.ts`, and
+`apps/server/src/orchestration-v2/Adapters/AntigravityAdapter.test.ts`.
+
+**Recorded validation:** The Antigravity adapter regression reproduced a completed turn while its
+native background command was still running. With the transcript check, the command result and
+follow-up arrive in the original turn. Separate detached command and daemon tests verify their
+continuation notices. The focused suites and `vp run check` pass.
+
+**Last updated:** 2026-12-31
+
 ### DL086 — Pull request target selection and CI watch guidance
 
 The MCP pull request creation tool accepts an optional `repository` target and defaults to the

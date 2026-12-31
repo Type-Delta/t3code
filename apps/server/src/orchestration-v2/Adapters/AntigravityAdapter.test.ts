@@ -396,6 +396,7 @@ const openAgyHarness = Effect.fn("openAgyHarness")(function* (options: OpenAgyOp
   const scheduledFinalizes = yield* Queue.unbounded<Duration.Input>();
   const promptSettledWithBackgroundWork = yield* Queue.unbounded<void>();
   const promptCallbacks = yield* Queue.unbounded<void>();
+  const unsettledReplyVerified = yield* Queue.unbounded<void>();
   const inactivityChecks = yield* Queue.unbounded<"done" | "rearm" | "retired">();
   const parkedPollerAsleep = yield* Latch.make(false);
   const controllers: Array<FakeAcpRuntimeController> = [];
@@ -481,6 +482,7 @@ const openAgyHarness = Effect.fn("openAgyHarness")(function* (options: OpenAgyOp
           : {}),
         testHooks: {
           afterPromptCallback: () => Queue.offer(promptCallbacks, undefined),
+          afterUnsettledReplyVerification: () => Queue.offer(unsettledReplyVerified, undefined),
           onDeferredFinalizeScheduled: (debounce) => Queue.offer(scheduledFinalizes, debounce),
           afterPromptSettledWithBackgroundWork: () =>
             Queue.offer(promptSettledWithBackgroundWork, undefined),
@@ -528,6 +530,7 @@ const openAgyHarness = Effect.fn("openAgyHarness")(function* (options: OpenAgyOp
     scheduledFinalizes,
     promptSettledWithBackgroundWork,
     promptCallbacks,
+    unsettledReplyVerified,
     inactivityChecks,
     /** Runs the parked-subagent poller's next read; advancing during a real file read would skip it. */
     pollParkedSubagents: Effect.andThen(parkedPollerAsleep.await, TestClock.adjust("3 seconds")),
@@ -1796,7 +1799,10 @@ describe("AntigravityAdapter work after the prompt ends", () => {
       const agy = yield* openRunningCommand({ IsDaemon: true, WaitMsBeforeAsync: 500 });
       assert.equal((yield* agy.thread.turn("chart")).terminal.status, "completed");
 
-      yield* agy.send(u.cmdDone(agy.command));
+      yield* agy.send(
+        u.tcu(agy.command.toolCallId, "in_progress", { rawOutput: { exit_code: 7 } }),
+      );
+      yield* agy.send(u.tcu(agy.command.toolCallId, "completed"));
       assert.lengthOf(agy.offers, 1);
       const followUp = {
         toolCallId: "call_analyze",
@@ -3506,6 +3512,99 @@ describe("AntigravityAdapter update_steps checklist", () => {
 });
 
 describe("AntigravityAdapter mid-turn restart recovery", () => {
+  it.effect(
+    "keeps the prompt running through a reply while Antigravity still has background commands",
+    () =>
+      Effect.gen(function* () {
+        const profile = yield* makeAgyProfile("t3-agy-root-command-");
+        const commands = ["go test", "npm test"].map((command, index) => ({
+          toolCallId: `call_checks_${index}`,
+          kind: "execute" as const,
+          title: command,
+          rawInput: { CommandLine: command, WaitMsBeforeAsync: 1000 },
+        }));
+        const endPrompt = yield* Deferred.make<void>();
+        const agy = yield* openAgyHarness({
+          profileDirectory: profile.dir,
+          agentVersion: "1.6.4",
+          flavorOverrides: {
+            watchPromptOutcome: () =>
+              Effect.succeed((_response, options) =>
+                options?.retired === true ? Effect.succeed("completed" as const) : Effect.undefined,
+              ),
+          },
+          runtime: {
+            onPrompt: Effect.fnUntraced(function* (_payload, _options, controller) {
+              for (const command of commands) {
+                yield* controller.emitSessionUpdate({
+                  sessionUpdate: "tool_call",
+                  ...command,
+                  status: "in_progress",
+                });
+              }
+              yield* controller.emitSessionUpdate(u.msg("Waiting for the checks."));
+              yield* Deferred.await(endPrompt);
+              return END_TURN;
+            }),
+          },
+        });
+        const turn = yield* agy.thread.startTurn("run checks");
+        yield* agy.harness.awaitEventOf(
+          "turn_item.updated",
+          (e) => e.turnItem.type === "assistant_message",
+        );
+        const createdAt = DateTime.formatIso(yield* DateTime.now);
+        const taskIds = commands.map((_, index) => `${SESSION_ID}/task-${index + 1}`);
+        const steps = [
+          tStep(0, "PLANNER_RESPONSE", undefined, {
+            created_at: createdAt,
+            tool_calls: commands.map(({ rawInput }) => ({ name: "run_command", args: rawInput })),
+          }),
+          ...taskIds.map((taskId, index) =>
+            tStep(
+              index + 1,
+              "GENERIC",
+              `Tool is running as a background task with task id: ${taskId}`,
+              {
+                created_at: createdAt,
+                status: "RUNNING",
+              },
+            ),
+          ),
+          tStep(3, "PLANNER_RESPONSE", "Waiting for the checks."),
+        ];
+        const finishTask = (index: number) => {
+          const taskId = taskIds[index]!;
+          return tStep(
+            steps.length,
+            "SYSTEM_MESSAGE",
+            `[Message] sender=${taskId} priority=MESSAGE_PRIORITY_HIGH content=Task id "${taskId}" finished with result:`,
+          );
+        };
+        for (const milestone of ["both commands running", "second command still running"]) {
+          yield* profile.writeTranscript(SESSION_ID, steps);
+          yield* agy.send(AGY_USAGE);
+          yield* TestClock.adjust("11 seconds");
+          yield* Queue.take(agy.unsettledReplyVerified);
+          assert.isEmpty(agy.harness.eventsOf("turn.terminal"), milestone);
+          if (milestone === "both commands running") {
+            steps.push(finishTask(0), tStep(5, "PLANNER_RESPONSE", "Go passed. Waiting for npm."));
+            yield* agy.send(u.cmdDone(commands[0]!));
+            yield* agy.send(u.msg("Go passed. Waiting for npm."));
+          }
+        }
+        steps.push(finishTask(1), tStep(7, "PLANNER_RESPONSE", "Checks passed."));
+        yield* profile.writeTranscript(SESSION_ID, steps);
+        yield* agy.send(u.cmdDone(commands[1]!));
+        yield* agy.send(u.msg("Checks passed."));
+        yield* agy.send(AGY_USAGE);
+        yield* Deferred.succeed(endPrompt, undefined);
+        assert.equal((yield* turn.awaitTerminal()).status, "completed");
+        assert.include(agy.harness.assistantText(turn), "Checks passed.");
+        assert.isEmpty(agy.offers);
+      }).pipe(Effect.provide(layerSession)),
+  );
+
   // regression: #47620 silent prompt after usage_update once native log finishes recycles runtime
   it.effect(
     "completes a silent prompt after usage_update once the native log finishes and recycles the runtime",
@@ -3664,7 +3763,7 @@ describe("AntigravityAdapter mid-turn restart recovery", () => {
         yield* TestClock.adjust("10 seconds");
         assert.equal((yield* turn3.awaitTerminal()).status, "completed");
 
-        yield* agy.send(u.cmdDone(agy.command));
+        yield* agy.send(u.cmdDone({ toolCallId: agy.command.toolCallId }));
         const completedCmd = yield* agy.harness.awaitEventOf(
           "turn_item.updated",
           (e) =>

@@ -568,11 +568,12 @@ export function makeAntigravityAcpAdapterFlavor(
               profileDirectory,
               makeAntigravitySubagentTranscriptBatch(),
             ),
-          hasPendingReply: (sessionId, promptSentAt) =>
+          hasPendingReply: (sessionId, promptSentAt, runningCommands) =>
             readAntigravityPendingReply({
               profileDirectory,
               sessionId,
               promptSentAt,
+              runningCommands,
             }),
           readPromptBackgroundActivity: (sessionId: string, agentStartedAt: number) =>
             readAntigravityPromptBackgroundActivity({

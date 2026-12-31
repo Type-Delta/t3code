@@ -117,6 +117,11 @@ describe("ProviderContinuationService", () => {
         outcome: "updated",
         summary: "Monitor updated",
       };
+      const resolvedNotification: OrchestrationV2Notification = {
+        source: { kind: "command", commandCount: 1 },
+        outcome: "completed",
+        summary: 'Command "npm test" finished (exit 0)',
+      };
       const messageCommitted = yield* awaitEvent(
         (event) => event.type === "message.updated" && event.threadId === threadId,
       );
@@ -127,6 +132,7 @@ describe("ProviderContinuationService", () => {
         driver,
         detail: "Delegated task completed.",
         notification,
+        resolveNotification: Effect.succeed(resolvedNotification),
         delivery: "message_text",
       });
       yield* Fiber.join(messageCommitted);
@@ -136,7 +142,7 @@ describe("ProviderContinuationService", () => {
       assert.isDefined(message);
       assert.equal(message.creationSource, "server");
       assert.equal(message.text, "Delegated task completed.");
-      assert.deepEqual(message.notification, notification);
+      assert.deepEqual(message.notification, resolvedNotification);
     }).pipe(Effect.provide(harnessLayer("continuation-message-text")), Effect.scoped),
   );
 

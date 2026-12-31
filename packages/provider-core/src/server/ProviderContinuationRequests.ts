@@ -16,6 +16,8 @@ export interface ProviderContinuationRequest {
   readonly driver: ProviderDriverKind;
   readonly detail: string | null;
   readonly notification?: OrchestrationV2Notification;
+  /** Read under the dispatch guard so completions can join a wake until it dispatches. */
+  readonly resolveNotification?: Effect.Effect<OrchestrationV2Notification | undefined>;
   readonly delegatedCompletion?: {
     readonly parentRunId: RunId;
     readonly generation: number;
