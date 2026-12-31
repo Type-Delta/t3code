@@ -3119,6 +3119,273 @@ it.layer(Layer.merge(layerTest, ProviderContinuationRequests.layer))(
         assert.isEmpty(parent.contextTransfers);
       }),
     );
+
+    it.effect(
+      "notifies the parent when delegated auto-resume is at least an hour away, and stays quiet under an hour",
+      () =>
+        Effect.gen(function* () {
+          const settings = yield* ServerSettings.ServerSettingsService;
+          yield* settings.updateSettings({
+            autoResumeLimitedThreads: true,
+            snoozeLimitedThreads: false,
+          });
+          const orchestrator = yield* Orchestrator.OrchestratorV2;
+          const eventSink = yield* EventSink.EventSinkV2;
+          const now = yield* DateTime.now;
+
+          const runCase = (name: string, delayMinutes: number) =>
+            Effect.gen(function* () {
+              const parentThreadId = ThreadId.make(`thread:${name}-parent`);
+              const projectId = ProjectId.make(`project:${name}`);
+              const parentRunId = RunId.make(`run:${name}-parent`);
+              const rootNodeId = NodeId.make(`node:${name}-parent`);
+              yield* seedParentWithTerminalTask({
+                threadId: parentThreadId,
+                projectId,
+                runId: parentRunId,
+                rootNodeId,
+                taskId: NodeId.make(`node:${name}-seed`),
+                deliveryState: "acknowledged",
+                now,
+              });
+              const child = yield* seedRestartCancelledChild({
+                parentThreadId,
+                projectId,
+                parentRunId,
+                rootNodeId,
+                name: `${name}-child`,
+                completionWake: "always",
+                continuationPending: false,
+                runStatus: "completed",
+                now,
+              });
+              const childRun = (yield* orchestrator.getThreadProjection(child.childThreadId))
+                .runs[0]!;
+              const resetAt = DateTime.formatIso(DateTime.add(now, { minutes: delayMinutes }));
+              yield* eventSink.write({
+                commandId: reconcileCommandId(`${name}-child-failed`),
+                events: [
+                  {
+                    id: EventId.make(`event:${name}-child-failed`),
+                    type: "run.updated",
+                    threadId: child.childThreadId,
+                    runId: childRun.id,
+                    occurredAt: now,
+                    payload: { ...childRun, status: "failed", completedAt: now },
+                  },
+                  {
+                    id: EventId.make(`event:${name}-child-error`),
+                    type: "turn-item.updated",
+                    threadId: child.childThreadId,
+                    occurredAt: now,
+                    payload: {
+                      id: TurnItemId.make(`turn-item:${name}-child-error`),
+                      type: "error",
+                      threadId: child.childThreadId,
+                      runId: childRun.id,
+                      nodeId: childRun.rootNodeId,
+                      providerThreadId: null,
+                      providerTurnId: null,
+                      nativeItemRef: null,
+                      parentItemId: null,
+                      ordinal: 1,
+                      status: "failed",
+                      title: "Usage limit reached",
+                      startedAt: now,
+                      completedAt: now,
+                      updatedAt: now,
+                      failure: {
+                        class: "usage_limit",
+                        message: "Plan limit reached.",
+                        code: "usageLimitExceeded",
+                        retryable: null,
+                        resetAt,
+                      },
+                    },
+                  },
+                ],
+              });
+              const childShell = (yield* orchestrator.getShellSnapshot()).threads.find(
+                (thread) => thread.id === child.childThreadId,
+              );
+              const arm = limitRecoveryCommand(childShell!, true, DateTime.toEpochMillis(now));
+              assert(arm?.type === "thread.metadata.update" && arm.limitRecovery != null);
+              yield* orchestrator.autoArmLimitRecovery({
+                commandId: arm.commandId,
+                threadId: arm.threadId,
+                limitRecovery: arm.limitRecovery,
+              });
+              // Re-arming the same failure must not emit a duplicate notification.
+              yield* orchestrator.autoArmLimitRecovery({
+                commandId: arm.commandId,
+                threadId: arm.threadId,
+                limitRecovery: arm.limitRecovery,
+              });
+              const parent = yield* orchestrator.getThreadProjection(parentThreadId);
+              const childProjection = yield* orchestrator.getThreadProjection(child.childThreadId);
+              const task = parent.subagents.find(
+                (candidate) => candidate.childThreadId === child.childThreadId,
+              );
+              const notices = parent.messages.filter((message) =>
+                message.id.startsWith("message:delegated-task-usage-limit:"),
+              );
+              return { parent, childProjection, task, notices, resetAt };
+            });
+
+          const shortDelay = yield* runCase("limit-short-delay", 59);
+          assert.equal(shortDelay.task?.status, "running");
+          assert.isNull(shortDelay.task?.result);
+          assert.isTrue(shortDelay.childProjection.thread.limitRecovery?.autoResume);
+          assert.isEmpty(shortDelay.notices);
+
+          const exactHour = yield* runCase("limit-exact-hour", 60);
+          assert.equal(exactHour.task?.status, "running");
+          assert.isNull(exactHour.task?.result);
+          assert.isTrue(exactHour.childProjection.thread.limitRecovery?.autoResume);
+          assert.equal(exactHour.notices.length, 1);
+          assert.include(exactHour.notices[0]!.notification?.summary ?? "", "1h 0m");
+
+          const longDelay = yield* runCase("limit-long-delay", 24 * 60);
+          assert.equal(longDelay.task?.status, "running");
+          assert.isNull(longDelay.task?.result);
+          assert.isTrue(longDelay.childProjection.thread.limitRecovery?.autoResume);
+          assert.equal(longDelay.notices.length, 1);
+          const notice = longDelay.notices[0]!;
+          assert.equal(notice.notification?.source.kind, "delegated_task");
+          assert.equal(notice.notification?.outcome, "updated");
+          assert.include(notice.notification?.summary ?? "", "1d 0h");
+          assert.include(notice.text, "1d 0h");
+          assert.include(notice.text, longDelay.resetAt);
+          assert.include(notice.text, "t3_thread_send");
+          assert.include(notice.text, "context handoff");
+          assert.include(notice.text, "task_cancel");
+
+          // Switching the child to another model via handoff disarms the stale limitRecovery
+          // and keeps the delegated task attached to the same taskId.
+          const handoffModel = {
+            instanceId: longDelay.childProjection.thread.modelSelection.instanceId,
+            model: "gpt-5.3-codex",
+          };
+          yield* orchestrator.dispatch({
+            type: "message.dispatch",
+            commandId: CommandId.make("limit-long-delay:handoff"),
+            threadId: longDelay.childProjection.thread.id,
+            messageId: MessageId.make("message:limit-long-delay:handoff"),
+            senderThreadId: longDelay.parent.thread.id,
+            text: "Continue from where you left off on the new model.",
+            attachments: [],
+            modelSelection: handoffModel,
+            dispatchMode: { type: "start_immediately" },
+            createdBy: "agent",
+            creationSource: "mcp",
+          });
+          const afterHandoff = yield* orchestrator.getThreadProjection(
+            longDelay.childProjection.thread.id,
+          );
+          assert.equal(afterHandoff.thread.modelSelection.model, handoffModel.model);
+          assert.equal(afterHandoff.thread.limitRecovery?.autoResume, false);
+          assert.equal(afterHandoff.runs.length, 2);
+          const parentAfterHandoff = yield* orchestrator.getThreadProjection(
+            longDelay.parent.thread.id,
+          );
+          const taskAfterHandoff = parentAfterHandoff.subagents.find(
+            (candidate) => candidate.id === longDelay.task?.id,
+          );
+          assert.equal(taskAfterHandoff?.status, "running");
+          assert.isNull(taskAfterHandoff?.result);
+
+          // Manual arming via thread.metadata.update also notifies when >= 1h.
+          const manualParentId = ThreadId.make("thread:limit-manual-parent");
+          const manualProjectId = ProjectId.make("project:limit-manual");
+          const manualParentRunId = RunId.make("run:limit-manual-parent");
+          const manualRootNodeId = NodeId.make("node:limit-manual-parent");
+          yield* seedParentWithTerminalTask({
+            threadId: manualParentId,
+            projectId: manualProjectId,
+            runId: manualParentRunId,
+            rootNodeId: manualRootNodeId,
+            taskId: NodeId.make("node:limit-manual-seed"),
+            deliveryState: "acknowledged",
+            now,
+          });
+          const manualChild = yield* seedRestartCancelledChild({
+            parentThreadId: manualParentId,
+            projectId: manualProjectId,
+            parentRunId: manualParentRunId,
+            rootNodeId: manualRootNodeId,
+            name: "limit-manual-child",
+            completionWake: "always",
+            continuationPending: false,
+            runStatus: "completed",
+            now,
+          });
+          const manualChildRun = (yield* orchestrator.getThreadProjection(
+            manualChild.childThreadId,
+          )).runs[0]!;
+          const manualResetAt = DateTime.formatIso(DateTime.add(now, { hours: 3 }));
+          yield* eventSink.write({
+            commandId: reconcileCommandId("limit-manual-child-failed"),
+            events: [
+              {
+                id: EventId.make("event:limit-manual-child-failed"),
+                type: "run.updated",
+                threadId: manualChild.childThreadId,
+                runId: manualChildRun.id,
+                occurredAt: now,
+                payload: { ...manualChildRun, status: "failed", completedAt: now },
+              },
+              {
+                id: EventId.make("event:limit-manual-child-error"),
+                type: "turn-item.updated",
+                threadId: manualChild.childThreadId,
+                occurredAt: now,
+                payload: {
+                  id: TurnItemId.make("turn-item:limit-manual-child-error"),
+                  type: "error",
+                  threadId: manualChild.childThreadId,
+                  runId: manualChildRun.id,
+                  nodeId: manualChildRun.rootNodeId,
+                  providerThreadId: null,
+                  providerTurnId: null,
+                  nativeItemRef: null,
+                  parentItemId: null,
+                  ordinal: 1,
+                  status: "failed",
+                  title: "Usage limit reached",
+                  startedAt: now,
+                  completedAt: now,
+                  updatedAt: now,
+                  failure: {
+                    class: "usage_limit",
+                    message: "Plan limit reached.",
+                    code: "usageLimitExceeded",
+                    retryable: null,
+                    resetAt: manualResetAt,
+                  },
+                },
+              },
+            ],
+          });
+          yield* orchestrator.dispatch({
+            type: "thread.metadata.update",
+            commandId: CommandId.make("limit-manual-arm"),
+            threadId: manualChild.childThreadId,
+            limitRecovery: {
+              runId: manualChildRun.id,
+              resetAt: manualResetAt,
+              autoResume: true,
+              snooze: false,
+            },
+          });
+          const manualNotices = (yield* orchestrator.getThreadProjection(
+            manualParentId,
+          )).messages.filter((message) =>
+            message.id.startsWith("message:delegated-task-usage-limit:"),
+          );
+          assert.equal(manualNotices.length, 1);
+          assert.include(manualNotices[0]!.notification?.summary ?? "", "3h 0m");
+        }),
+    );
   },
 );
 

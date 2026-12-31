@@ -1,4 +1,4 @@
-import { CommandId, MessageId } from "@t3tools/contracts/baseSchemas";
+import { CommandId, MessageId, type NodeId, type ThreadId } from "@t3tools/contracts/baseSchemas";
 import type {
   OrchestrationV2Command,
   OrchestrationV2ProviderFailure,
@@ -10,6 +10,36 @@ import * as DateTime from "effect/DateTime";
 import type * as ProjectionStore from "./ProjectionStore.ts";
 
 export const MAX_OVERDUE_ARM_MS = 24 * 60 * 60 * 1000;
+export const DELEGATED_USAGE_LIMIT_NOTIFY_THRESHOLD_MS = 60 * 60 * 1000;
+
+const MINUTE_MS = 60 * 1000;
+const HOUR_MS = 60 * MINUTE_MS;
+const DAY_MS = 24 * HOUR_MS;
+
+export function formatUsageLimitDelay(ms: number): string {
+  const remaining = Math.max(0, ms);
+  const days = Math.floor(remaining / DAY_MS);
+  const hours = Math.floor((remaining % DAY_MS) / HOUR_MS);
+  const minutes = Math.floor((remaining % HOUR_MS) / MINUTE_MS);
+  if (days > 0) return `${days}d ${hours}h`;
+  if (hours > 0) return `${hours}h ${minutes}m`;
+  return `${remaining > 0 ? Math.max(1, minutes) : 0}m`;
+}
+
+export function formatDelegatedUsageLimitNotice(input: {
+  readonly taskId: NodeId;
+  readonly childThreadId: ThreadId;
+  readonly duration: string;
+  readonly resetAt: string;
+}): string {
+  return [
+    `Delegated task ${input.taskId} (thread ${input.childThreadId}) hit a provider usage limit and is scheduled to resume automatically in ${input.duration} (at ${input.resetAt}).`,
+    `You can:`,
+    `- Wait: end your turn and the task will resume automatically at ${input.resetAt} and notify you when it finishes.`,
+    `- Switch this thread to another model using context handoff (preferred over cancelling): call t3_thread_send with threadId "${input.childThreadId}", a short continuation message, and a different providerInstanceId/model from orchestrator_capabilities (leave freshContext unset so its conversation history carries over and the same task continues).`,
+    `- Cancel and start over: if handoff is not suitable, call task_cancel with taskId "${input.taskId}" and delegate a fresh task with delegate_task.`,
+  ].join("\n");
+}
 
 export function hasExhaustedUsageLimitRetry(
   run: OrchestrationV2Run | null | undefined,

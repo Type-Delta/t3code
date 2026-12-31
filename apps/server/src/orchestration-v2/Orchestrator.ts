@@ -214,7 +214,7 @@ import {
   visibleConversationItems,
   visibleDeltaRunOrdinals,
 } from "./ContextHandoffService.ts";
-import { notificationTurnItem } from "@t3tools/provider-core/server/notification";
+import { notificationTurnItem, reportLabel } from "@t3tools/provider-core/server/notification";
 import {
   cancelledBeforeStart,
   carriesAwaitedWorkOf,
@@ -224,6 +224,7 @@ import {
   delegatedTaskAwaitsWork,
   delegatedTaskResultRun,
   delegatedTaskRuns,
+  currentFollowupRuns,
   isQuietFollowup,
   parentJoinedFollowup,
   isRestartContinuationSource,
@@ -322,7 +323,13 @@ import { canShareGroup, newGroupFor } from "./threadGroups.ts";
 import { planThreadDeletion } from "./ThreadDeletion.ts";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as ServerSettings from "../serverSettings.ts";
-import { hasExhaustedUsageLimitRetry, limitRecoveryCommand } from "./usageLimitRecovery.ts";
+import {
+  DELEGATED_USAGE_LIMIT_NOTIFY_THRESHOLD_MS,
+  formatDelegatedUsageLimitNotice,
+  formatUsageLimitDelay,
+  hasExhaustedUsageLimitRetry,
+  limitRecoveryCommand,
+} from "./usageLimitRecovery.ts";
 
 const isMessageQuestionAnswer = Schema.is(
   Schema.Union([TrimmedNonEmptyString, Schema.NonEmptyArray(TrimmedNonEmptyString)]),
@@ -3178,6 +3185,31 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     if (["completed", "failed", "cancelled", "interrupted"].includes(task.status)) return true;
     // The linked task's follower withdraws its wake when the request closes there.
     if (childThreadId === null) return task.remoteChild === undefined;
+    if (messageId.startsWith("message:delegated-task-usage-limit:")) {
+      const child = yield* projectionStore
+        .getThreadRecords(childThreadId, ["runs"], { latestStartedRunOnly: true })
+        .pipe(
+          Effect.mapError(
+            (cause) => new OrchestratorProjectionError({ threadId: childThreadId, cause }),
+          ),
+        );
+      const recovery = child.thread.limitRecovery;
+      const latestRun = latestStartedRun(child.runs);
+      if (
+        recovery?.autoResume !== true ||
+        latestRun === undefined ||
+        latestRun.status !== "failed" ||
+        recovery.runId !== latestRun.id
+      ) {
+        return true;
+      }
+      const resetMs = Date.parse(recovery.resetAt);
+      return (
+        !Number.isFinite(resetMs) ||
+        messageId !==
+          `message:delegated-task-usage-limit:${threadId}:${childThreadId}:${recovery.runId}:${resetMs}`
+      );
+    }
     const child = yield* projectionStore
       .getThreadRecords(childThreadId, ["runtimeRequests"], { runtimeRequestStatuses: ["pending"] })
       .pipe(
@@ -10940,7 +10972,13 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       !modelSelectionsEqual(projection.thread.modelSelection, modelSelection) ||
       projection.thread.providerInstanceId !== modelSelection.instanceId
     ) {
-      yield* emit(
+      const limitRecovery =
+        projection.thread.limitRecovery?.autoResume === true &&
+        command.usageLimitContinuationOfRunId === undefined &&
+        resumesLimitedRun === null
+          ? { ...projection.thread.limitRecovery, autoResume: false, snooze: false }
+          : projection.thread.limitRecovery;
+      const event = yield* emit(
         events,
         command,
       )({
@@ -10955,9 +10993,11 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           ...projection.thread,
           providerInstanceId: modelSelection.instanceId,
           modelSelection,
+          limitRecovery,
           updatedAt: now,
         },
       });
+      projection = applyToProjection(projection, event);
     }
     if (
       freshContext &&
@@ -21978,10 +22018,37 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           : dispatch,
       );
     // Answering a message-mode question can also start a follow-up.
-    return yield* command.type === "runtime-request.respond" ||
+    const result = yield* command.type === "runtime-request.respond" ||
     command.type === "runtime-request.delivery.fail"
       ? withSubagentParentLock(command.threadId, dispatch)
       : dispatch;
+    if (command.type === "thread.metadata.update" && command.limitRecovery?.autoResume === true) {
+      const updated = result.storedEvents.findLast(
+        ({ event }) =>
+          event.type === "thread.metadata-updated" &&
+          event.payload.limitRecovery?.autoResume === true,
+      );
+      if (
+        updated?.event.type === "thread.metadata-updated" &&
+        updated.event.payload.limitRecovery
+      ) {
+        const armedRecovery = updated.event.payload.limitRecovery;
+        yield* notifyParentOfLongUsageLimitDelay({
+          thread: updated.event.payload,
+          runId: armedRecovery.runId,
+          resetAt: armedRecovery.resetAt,
+        }).pipe(
+          Effect.catchCause((cause) =>
+            Effect.logWarning("Failed to notify parent of delegated usage-limit recovery", {
+              threadId: command.threadId,
+              runId: armedRecovery.runId,
+              cause,
+            }),
+          ),
+        );
+      }
+    }
+    return result;
   });
 
   const interruptRunFollowingRestart: OrchestratorV2Shape["interruptRunFollowingRestart"] =
@@ -22194,7 +22261,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       thread.limitRecovery?.runId === input.limitRecovery.runId &&
       thread.limitRecovery.resetAt === input.limitRecovery.resetAt
     )
-      return;
+      return null;
     const { runs, turnItems } = yield* projectionStore
       .getThreadRecords(input.threadId, ["runs", "turnItems"], {
         runIds: [input.limitRecovery.runId],
@@ -22232,7 +22299,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             [...turnItems, ...previous.turnItems],
           )
         ) {
-          return;
+          return null;
         }
       }
     }
@@ -22266,6 +22333,113 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             limitRecovery: { ...input.limitRecovery, autoResume: false, snooze: false },
           }
         : command,
+    );
+    return !stopped && command.limitRecovery.autoResume === true
+      ? {
+          thread,
+          runId: command.limitRecovery.runId,
+          resetAt: command.limitRecovery.resetAt,
+        }
+      : null;
+  });
+
+  const notifyParentOfLongUsageLimitDelay = Effect.fn(
+    "Orchestrator.notifyParentOfLongUsageLimitDelay",
+  )(function* (armed: {
+    readonly thread: OrchestrationV2AppThread;
+    readonly runId: RunId;
+    readonly resetAt: string;
+  }) {
+    const child = armed.thread;
+    const parentThreadId = child.lineage.parentThreadId;
+    if (parentThreadId === null || child.lineage.relationshipToParent !== "subagent") return;
+    const now = yield* DateTime.now;
+    const resetMs = Date.parse(armed.resetAt);
+    const delayMs = resetMs - DateTime.toEpochMillis(now);
+    if (!Number.isFinite(delayMs) || delayMs < DELEGATED_USAGE_LIMIT_NOTIFY_THRESHOLD_MS) return;
+
+    const { runs } = yield* projectionStore
+      .getThreadRecords(child.id, ["runs"], { runIds: [armed.runId] })
+      .pipe(
+        Effect.mapError((cause) => new OrchestratorProjectionError({ threadId: child.id, cause })),
+      );
+    const run = runs[0];
+    const taskId =
+      run?.delegatedTaskId ??
+      (child.forkedFrom?.type === "node" ? child.forkedFrom.nodeId : undefined);
+    if (taskId === undefined) return;
+
+    const parent = yield* projectionStore
+      .getThreadRecords(parentThreadId, ["subagents"], { subagentIds: [taskId] })
+      .pipe(
+        Effect.mapError(
+          (cause) => new OrchestratorProjectionError({ threadId: parentThreadId, cause }),
+        ),
+      );
+    if (parent.thread.archivedAt !== null || parent.thread.deletedAt !== null) return;
+    const task = parent.subagents.find((candidate) => candidate.origin === "app_owned");
+    if (
+      task === undefined ||
+      task.childThreadId !== child.id ||
+      task.result !== null ||
+      task.completionDelivery?.state === "disposed" ||
+      !isOrchestrationV2WorkActive(task.status)
+    ) {
+      return;
+    }
+    if (isQuietFollowup(task, child)) {
+      const controls = yield* projectionStore
+        .getDelegatedChildControls(child.id, {
+          taskIds: [task.id],
+          windowSize: DELEGATED_CHILD_RUN_WINDOW,
+        })
+        .pipe(
+          Effect.mapError(
+            (cause) => new OrchestratorProjectionError({ threadId: child.id, cause }),
+          ),
+        );
+      const { messages } = yield* projectionStore
+        .getThreadRecords(child.id, ["messages"], {
+          messageRoles: ["user"],
+          messageRunIds: currentFollowupRuns(controls, task).map(({ id }) => id),
+        })
+        .pipe(
+          Effect.mapError(
+            (cause) => new OrchestratorProjectionError({ threadId: child.id, cause }),
+          ),
+        );
+      if (!parentJoinedFollowup(messages, parentThreadId)) return;
+    }
+
+    const duration = formatUsageLimitDelay(delayMs);
+    const label = reportLabel(task.title?.trim() || task.prompt);
+    const key = `${parentThreadId}:${child.id}:${armed.runId}:${resetMs}`;
+    yield* messageIntake.withLock(
+      parentThreadId,
+      threadDispatch.withLock(
+        parentThreadId,
+        dispatchWithReceiptEffect({
+          type: "message.dispatch",
+          commandId: CommandId.make(`server:delegated-task-usage-limit:${key}`),
+          threadId: parentThreadId,
+          messageId: MessageId.make(`message:delegated-task-usage-limit:${key}`),
+          text: formatDelegatedUsageLimitNotice({
+            taskId: task.id,
+            childThreadId: child.id,
+            duration,
+            resetAt: armed.resetAt,
+          }),
+          notification: {
+            source: { kind: "delegated_task", taskIds: [task.id], childThreadId: child.id },
+            outcome: "updated",
+            summary: `Delegated task${label === undefined ? "" : ` "${label}"`} hit a usage limit (resumes in ${duration})`,
+          },
+          attachments: [],
+          dispatchMode: { type: "queue_after_active" },
+          createdBy: "agent",
+          creationSource: "server",
+        }),
+      ),
     );
   });
 
@@ -22326,17 +22500,18 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       const awaitingCapture = terminal && (yield* awaitsCheckpointCapture(run));
       if (awaitingCapture) yield* reactAfterFailedCapture(stored);
       if (run.status === "failed" && !afterCaptureFailure) {
-        yield* threadDispatch
+        const armed = yield* threadDispatch
           .withLock(
             threadId,
             Effect.gen(function* () {
               const { command } = yield* recoveryForFailedRun(run);
               if (command?.type === "thread.metadata.update" && command.limitRecovery != null) {
-                yield* autoArmLimitRecoveryLocked({
+                return yield* autoArmLimitRecoveryLocked({
                   ...command,
                   limitRecovery: command.limitRecovery,
                 });
               }
+              return null;
             }),
           )
           .pipe(
@@ -22345,9 +22520,20 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                 threadId,
                 runId: run.id,
                 cause,
+              }).pipe(Effect.as(null)),
+            ),
+          );
+        if (armed !== null) {
+          yield* notifyParentOfLongUsageLimitDelay(armed).pipe(
+            Effect.catchCause((cause) =>
+              Effect.logWarning("Failed to notify parent of delegated usage-limit recovery", {
+                threadId,
+                runId: armed.runId,
+                cause,
               }),
             ),
           );
+        }
       }
       if (terminal && !awaitingCapture) {
         // Startup recovery ends by cancelling every unsettled provider start, so a queued run
@@ -23126,9 +23312,23 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     }),
     dispatch: dispatchWithReceipt,
     usageLimitRecoveryPending,
-    autoArmLimitRecovery: Effect.fn("OrchestratorV2.autoArmLimitRecovery")((input) =>
-      threadDispatch.withLock(input.threadId, autoArmLimitRecoveryLocked(input)),
-    ),
+    autoArmLimitRecovery: Effect.fn("OrchestratorV2.autoArmLimitRecovery")(function* (input) {
+      const armed = yield* threadDispatch.withLock(
+        input.threadId,
+        autoArmLimitRecoveryLocked(input),
+      );
+      if (armed !== null) {
+        yield* notifyParentOfLongUsageLimitDelay(armed).pipe(
+          Effect.catchCause((cause) =>
+            Effect.logWarning("Failed to notify parent of delegated usage-limit recovery", {
+              threadId: input.threadId,
+              runId: armed.runId,
+              cause,
+            }),
+          ),
+        );
+      }
+    }),
     closeThreadIfUnchanged: Effect.fn("OrchestratorV2.closeThreadIfUnchanged")(function (input) {
       return threadDispatch.withLock(
         input.threadId,
