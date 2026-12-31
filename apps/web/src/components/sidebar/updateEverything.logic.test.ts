@@ -318,6 +318,69 @@ describe("collectChannelSwitchTargets", () => {
       ],
     ]);
   });
+
+  it("moves gateway hosts forward across tracks and skips downgrades without track-only requests", () => {
+    const gatewayHost = (
+      label: string,
+      version: string,
+      databaseMigration: number,
+      os: "linux" | "darwin" = "darwin",
+    ): UpdateEverythingMachine => {
+      const base = host(machine(label, version, "desktop-managed"), databaseMigration, os);
+      return {
+        ...base,
+        serverConfig: {
+          ...base.serverConfig!,
+          environment: {
+            ...base.serverConfig!.environment,
+            capabilities: {
+              repositoryIdentity: true,
+              serverSelfUpdate: "desktop-managed",
+              gatewaySelfUpdate: true,
+              serverSelfUpdateProgress: true,
+            },
+          },
+        },
+      };
+    };
+
+    const stable = { channel: "latest" as const, version: "0.1.3", databaseMigration: 69 };
+    const toStable = collectChannelSwitchTargets(
+      [
+        gatewayHost("mac-gw-old-nightly", OLD_NIGHTLY, 69),
+        gatewayHost("mac-gw-newer-nightly", NEWER_NIGHTLY, 69),
+        gatewayHost("mac-gw-current-stable", "0.1.3", 69),
+      ],
+      stable,
+    );
+    expect(
+      toStable.targets.map((target) => [
+        target.serverLabel,
+        target.targetVersion,
+        target.channel,
+        target.gatewaySelfUpdate,
+        target.trackOnly ?? false,
+      ]),
+    ).toEqual([["mac-gw-old-nightly", "0.1.3", undefined, true, false]]);
+    expect(toStable.skipped.map((entry) => [entry.label, entry.reason])).toEqual([
+      ["mac-gw-newer-nightly", "update T3 Code on that machine"],
+    ]);
+
+    const nightly = { channel: "nightly" as const, version: NIGHTLY, databaseMigration: 72 };
+    const toNightly = collectChannelSwitchTargets(
+      [gatewayHost("mac-gw-stable", "0.1.3", 69)],
+      nightly,
+    );
+    expect(
+      toNightly.targets.map((target) => [
+        target.serverLabel,
+        target.targetVersion,
+        target.channel,
+        target.gatewaySelfUpdate,
+      ]),
+    ).toEqual([["mac-gw-stable", NIGHTLY, undefined, true]]);
+    expect(toNightly.skipped).toEqual([]);
+  });
 });
 
 describe("localSwitchBlockReason", () => {

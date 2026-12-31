@@ -264,14 +264,41 @@ it.layer(NodeServices.layer)("server self update", (it) => {
 
   it.effect("updates a gateway backend through the local helper", () =>
     Effect.gen(function* () {
-      const requests: string[] = [];
-      const { selfUpdate } = yield* makeHarness({
+      const requests: Array<{ readonly url: string; readonly body: string }> = [];
+      const events: string[] = [];
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      let sawMarkersDuringRequest = false;
+      let baseDirRef = "";
+      let attempt = 0;
+      const interruptStarted = yield* Deferred.make<void>();
+      const { selfUpdate, baseDir } = yield* makeHarness({
         mode: "desktop",
         gatewayBackend: true,
-        httpClient: HttpClient.make((request) => {
-          requests.push(request.url);
-          return Effect.succeed(
-            HttpClientResponse.fromWeb(
+        httpClient: HttpClient.make((request) =>
+          Effect.gen(function* () {
+            attempt += 1;
+            const body =
+              request.body._tag === "Uint8Array" ? new TextDecoder().decode(request.body.body) : "";
+            requests.push({ url: request.url, body });
+            const hasInProgress = yield* fs
+              .exists(path.join(baseDirRef, "runtime", "desktop-update-in-progress"))
+              .pipe(Effect.orElseSucceed(() => false));
+            const hasRestart = yield* fs
+              .exists(path.join(baseDirRef, "runtime", "desktop-update-restart"))
+              .pipe(Effect.orElseSucceed(() => false));
+            sawMarkersDuringRequest = hasInProgress && hasRestart;
+            if (attempt === 1) {
+              return HttpClientResponse.fromWeb(
+                request,
+                new Response(JSON.stringify({ error: "helper busy" }), { status: 409 }),
+              );
+            }
+            if (attempt === 2) {
+              yield* Deferred.succeed(interruptStarted, undefined);
+              return yield* Effect.never;
+            }
+            return HttpClientResponse.fromWeb(
               request,
               new Response(
                 JSON.stringify({
@@ -284,13 +311,52 @@ it.layer(NodeServices.layer)("server self update", (it) => {
                 }),
                 { status: 202 },
               ),
-            ),
-          );
-        }),
+            );
+          }),
+        ),
       });
-      const result = yield* selfUpdate.update({ targetVersion: "1.2.0" });
+      baseDirRef = baseDir;
+
+      // Helper refusal cleans up markers and releases the in-flight lock for retry.
+      const failed = yield* selfUpdate.update({ targetVersion: " 1.2.0 " }).pipe(Effect.flip);
+      expect(failed.reason).toBe("helper busy");
+      expect(sawMarkersDuringRequest).toBe(true);
+      expect(yield* fs.exists(path.join(baseDir, "runtime", "desktop-update-in-progress"))).toBe(
+        false,
+      );
+      expect(yield* fs.exists(path.join(baseDir, "runtime", "desktop-update-restart"))).toBe(false);
+
+      // Interruption (e.g. SIGTERM from detached gateway install) keeps markers intact for CloudLink.
+      sawMarkersDuringRequest = false;
+      const interrupted = yield* Effect.forkChild(selfUpdate.update({ targetVersion: " 1.2.0 " }), {
+        startImmediately: true,
+      });
+      yield* Deferred.await(interruptStarted);
+      yield* Fiber.interrupt(interrupted);
+      expect(sawMarkersDuringRequest).toBe(true);
+      expect(yield* fs.exists(path.join(baseDir, "runtime", "desktop-update-in-progress"))).toBe(
+        true,
+      );
+      expect(yield* fs.exists(path.join(baseDir, "runtime", "desktop-update-restart"))).toBe(true);
+
+      sawMarkersDuringRequest = false;
+      const result = yield* selfUpdate.update(
+        { targetVersion: " 1.2.0 " },
+        (stage) => Effect.sync(() => void events.push(`progress:${stage}`)),
+        () => Effect.sync(() => void events.push("handoff")),
+      );
       expect(result).toEqual({ targetVersion: "1.2.0", method: "respawn" });
-      expect(requests).toEqual(["http://127.0.0.1:3774/v1/update"]);
+      expect(sawMarkersDuringRequest).toBe(true);
+      expect(requests).toEqual([
+        { url: "http://127.0.0.1:3774/v1/update", body: JSON.stringify({ version: "1.2.0" }) },
+        { url: "http://127.0.0.1:3774/v1/update", body: JSON.stringify({ version: "1.2.0" }) },
+        { url: "http://127.0.0.1:3774/v1/update", body: JSON.stringify({ version: "1.2.0" }) },
+      ]);
+      expect(events).toEqual(["progress:downloading", "handoff", "progress:installing"]);
+      expect(yield* fs.exists(path.join(baseDir, "runtime", "desktop-update-in-progress"))).toBe(
+        true,
+      );
+      expect(yield* fs.exists(path.join(baseDir, "runtime", "desktop-update-restart"))).toBe(true);
     }),
   );
 

@@ -375,19 +375,26 @@ export function collectChannelSwitchTargets(
     const target = (
       selfUpdate: ServerSelfUpdateCapability,
       targetVersion: string,
-    ): ServerUpdateTarget => ({
-      environmentId: machine.environmentId,
-      serverLabel: machine.label,
-      selfUpdate,
-      installation: config?.environment.capabilities.serverInstallation,
-      desktopAppUpdate: config !== null && supportsDesktopAppUpdate(config),
-      ...(config !== null && supportsGatewaySelfUpdate(config) ? { gatewaySelfUpdate: true } : {}),
-      targetVersion,
-      ...(selfUpdate === "desktop-managed" ? { channel: release.channel } : {}),
-      ...(release.databaseMigration === undefined
-        ? {}
-        : { targetDatabaseMigration: release.databaseMigration }),
-    });
+    ): ServerUpdateTarget => {
+      const desktopAppUpdate = config !== null && supportsDesktopAppUpdate(config);
+      const gatewaySelfUpdate = config !== null && supportsGatewaySelfUpdate(config);
+      const usesGatewaySelfUpdate = gatewaySelfUpdate && !desktopAppUpdate;
+      return {
+        environmentId: machine.environmentId,
+        serverLabel: machine.label,
+        selfUpdate,
+        installation: config?.environment.capabilities.serverInstallation,
+        desktopAppUpdate,
+        ...(gatewaySelfUpdate ? { gatewaySelfUpdate: true } : {}),
+        targetVersion,
+        ...(selfUpdate === "desktop-managed" && !usesGatewaySelfUpdate
+          ? { channel: release.channel }
+          : {}),
+        ...(release.databaseMigration === undefined
+          ? {}
+          : { targetDatabaseMigration: release.databaseMigration }),
+      };
+    };
     const serverVersion = config?.environment.serverVersion;
     const sameTrack = serverVersion !== undefined && isOnTrack(serverVersion, release.channel);
     if (
@@ -399,6 +406,7 @@ export function collectChannelSwitchTargets(
       if (
         !("skip" in move) &&
         move.selfUpdate === "desktop-managed" &&
+        move.gatewaySelfUpdate !== true &&
         unavailableReason(machine, resolve) === null &&
         managedMachineUpdateDenial(config, release.version, resolve) === undefined
       ) {
@@ -431,15 +439,17 @@ export function collectChannelSwitchTargets(
       skip(blocked);
       continue;
     }
-    // Service launchers only accept newer versions, so leaving for an older release is manual.
+    // Service launchers and the gateway helper only accept newer versions, so leaving for an older release is manual.
     if (
-      move.selfUpdate === "boot-service" &&
+      (move.selfUpdate === "boot-service" || move.gatewaySelfUpdate === true) &&
       compareSemverVersions(release.version, serverVersion) <= 0
     ) {
       skip(
-        resolve(
-          msg`run \`${{ command: `t3 update --channel ${release.channel === "nightly" ? "nightly" : "stable"} --allow-downgrade` }}\` there`,
-        ),
+        move.gatewaySelfUpdate === true
+          ? resolve(UPDATE_ON_THAT_MACHINE)
+          : resolve(
+              msg`run \`${{ command: `t3 update --channel ${release.channel === "nightly" ? "nightly" : "stable"} --allow-downgrade` }}\` there`,
+            ),
       );
       continue;
     }
@@ -478,7 +488,9 @@ function trackSwitchMove(
   sameTrack: boolean,
   releaseVersion: string | null,
   resolve: MessageResolver,
-): { readonly selfUpdate: ServerSelfUpdateCapability } | { readonly skip: string } {
+):
+  | { readonly selfUpdate: ServerSelfUpdateCapability; readonly gatewaySelfUpdate?: true }
+  | { readonly skip: string } {
   if (cliReleaseChannelOf(config.environment.serverVersion) === "preview") {
     return { skip: resolve(msg("runs a preview build")) };
   }
@@ -487,6 +499,9 @@ function trackSwitchMove(
     return { skip: manualUpdateReason(config, releaseVersion, resolve) };
   }
   if (selfUpdate !== "desktop-managed") return { selfUpdate };
+  if (supportsGatewaySelfUpdate(config) && !supportsDesktopAppUpdate(config)) {
+    return { selfUpdate, gatewaySelfUpdate: true };
+  }
   if (config.environment.capabilities.desktopAppChannelSwitch !== true) {
     return {
       skip: resolve(

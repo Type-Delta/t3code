@@ -1,4 +1,7 @@
-import { DESKTOP_UPDATE_IN_PROGRESS_MARKER_FILE } from "@t3tools/contracts/desktopBootstrap";
+import {
+  DESKTOP_UPDATE_IN_PROGRESS_MARKER_FILE,
+  DESKTOP_UPDATE_RESTART_MARKER_FILE,
+} from "@t3tools/contracts/desktopBootstrap";
 import {
   GATEWAY_HELPER_HEADER,
   GATEWAY_HELPER_PORT,
@@ -17,6 +20,7 @@ import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Config from "effect/Config";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
@@ -248,10 +252,11 @@ export const make = Effect.fn("cloud.server_self_update.make")(function* () {
   const update: ServerSelfUpdate["Service"]["update"] = Effect.fn(
     "cloud.server_self_update.update",
   )(function* (input, reportProgress = () => Effect.void, onHandoffAccepted = () => Effect.void) {
+    const targetVersion = input.targetVersion.trim();
     const policyRefusal = managedUpdateRefusal(
       policy.document,
       capability === "boot-service" || gatewayBackend
-        ? cliReleaseChannelOf(input.targetVersion.trim())
+        ? cliReleaseChannelOf(targetVersion)
         : undefined,
     );
     if (policyRefusal !== undefined) {
@@ -259,7 +264,9 @@ export const make = Effect.fn("cloud.server_self_update.make")(function* () {
     }
     if (capability === "desktop-managed") {
       const unsafeCrossing =
-        gatewayBackend || input.channel !== undefined ? crossesTrackUnsafely(input) : null;
+        gatewayBackend || input.channel !== undefined
+          ? crossesTrackUnsafely({ ...input, targetVersion })
+          : null;
       if (unsafeCrossing !== null) return yield* failWith(unsafeCrossing);
       if (gatewayBackend && mirror !== undefined) {
         return yield* failWith(
@@ -276,10 +283,55 @@ export const make = Effect.fn("cloud.server_self_update.make")(function* () {
         if (input.stageOnly === true) {
           return yield* failWith("Shared gateway updates cannot be staged separately.");
         }
-        yield* reportProgress("downloading");
-        const result = yield* updateGatewayRuntime(input.targetVersion);
-        yield* reportProgress("installing");
-        return result;
+        if (yield* Ref.getAndSet(installing, true)) {
+          return yield* failWith("A server update is already in progress.");
+        }
+        const runtimeDir = path.join(serverConfig.baseDir, "runtime");
+        const inProgressMarkerPath = path.join(runtimeDir, DESKTOP_UPDATE_IN_PROGRESS_MARKER_FILE);
+        const restartMarkerPath = path.join(runtimeDir, DESKTOP_UPDATE_RESTART_MARKER_FILE);
+        const writeGatewayUpdateMarkers = fs
+          .makeDirectory(runtimeDir, { recursive: true })
+          .pipe(
+            Effect.andThen(
+              DesktopUpdateMarker.publish(inProgressMarkerPath).pipe(
+                Effect.provideService(FileSystem.FileSystem, fs),
+              ),
+            ),
+            Effect.andThen(fs.writeFileString(restartMarkerPath, "")),
+            Effect.ignore({ log: true }),
+          );
+        const clearGatewayUpdateMarkers = Effect.all(
+          [
+            fs.remove(inProgressMarkerPath, { force: true }).pipe(Effect.ignore),
+            fs.remove(restartMarkerPath, { force: true }).pipe(Effect.ignore),
+          ],
+          { concurrency: "unbounded" },
+        ).pipe(Effect.asVoid);
+
+        return yield* Effect.scoped(
+          Effect.gen(function* () {
+            yield* reportProgress("downloading");
+            // The helper starts detached `gateway install` before returning 202, so publish and
+            // refresh markers while it runs; otherwise SIGTERM can beat the response and make
+            // CloudLink release the managed tunnel.
+            yield* writeGatewayUpdateMarkers;
+            const refreshFiber = yield* writeGatewayUpdateMarkers.pipe(
+              Effect.repeat(Schedule.spaced("20 seconds")),
+              Effect.delay("20 seconds"),
+              Effect.forkScoped,
+            );
+            const result = yield* updateGatewayRuntime(targetVersion).pipe(
+              Effect.ensuring(Fiber.interrupt(refreshFiber)),
+            );
+            yield* writeGatewayUpdateMarkers;
+            yield* onHandoffAccepted();
+            yield* reportProgress("installing");
+            return result;
+          }),
+        ).pipe(
+          Effect.tapError(() => clearGatewayUpdateMarkers),
+          Effect.onError(() => Ref.set(installing, false)),
+        );
       }
       return yield* failWith(
         "This server is managed by the T3 Code desktop app on its machine; update the desktop app to update it.",
@@ -293,9 +345,8 @@ export const make = Effect.fn("cloud.server_self_update.make")(function* () {
       );
     }
 
-    const unsafeCrossing = crossesTrackUnsafely(input);
+    const unsafeCrossing = crossesTrackUnsafely({ ...input, targetVersion });
     if (unsafeCrossing !== null) return yield* failWith(unsafeCrossing);
-    const targetVersion = input.targetVersion.trim();
     if (!isExactServiceVersion(targetVersion)) {
       return yield* failWith(`'${targetVersion}' is not an exact t3 version.`);
     }

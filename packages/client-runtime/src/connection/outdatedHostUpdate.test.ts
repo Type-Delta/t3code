@@ -308,7 +308,25 @@ describe("updateOutdatedHost", () => {
     }),
   );
 
-  it.effect("resumes an outdated host update after progress transport loss", () =>
+  it.effect.each([
+    {
+      name: "boot-service",
+      capabilities: {
+        repositoryIdentity: true,
+        serverSelfUpdate: "boot-service" as const,
+        serverSelfUpdateProgress: true,
+      },
+    },
+    {
+      name: "gateway-managed",
+      capabilities: {
+        repositoryIdentity: true,
+        serverSelfUpdate: "desktop-managed" as const,
+        gatewaySelfUpdate: true,
+        serverSelfUpdateProgress: true,
+      },
+    },
+  ])("resumes an outdated $name host update after progress transport loss", ({ capabilities }) =>
     Effect.gen(function* () {
       const blocked = orchestrationProtocolCompatibilityError(descriptor(undefined, "0.0.45"));
       expect(blocked).toMatchObject({ serverUpdateRequired: true });
@@ -316,11 +334,7 @@ describe("updateOutdatedHost", () => {
       const sockets: Array<OutdatedHostSocket> = [];
       let served: ExecutionEnvironmentDescriptor = {
         ...descriptor(undefined, "0.0.45"),
-        capabilities: {
-          repositoryIdentity: true,
-          serverSelfUpdate: "boot-service",
-          serverSelfUpdateProgress: true,
-        },
+        capabilities,
       };
       const entries = yield* SubscriptionRef.make<
         ReadonlyMap<EnvironmentId, ConnectionCatalogEntry>

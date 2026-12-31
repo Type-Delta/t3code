@@ -27,6 +27,7 @@ import { makeWsRpcProtocolClient, PING_TIMEOUT } from "../rpc/protocol.ts";
 import {
   isLegacyUpdateHandoffLoss,
   localizeServerSelfUpdateError,
+  resolveServerUpdateHandoffMethod,
   resolveServerUpdateProgressResult,
 } from "../state/server.ts";
 import * as RelayEnvironmentDiscovery from "../relay/discovery.ts";
@@ -164,12 +165,11 @@ export const updateOutdatedHost = Effect.fn("clientRuntime.connection.updateOutd
             ),
             Effect.exit,
           );
-          const selfUpdateMethod = capabilities.serverSelfUpdate;
+          const handoffMethod = resolveServerUpdateHandoffMethod(capabilities);
           // Desktop preparation needs its terminal commit token.
           const accepted =
-            receivedProgress &&
-            (selfUpdateMethod === "boot-service" || selfUpdateMethod === "respawn")
-              ? { targetVersion: input.targetVersion, method: selfUpdateMethod }
+            receivedProgress && handoffMethod !== null
+              ? { targetVersion: input.targetVersion, method: handoffMethod }
               : undefined;
           updateResult = yield* resolveServerUpdateProgressResult(
             input.targetVersion,
@@ -178,17 +178,15 @@ export const updateOutdatedHost = Effect.fn("clientRuntime.connection.updateOutd
             accepted,
           );
         } else {
+          const handoffMethod = resolveServerUpdateHandoffMethod(capabilities);
           updateResult = yield* client[WS_METHODS.serverUpdateServer](input).pipe(
             // Older servers can drop the socket before acknowledging the restart.
             Effect.catchCauseIf(
-              (cause) =>
-                (capabilities.serverSelfUpdate === "boot-service" ||
-                  capabilities.serverSelfUpdate === "respawn") &&
-                isLegacyUpdateHandoffLoss(cause),
+              (cause) => handoffMethod !== null && isLegacyUpdateHandoffLoss(cause),
               () =>
                 Effect.succeed({
                   targetVersion: input.targetVersion,
-                  method: capabilities.serverSelfUpdate as "boot-service" | "respawn",
+                  method: handoffMethod!,
                 } satisfies ServerSelfUpdateResult),
             ),
           );

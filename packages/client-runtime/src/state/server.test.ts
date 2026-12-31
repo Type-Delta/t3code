@@ -23,6 +23,7 @@ import {
   matchesServerUpdateReadyEvent,
   mergeIncrementalDiagnosticsBuckets,
   nudgeReconnectDuringUpdateRestart,
+  resolveServerUpdateHandoffMethod,
   resolveServerUpdateProgressResult,
   serverUpdateStateAtom,
   splitMoreInfoLink,
@@ -170,6 +171,34 @@ describe("server state projection", () => {
       ),
     ).toBe(false);
     expect(isLegacyUpdateHandoffLoss(Cause.fail(new Error("Install failed.")))).toBe(false);
+  });
+
+  it("resolves server update handoff methods for boot-service, respawn, and gateway hosts", () => {
+    expect(resolveServerUpdateHandoffMethod({ serverSelfUpdate: "boot-service" })).toBe(
+      "boot-service",
+    );
+    expect(resolveServerUpdateHandoffMethod({ serverSelfUpdate: "respawn" })).toBe("respawn");
+    expect(
+      resolveServerUpdateHandoffMethod({
+        serverSelfUpdate: "desktop-managed",
+        gatewaySelfUpdate: true,
+      }),
+    ).toBe("respawn");
+    expect(
+      resolveServerUpdateHandoffMethod({
+        serverSelfUpdate: "desktop-managed",
+        desktopAppUpdate: true,
+      }),
+    ).toBeNull();
+    expect(
+      resolveServerUpdateHandoffMethod({
+        serverSelfUpdate: "desktop-managed",
+        desktopAppUpdate: true,
+        gatewaySelfUpdate: true,
+      }),
+    ).toBeNull();
+    expect(resolveServerUpdateHandoffMethod({ serverSelfUpdate: "desktop-managed" })).toBeNull();
+    expect(resolveServerUpdateHandoffMethod(undefined)).toBeNull();
   });
 
   it.effect("resumes after the progress stream disconnects following completion", () => {

@@ -705,6 +705,26 @@ export function isLegacyUpdateHandoffLoss(cause: Cause.Cause<unknown>): boolean 
   );
 }
 
+export function resolveServerUpdateHandoffMethod(
+  capabilities:
+    | Pick<
+        ServerConfig["environment"]["capabilities"],
+        "serverSelfUpdate" | "desktopAppUpdate" | "gatewaySelfUpdate"
+      >
+    | undefined,
+): "boot-service" | "respawn" | null {
+  const method = capabilities?.serverSelfUpdate;
+  if (method === "boot-service" || method === "respawn") return method;
+  if (
+    method === "desktop-managed" &&
+    capabilities?.desktopAppUpdate !== true &&
+    capabilities?.gatewaySelfUpdate === true
+  ) {
+    return "respawn";
+  }
+  return null;
+}
+
 export function resolveServerUpdateProgressResult<E>(
   targetVersion: string,
   terminal: Option.Option<ServerSelfUpdateResult>,
@@ -855,12 +875,13 @@ const runServerUpdate = Effect.fn("ServerUpdate.run")(function (options: ServerU
             ),
             Effect.exit,
           );
-        const selfUpdateMethod = currentConfig?.environment.capabilities.serverSelfUpdate;
+        const handoffMethod = resolveServerUpdateHandoffMethod(
+          currentConfig?.environment.capabilities,
+        );
         // Desktop preparation needs its terminal commit token.
         const accepted =
-          receivedProgress &&
-          (selfUpdateMethod === "boot-service" || selfUpdateMethod === "respawn")
-            ? { targetVersion, method: selfUpdateMethod }
+          receivedProgress && handoffMethod !== null
+            ? { targetVersion, method: handoffMethod }
             : undefined;
         updateResult = yield* resolveServerUpdateProgressResult(
           targetVersion,
@@ -869,7 +890,9 @@ const runServerUpdate = Effect.fn("ServerUpdate.run")(function (options: ServerU
           accepted,
         );
       } else {
-        const selfUpdateMethod = currentConfig?.environment.capabilities.serverSelfUpdate;
+        const handoffMethod = resolveServerUpdateHandoffMethod(
+          currentConfig?.environment.capabilities,
+        );
         const exit = yield* environmentRegistry
           .run(
             target.environmentId,
@@ -882,14 +905,11 @@ const runServerUpdate = Effect.fn("ServerUpdate.run")(function (options: ServerU
           .pipe(Effect.exit);
         if (Exit.isSuccess(exit)) {
           updateResult = exit.value;
-        } else if (
-          (selfUpdateMethod === "boot-service" || selfUpdateMethod === "respawn") &&
-          isLegacyUpdateHandoffLoss(exit.cause)
-        ) {
+        } else if (handoffMethod !== null && isLegacyUpdateHandoffLoss(exit.cause)) {
           // Older servers can tear down the transport before their
           // unary acknowledgement arrives. Treat only that transport
           // loss as a handoff, then prove it by waiting for target ready.
-          updateResult = { targetVersion, method: selfUpdateMethod };
+          updateResult = { targetVersion, method: handoffMethod };
         } else {
           return yield* Effect.failCause(exit.cause);
         }
