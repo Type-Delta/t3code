@@ -8,6 +8,8 @@ import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
+import * as CheckpointStore from "../checkpointing/CheckpointStore.ts";
+import * as Sidecars from "../checkpointing/SidecarCheckpointRepository.ts";
 import * as VcsProcess from "./VcsProcess.ts";
 import * as VcsProjectConfig from "./VcsProjectConfig.ts";
 import * as VcsDriverRegistry from "./VcsDriverRegistry.ts";
@@ -123,8 +125,10 @@ describe("VcsDriverRegistry", () => {
 
       yield* Effect.gen(function* () {
         const registry = yield* VcsDriverRegistry.VcsDriverRegistry;
+        const checkpointStore = yield* CheckpointStore.CheckpointStore;
         assert.equal(yield* registry.detect({ cwd }), null);
         assert.equal(yield* registry.detect({ cwd }), null);
+        assert.equal(yield* checkpointStore.isGitRepository(cwd), false);
         assert.equal(calls.filter((call) => call === DETECT_COMMAND).length, 0);
 
         yield* fs.makeDirectory(path.join(repoDir, ".git"));
@@ -143,7 +147,14 @@ describe("VcsDriverRegistry", () => {
         assert.equal((yield* registry.resolve({ cwd })).repository.rootPath, repoDir);
         // The first lookup found no `.git` and never spawned Git; checkpoint preparation skips the cache.
         assert.equal(calls.filter((call) => call === DETECT_COMMAND).length, 2);
-      }).pipe(Effect.provide(makeDiskBackedLayer(repoDir, calls)));
+      }).pipe(
+        Effect.provide(
+          Layer.effect(CheckpointStore.CheckpointStore, CheckpointStore.make).pipe(
+            Layer.provide(Layer.mock(Sidecars.SidecarCheckpointRepository)({})),
+            Layer.provideMerge(makeDiskBackedLayer(repoDir, calls)),
+          ),
+        ),
+      );
     }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
   );
 

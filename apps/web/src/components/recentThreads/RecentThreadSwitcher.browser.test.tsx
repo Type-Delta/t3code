@@ -25,7 +25,12 @@ import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
-import { DraftId, useComposerDraftStore } from "~/composerDraftStore";
+import {
+  DraftId,
+  finalizePromotedDraftThreadByRef,
+  markPromotedDraftThreadByRef,
+  useComposerDraftStore,
+} from "~/composerDraftStore";
 import { registerCommands } from "~/shortcuts/dispatcher";
 import { environmentSummaries } from "~/state/presentation";
 import { environmentProjects } from "~/state/projects";
@@ -144,12 +149,6 @@ function createTestRouter(onStash: () => void) {
     },
   });
 
-  const draftRoute = createRoute({
-    getParentRoute: () => rootRoute,
-    path: "/draft/$draftId",
-    component: () => <p>Draft page.</p>,
-  });
-
   const settingsRoute = createRoute({
     getParentRoute: () => rootRoute,
     path: "/settings",
@@ -162,6 +161,12 @@ function createTestRouter(onStash: () => void) {
     getParentRoute: () => rootRoute,
     path: "/settings/general",
     component: () => <div>Settings</div>,
+  });
+
+  const draftRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: "/draft/$draftId",
+    component: () => <div>Draft page</div>,
   });
 
   return createRouter({
@@ -364,45 +369,131 @@ it("returns to the starting thread on two taps before the first switch resolves"
   await vi.waitFor(() => expect(router.state.location.pathname).toBe(pathOf(threadC)));
 });
 
-it("comes back to an unsent draft and drops it once it is emptied", async () => {
-  const drafts = useComposerDraftStore.getState();
-  using _store = {
-    [Symbol.dispose]: () => useComposerDraftStore.setState(drafts, true),
-  };
-  const draftId = DraftId.make("draft-switch");
-  await act(() => {
-    drafts.setProjectDraftThreadId(scopeProjectRef(ENVIRONMENT_ID, PROJECT_ID), draftId, {
-      threadId: ThreadId.make("draft-switch-thread"),
-    });
-    drafts.setPrompt(draftId, "Plan the launch\nwith details");
-  });
+it("taps back to an unsent draft with text", async () => {
   const { router, app } = await renderAfterVisitingThreeThreads();
   await using _app = app;
-  const draftPath = `/draft/${draftId}`;
+  const draftId = DraftId.make("draft-unsent");
+  using _draft = {
+    [Symbol.dispose]: () => useComposerDraftStore.getState().clearDraftThread(draftId),
+  };
+  const drafts = useComposerDraftStore.getState();
+  drafts.setProjectDraftThreadId(scopeProjectRef(ENVIRONMENT_ID, PROJECT_ID), draftId);
+  drafts.setPrompt(draftId, "Check the retry loop");
+
   await act(() => router.navigate({ to: "/draft/$draftId", params: { draftId } }));
-  await expect.element(page.getByText("Draft page.")).toBeVisible();
-  // A failed send can give the draft a new thread id while it stays open.
+  await expect.element(page.getByText("Draft page")).toBeVisible();
   await act(() =>
-    drafts.setProjectDraftThreadId(scopeProjectRef(ENVIRONMENT_ID, PROJECT_ID), draftId, {
-      threadId: ThreadId.make("draft-switch-retry"),
+    router.navigate({
+      to: "/$environmentId/$threadId",
+      params: { environmentId: ENVIRONMENT_ID, threadId: threadA.id },
     }),
   );
+  await expect.element(page.getByText(`Answer 0 for ${threadA.id}.`)).toBeVisible();
 
+  await userEvent.keyboard("{Control>}{Tab}{/Control}");
+  await vi.waitFor(() => expect(router.history.location.pathname).toBe(`/draft/${draftId}`));
+
+  // The draft is the open row now, so a tap leaves it and the held list still names it.
+  await userEvent.keyboard("{Control>}{Tab}{/Control}");
+  await vi.waitFor(() => expect(router.history.location.pathname).toBe(pathOf(threadA)));
+  await userEvent.keyboard("{Control>}{Tab}{Tab}{Shift>}{Tab}{/Shift}");
+  await expect
+    .element(recentThreads().getByRole("option", { selected: true }))
+    .toHaveAccessibleName(/^Check the retry loop, .*Unsent draft, 2 of 4$/);
+  await userEvent.keyboard("{Escape}{/Control}");
+
+  // Emptied, it leaves the sidebar and the switcher.
+  act(() => drafts.setPrompt(draftId, ""));
   await userEvent.keyboard("{Control>}{Tab}{/Control}");
   await vi.waitFor(() => expect(router.history.location.pathname).toBe(pathOf(threadC)));
+});
+
+/** Visits a draft that becomes `threadId` after the three threads, then goes to thread A. */
+async function renderAfterLeavingDraft(threadId: string) {
+  const { router, app } = await renderAfterVisitingThreeThreads();
+  const stack = new AsyncDisposableStack();
+  stack.use(app);
+  const initialDrafts = useComposerDraftStore.getState();
+  stack.defer(() => {
+    useComposerDraftStore.setState(initialDrafts, true);
+  });
+  const draftId = DraftId.make(`draft-${threadId}`);
+  const reserveThread = (id: string) =>
+    useComposerDraftStore
+      .getState()
+      .setProjectDraftThreadId(scopeProjectRef(ENVIRONMENT_ID, PROJECT_ID), draftId, {
+        threadId: ThreadId.make(id),
+      });
+  await act(() => {
+    reserveThread(threadId);
+    useComposerDraftStore.getState().setPrompt(draftId, "Plan the launch");
+  });
+  const visit = (thread: { readonly id: ThreadId }) =>
+    act(() =>
+      router.navigate({
+        to: "/$environmentId/$threadId",
+        params: { environmentId: ENVIRONMENT_ID, threadId: thread.id },
+      }),
+    );
+  await act(() => router.navigate({ to: "/draft/$draftId", params: { draftId } }));
+  await visit(threadA);
+  await expect.element(page.getByText(`Answer 0 for ${threadA.id}.`)).toBeVisible();
+  return { router, draftId, reserveThread, app: stack };
+}
+
+it("taps back to a draft that was sent in the background", async () => {
+  // The server publishes the sent draft as thread B, which this window last visited before C.
+  const { router, app } = await renderAfterLeavingDraft(threadB.id);
+  await using _app = app;
+  const sentRef = scopeThreadRef(ENVIRONMENT_ID, threadB.id);
+
+  await act(() => markPromotedDraftThreadByRef(sentRef));
+  await userEvent.keyboard("{Control>}{Tab}{Tab}{Shift>}{Tab}{/Shift}");
+  const selected = recentThreads().getByRole("option", { selected: true });
+  await expect.element(selected).toHaveAccessibleName(/^Thread thread-b, .*2 of 3$/);
+  await userEvent.keyboard("{Escape}{/Control}");
+
+  await act(() => finalizePromotedDraftThreadByRef(sentRef));
   await userEvent.keyboard("{Control>}{Tab}{/Control}");
-  await vi.waitFor(() => expect(router.history.location.pathname).toBe(draftPath));
+  await vi.waitFor(() => expect(router.history.location.pathname).toBe(pathOf(threadB)));
+});
 
-  await userEvent.keyboard("{Control>}{Tab}{Tab}");
-  const options = recentThreads().getByRole("option");
-  await expect
-    .element(options.nth(0))
-    .toHaveAccessibleName("Plan the launch, render, Unsent draft, current, 1 of 4");
-  await userEvent.keyboard("{Escape}{/Control}");
+it("taps back to a draft whose failed send gave it a new thread", async () => {
+  const { router, draftId, reserveThread, app } = await renderAfterLeavingDraft("draft-first");
+  await using _app = app;
+  await act(() => reserveThread("draft-retry"));
 
-  await act(() => useComposerDraftStore.getState().setPrompt(draftId, ""));
-  await userEvent.keyboard("{Control>}{Tab}{Tab}");
-  await expect.element(options.nth(0)).toHaveAccessibleName(/^Thread thread-c/);
+  await userEvent.keyboard("{Control>}{Tab}{/Control}");
+  await vi.waitFor(() => expect(router.history.location.pathname).toBe(`/draft/${draftId}`));
+  await userEvent.keyboard("{Control>}{Tab}{/Control}");
+  await vi.waitFor(() => expect(router.history.location.pathname).toBe(pathOf(threadA)));
+});
+
+it("names a draft that holds only attachments by their count", async () => {
+  const { draftId, app } = await renderAfterLeavingDraft("draft-files");
+  await using _app = app;
+  const attach = (name: string) => {
+    const file = new File(["notes"], name, { type: "text/plain" });
+    useComposerDraftStore.getState().addFiles(draftId, [
+      {
+        type: "file",
+        id: name,
+        name,
+        mimeType: file.type,
+        sizeBytes: file.size,
+        file,
+      },
+    ]);
+  };
+  await act(() => {
+    useComposerDraftStore.getState().setPrompt(draftId, "");
+    attach("notes.txt");
+  });
+
+  await userEvent.keyboard("{Control>}{Tab}{Tab}{Shift>}{Tab}{/Shift}");
+  const selected = recentThreads().getByRole("option", { selected: true });
+  await expect.element(selected).toHaveAccessibleName(/^1 attachment, .*Unsent draft, 2 of 4$/);
+  await act(() => attach("more.txt"));
+  await expect.element(selected).toHaveAccessibleName(/^2 attachments, .*Unsent draft, 2 of 4$/);
   await userEvent.keyboard("{Escape}{/Control}");
-  expect(router.history.location.pathname).toBe(draftPath);
 });

@@ -426,7 +426,9 @@ export const make = Effect.gen(function* () {
     >[0],
   ) {
     const repo = yield* cli.resolveRepository(input);
-    const number = /(?:^#?|\/pulls\/)(\d+)(?:\/[^?#]*)?(?:[?#].*)?$/.exec(input.reference)?.[1];
+    const number = /(?:^#?|\/pulls\/)(\d+)(?:\/[^?#]*)?(?:[?#].*)?$/.exec(
+      input.reference.trim(),
+    )?.[1];
     if (!number)
       return yield* new ForgejoCli.ForgejoCliError({
         command: "gt",
@@ -590,6 +592,10 @@ export const make = Effect.gen(function* () {
     createChangeRequest: Effect.fn("ForgejoSourceControlProvider.createChangeRequest")(
       function* (input) {
         const repo = yield* cli.resolveRepository(input);
+        const repository =
+          input.repository === undefined
+            ? (input.target?.repository ?? repo.repository)
+            : repo.repository;
         const title = input.draft === true ? addForgejoWipPrefix(input.title) : input.title;
         if (input.draft === true && exceedsForgejoTitleByteLimit(title)) {
           return yield* new ForgejoCli.ForgejoCliError({
@@ -603,7 +609,7 @@ export const make = Effect.gen(function* () {
         const head = SourceControlProvider.sourceBranch(input);
         yield* cli.api({
           ...input,
-          path: `${repositoryPath(input.target?.repository ?? repo.repository)}/pulls`,
+          path: `${repositoryPath(repository)}/pulls`,
           method: "POST",
           body: {
             base: input.target?.refName ?? input.baseRefName,

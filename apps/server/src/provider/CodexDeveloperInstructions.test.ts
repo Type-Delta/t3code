@@ -43,7 +43,7 @@ describe("buildCodexAdditionalContext", () => {
     NodeAssert.notEqual(context.t3_code_provider_recovery, context.t3_code_full_access);
   });
 
-  it("tells every Codex turn to finish the task instead of stopping early", () => {
+  it("tells regular Codex turns to finish the task instead of stopping early", () => {
     const context = buildCodexAdditionalContext({
       model: "gpt-6.3-astra",
       runtimeMode: "approval-required",
@@ -54,5 +54,14 @@ describe("buildCodexAdditionalContext", () => {
     NodeAssert.match(persistence, /find the cause, and try a fix/);
     NodeAssert.match(persistence, /the user asked you to stop or wait/);
     NodeAssert.match(persistence, /asked only for a plan/);
+  });
+  it("omits general recovery and persistence guidance for captains", () => {
+    const context = buildCodexAdditionalContext(
+      { model: "gpt-6.3-astra" },
+      { browser: true, device: true, captain: true },
+    );
+
+    NodeAssert.equal(context.t3_code_provider_recovery, undefined);
+    NodeAssert.equal(context.t3_code_task_persistence, undefined);
   });
 });

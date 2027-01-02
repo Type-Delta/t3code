@@ -468,6 +468,8 @@ it.effect("loads Forgejo pull request references from files and commits views", 
     for (const reference of [
       "42",
       "#42",
+      "42\u00a0",
+      "#42\u00a0",
       "https://forgejo.test/maria/project/pulls/42",
       "https://forgejo.test/maria/project/pulls/42/",
       "https://forgejo.test/maria/project/pulls/42/files?w=1#diff-1",
@@ -1288,6 +1290,64 @@ it.effect(
   },
 );
 
+it.effect("says a pull request lookup timed out when gt does not finish in time", () =>
+  Effect.gen(function* () {
+    const cli = yield* ForgejoCli.make;
+    const provider = yield* ForgejoSourceControlProvider.make.pipe(
+      Effect.provideService(ForgejoCli.ForgejoCli, cli),
+    );
+    const error = yield* provider
+      .listChangeRequests({
+        cwd: "/repo",
+        context: {
+          provider: {
+            kind: SourceControlProviderKind.make("forgejo"),
+            name: "Forgejo",
+            baseUrl: "https://forgejo.test",
+          },
+          remoteName: "origin",
+          remoteUrl: "https://forgejo.test/maria/project.git",
+        },
+        headSelector: "feature",
+        state: "open",
+      })
+      .pipe(Effect.flip);
+    assert.match(error.detail, /timed out/i);
+  }).pipe(
+    Effect.provideService(HostProcess.HomeDirectory, "/home/maria"),
+    Effect.provideService(FileSystem.FileSystem, FileSystem.makeNoop({})),
+    Effect.provideService(
+      HttpClient.HttpClient,
+      HttpClient.make(() => {
+        throw new Error("gt must handle its own HTTP request");
+      }),
+    ),
+    Effect.provide(
+      TestSourceControlHost.layer({
+        process: {
+          run: (input) =>
+            input.command === "gt" && input.args[0] === "api"
+              ? Effect.fail(
+                  new VcsProcessTimeoutError({
+                    operation: input.operation,
+                    command: input.command,
+                    cwd: input.cwd,
+                    timeoutMs: 30_000,
+                  }),
+                )
+              : Effect.succeed(
+                  processOutput(
+                    input.command === "gt"
+                      ? encodeJson([{ host: "https://forgejo.test", user: "maria", active: true }])
+                      : "",
+                  ),
+                ),
+        },
+      }),
+    ),
+  ),
+);
+
 it.effect("checks out a pull request with gt on the resolved server and account", () => {
   const commands: Array<ReadonlyArray<string>> = [];
   return Effect.gen(function* () {
@@ -1856,6 +1916,49 @@ it.effect("prefixes draft PR titles on create and rejects titles over Forgejo's 
     assert.deepStrictEqual(posts, [
       { base: "main", head: "feature", title: "WIP: Add relay", body: "Body" },
       { base: "main", head: "feature", title: "[WIP] Already draft", body: "Body" },
+    ]);
+  }),
+);
+
+it.effect("uses the explicit repository when creating a pull request", () =>
+  Effect.gen(function* () {
+    const paths: string[] = [];
+    const provider = yield* ForgejoSourceControlProvider.make.pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          Layer.mock(ForgejoCli.ForgejoCli)({
+            resolveRepository: ({ repository }) =>
+              Effect.succeed({
+                repository: repository ?? "team/checkout",
+                login: "maria",
+                baseUrl: "https://forgejo.test",
+                command: "fj" as const,
+              }),
+            api: ({ path }) => {
+              paths.push(path);
+              return Effect.succeed(processOutput("{}"));
+            },
+          }),
+          FileSystem.layerNoop({ readFileString: () => Effect.succeed("Body") }),
+          TestSourceControlHost.layer(),
+        ),
+      ),
+    );
+    const input = {
+      cwd: "/repo",
+      baseRefName: "main",
+      headSelector: "feature",
+      bodyFile: "/tmp/body.md",
+      title: "Fix",
+    };
+    const target = { repository: "team/target", refName: "main" };
+    yield* provider.createChangeRequest(input);
+    yield* provider.createChangeRequest({ ...input, target });
+    yield* provider.createChangeRequest({ ...input, target, repository: "team/explicit" });
+    assert.deepStrictEqual(paths, [
+      "repos/team/checkout/pulls",
+      "repos/team/target/pulls",
+      "repos/team/explicit/pulls",
     ]);
   }),
 );

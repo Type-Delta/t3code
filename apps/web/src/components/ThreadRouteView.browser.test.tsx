@@ -59,10 +59,15 @@ vi.mock("../state/entities", () => ({
   useThreadStatus: () => null,
 }));
 vi.mock("../state/query", () => ({ useEnvironmentQuery: () => ({ data: null }) }));
-vi.mock("../state/shell", () => ({
-  expectsPrimaryEnvironment: () => false,
-  useEnvironmentShellStatus: () => null,
-}));
+vi.mock("../state/shell", async () => {
+  const { Atom } = await import("effect/reactivity");
+  const shellState = Atom.make(undefined);
+  return {
+    environmentShell: { stateValueAtom: () => shellState },
+    expectsPrimaryEnvironment: () => false,
+    useEnvironmentShellStatus: () => null,
+  };
+});
 vi.mock("../threadRoutes", () => ({
   buildThreadRouteParams: () => ({}),
   isThreadRouteSnapshotAuthoritative: () => false,

@@ -54,7 +54,7 @@ export function usePromptSuggestion(input: {
   readonly tagged: PromptSuggestionCandidate | null;
   /** The thread runs on Claude, whose native suggestions follow a client setting. */
   readonly claudeThread: boolean;
-}): { readonly suggestion: string | null; readonly dismiss: () => void } {
+}): { readonly suggestion: PromptSuggestionCandidate | null; readonly dismiss: () => void } {
   const { environmentId, thread, runs } = input;
   const claudeNative = useClientSettings((settings) => settings.claudeNativePromptSuggestions);
   const serverConfig = useServerConfigs().get(environmentId);
@@ -84,7 +84,7 @@ export function usePromptSuggestion(input: {
     : null;
   return {
     suggestion:
-      offered && !dismissed.has(dismissKey(environmentId, offered.runId)) ? offered.text : null,
+      offered && !dismissed.has(dismissKey(environmentId, offered.runId)) ? offered : null,
     dismiss: () => {
       if (offered === null) return;
       dismissedKeys = new Set(dismissedKeys).add(dismissKey(environmentId, offered.runId));

@@ -1,4 +1,5 @@
-import type { CheckpointRef } from "@t3tools/contracts/baseSchemas";
+import { GIT_INDEX_LOCKED_DETAIL } from "../vcs/VcsProcess.ts";
+import { CheckpointRef } from "@t3tools/contracts/baseSchemas";
 import {
   VcsProcessExitError,
   VcsUnsupportedOperationError,
@@ -6,9 +7,7 @@ import {
 } from "@t3tools/contracts/vcs";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
-import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
-import * as Path from "effect/Path";
 import * as PlatformError from "effect/PlatformError";
 import type * as Scope from "effect/Scope";
 
@@ -117,7 +116,8 @@ export class CheckpointStore extends Context.Service<
 
     /**
      * HEAD's commit when the folder matches it exactly: nothing staged, modified or untracked.
-     * Null otherwise. One status, where a capture stages the whole worktree.
+     * Null otherwise, and for a Git LFS checkout, whose HEAD can hold pointers. A few index reads,
+     * where a capture stages the whole worktree.
      */
     readonly resolveCleanHead: (cwd: string) => Effect.Effect<string | null, CheckpointStoreError>;
 
@@ -135,6 +135,8 @@ export class CheckpointStore extends Context.Service<
       input: Omit<RestoreCheckpointInput, "fallbackToHead">,
     ) => Effect.Effect<boolean, CheckpointStoreError>;
 
+    readonly listCheckpointRefs: VcsCheckpointOps["listCheckpointRefs"];
+
     readonly markCheckpointScope: VcsCheckpointOps["markCheckpointScope"];
 
     readonly copyCheckpointRef: VcsCheckpointOps["copyCheckpointRef"];
@@ -144,6 +146,8 @@ export class CheckpointStore extends Context.Service<
     readonly prepareRestore: (
       input: VcsPrepareRestoreInput,
     ) => Effect.Effect<VcsPreparedRestore | undefined>;
+
+    readonly isIndexLocked: (cwd: string) => Effect.Effect<boolean>;
 
     readonly restoreCheckpoint: (
       input: RestoreCheckpointInput,
@@ -175,8 +179,6 @@ export class CheckpointStore extends Context.Service<
 
 /** @public */
 export const make = Effect.gen(function* () {
-  const fileSystem = yield* FileSystem.FileSystem;
-  const path = yield* Path.Path;
   const vcsRegistry = yield* VcsDriverRegistry.VcsDriverRegistry;
   const sidecars = yield* SidecarCheckpointRepository.SidecarCheckpointRepository;
 
@@ -210,22 +212,12 @@ export const make = Effect.gen(function* () {
     return handle.driver.checkpoints satisfies VcsCheckpointOps;
   });
 
-  // The registry reads an unreadable repository as none; ask Git again so that fails here.
   const isGitRepository: CheckpointStore["Service"]["isGitRepository"] = Effect.fn(
     "CheckpointStore.isGitRepository",
   )(function* (cwd) {
-    if ((yield* vcsRegistry.detect({ cwd, requestedKind: "git" })) !== null) return true;
-    if (
-      !(yield* VcsDriverRegistry.hasGitEntryAbove(cwd).pipe(
-        Effect.provideService(FileSystem.FileSystem, fileSystem),
-        Effect.provideService(Path.Path, path),
-        Effect.orElseSucceed(() => true),
-      ))
-    ) {
-      return false;
-    }
-    const git = yield* vcsRegistry.get("git");
-    return (yield* git.detectRepository(cwd)) !== null;
+    return (
+      (yield* vcsRegistry.detect({ cwd, requestedKind: "git", failUnreadable: true })) !== null
+    );
   });
 
   const allocateCheckpointRef: CheckpointStore["Service"]["allocateCheckpointRef"] = Effect.fn(
@@ -260,7 +252,8 @@ export const make = Effect.gen(function* () {
     "CheckpointStore.resolveCleanHead",
   )(function* (cwd) {
     const checkpoints = yield* resolveCheckpoints(cwd);
-    return yield* checkpoints.resolveCleanHead(cwd);
+    const head = yield* checkpoints.resolveCleanHead(cwd);
+    return head !== null && (yield* sidecars.usesLfs(cwd)) ? null : head;
   });
 
   const captureHeadCheckpoint: CheckpointStore["Service"]["captureHeadCheckpoint"] = Effect.fn(
@@ -334,10 +327,31 @@ export const make = Effect.gen(function* () {
     (effect) => effect.pipe(Effect.orElseSucceed(() => undefined)),
   );
 
+  const isIndexLocked: CheckpointStore["Service"]["isIndexLocked"] = Effect.fn(
+    "CheckpointStore.isIndexLocked",
+  )(
+    function* (cwd) {
+      const checkpoints = yield* resolveCheckpoints(cwd);
+      return checkpoints.isIndexLocked === undefined
+        ? false
+        : yield* checkpoints.isIndexLocked(cwd);
+    },
+    Effect.orElseSucceed(() => false),
+  );
+
   const restoreCheckpoint: CheckpointStore["Service"]["restoreCheckpoint"] = Effect.fn(
     "restoreCheckpoint",
   )(function* (input) {
     if (SidecarCheckpointRepository.isSidecarCheckpointRef(input.checkpointRef)) {
+      if (yield* isIndexLocked(input.cwd)) {
+        return yield* new VcsProcessExitError({
+          operation: "CheckpointStore.restoreCheckpoint",
+          command: "git",
+          cwd: input.cwd,
+          exitCode: 128,
+          detail: GIT_INDEX_LOCKED_DETAIL,
+        });
+      }
       return yield* normalizeSidecarError(input.cwd, sidecars.restore(input));
     }
     const checkpoints = yield* resolveCheckpoints(input.cwd);
@@ -388,6 +402,19 @@ export const make = Effect.gen(function* () {
     return yield* checkpoints.listAuthoredPaths(input);
   });
 
+  const listCheckpointRefs: CheckpointStore["Service"]["listCheckpointRefs"] = Effect.fn(
+    "listCheckpointRefs",
+  )(function* (input) {
+    if (SidecarCheckpointRepository.isSidecarCheckpointRef(CheckpointRef.make(input.prefix))) {
+      return yield* normalizeSidecarError(
+        input.cwd,
+        sidecars.list({ ...input, prefix: CheckpointRef.make(input.prefix) }),
+      );
+    }
+    const checkpoints = yield* resolveCheckpoints(input.cwd);
+    return yield* checkpoints.listCheckpointRefs(input);
+  });
+
   const deleteCheckpointRefs: CheckpointStore["Service"]["deleteCheckpointRefs"] = Effect.fn(
     "deleteCheckpointRefs",
   )(function* (input) {
@@ -417,10 +444,12 @@ export const make = Effect.gen(function* () {
     resolveCleanHead,
     captureHeadCheckpoint,
     hasCheckpointRef,
+    listCheckpointRefs,
     markCheckpointScope,
     copyCheckpointRef,
     copyCheckpointRefIfUnchanged,
     prepareRestore,
+    isIndexLocked,
     restoreCheckpoint,
     prepareRestoreCheckpoint,
     saveIndex,

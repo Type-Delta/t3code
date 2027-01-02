@@ -991,7 +991,9 @@ function makeLocalCommandHarness(input: {
             }),
         }),
         IdAllocator.layer.pipe(Layer.provide(NodeCrypto.layerSecureRandom)),
-        Layer.mock(TurnItemPositionStore.TurnItemPositionStoreV2)({}),
+        Layer.mock(TurnItemPositionStore.TurnItemPositionStoreV2)({
+          persisted: () => {},
+        }),
         Layer.mock(ProjectSetupScriptRunner.ProjectSetupScriptRunner)({
           runForThread: input.runSetup ?? (() => Effect.succeed({ status: "no-script" })),
         }),
@@ -1046,6 +1048,8 @@ function makeLocalCommandHarness(input: {
           getThreadRecords,
           getTurnStartContext,
           getTurnItem: () => Effect.succeed(null),
+          // None of these turns was started by a provider wake-up.
+          getProviderWakeUpIds: () => Effect.succeed(new Set()),
           getInheritedBackgroundTurnItems,
           getThread,
           getRun,
@@ -1061,6 +1065,7 @@ function makeLocalCommandHarness(input: {
         }),
         Layer.mock(ProviderSessionManager.ProviderSessionManagerV2)({
           open,
+          holdForTurnStart: (_hold, effect) => effect,
           get: () =>
             Effect.succeed(
               input.previousTurn?.liveSession === false

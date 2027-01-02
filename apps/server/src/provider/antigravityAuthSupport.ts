@@ -83,6 +83,7 @@ const removedEnvironmentKeys = new Set([
   "AGY_ACP_FORCE_FILE_STORAGE",
   "AGY_CLI_FORCE_FILE_TOKEN_STORAGE",
   "AGY_CLI_DISABLE_AUTO_UPDATE",
+  "ANTIGRAVITY_SERVER_CSRF_TOKEN",
   "BROWSER",
   "PYTHONUNBUFFERED",
   "ELECTRON_RUN_AS_NODE",
@@ -104,9 +105,13 @@ export interface AntigravityAuthConfig {
   readonly apiKey: string;
   readonly gcpProject: string;
   readonly gcpLocation: string;
+  readonly googleApplicationCredentials?: string | undefined;
 }
 
-export function resolveAntigravityAuthConfig(settings: AntigravitySettings): AntigravityAuthConfig {
+export function resolveAntigravityAuthConfig(
+  settings: AntigravitySettings,
+  googleApplicationCredentials?: string,
+): AntigravityAuthConfig {
   if (settings.apiGateway?.enabled) {
     return {
       authMethod: "gemini-api-key",
@@ -123,6 +128,7 @@ export function resolveAntigravityAuthConfig(settings: AntigravitySettings): Ant
     apiKey: settingsSecretLiteral(settings.apiKey),
     gcpProject: settings.gcpProject,
     gcpLocation: settings.gcpLocation,
+    googleApplicationCredentials: googleApplicationCredentials?.trim() || undefined,
   };
 }
 
@@ -171,9 +177,11 @@ export function antigravityAuthConfigIssue(
     case "gemini-api-key":
       return auth.apiKey ? null : "Enter a Gemini API key in the Antigravity provider settings.";
     case "agent-platform":
-      return auth.apiKey || (auth.gcpProject && auth.gcpLocation)
+      return auth.apiKey ||
+        auth.googleApplicationCredentials ||
+        (auth.gcpProject && auth.gcpLocation)
         ? null
-        : "Agent Platform needs an API key, or a Google Cloud project and region, in the Antigravity provider settings.";
+        : "Agent Platform needs an API key, Google application credentials, or a Google Cloud project and region in the Antigravity provider settings.";
   }
 }
 
@@ -234,6 +242,8 @@ export interface AntigravityInstanceDirectories {
   readonly profile: string;
   /** Per-process temp folders from earlier releases; the driver only sweeps leftovers here. */
   readonly runtimeTemp: string;
+  /** Shell shims of running shared processes. */
+  readonly shells: string;
 }
 
 /** Hashes the instance ID so case-only differences stay separate on case-insensitive filesystems. */
@@ -246,6 +256,7 @@ export const resolveAntigravityInstanceDirectories = Effect.fn(
   return {
     profile: path.join(stateDir, "providers", "antigravity", key),
     runtimeTemp: path.join(stateDir, "antigravity-tmp", key.slice(0, 12)),
+    shells: path.join(stateDir, "antigravity-shells"),
   } satisfies AntigravityInstanceDirectories;
 });
 
@@ -270,7 +281,9 @@ function antigravityEnvironment(
       ? { GEMINI_API_KEY: auth.apiKey }
       : auth.authMethod === "agent-platform" && auth.apiKey
         ? { GOOGLE_API_KEY: auth.apiKey }
-        : {};
+        : auth.authMethod === "agent-platform" && auth.googleApplicationCredentials
+          ? { GOOGLE_APPLICATION_CREDENTIALS: auth.googleApplicationCredentials }
+          : {};
   const gatewayUrl =
     auth.authMethod === "gemini-api-key" && apiGateway?.enabled ? apiGateway.baseUrl.trim() : "";
   return {
@@ -300,6 +313,24 @@ function antigravityEnvironment(
     ELECTRON_RUN_AS_NODE: "1",
   };
 }
+
+/**
+ * Separates what belongs to one thread, which a process that serves several must not carry. That is
+ * every T3 Code variable the thread adds: one left in would also keep each thread from sharing.
+ */
+export const splitSessionEnvironment = (
+  environment: NodeJS.ProcessEnv,
+  instanceEnvironment: NodeJS.ProcessEnv,
+) => {
+  const session: Record<string, string> = {};
+  const process: NodeJS.ProcessEnv = {};
+  for (const [name, value] of Object.entries(environment)) {
+    if (/^T3(?:CODE)?_/.test(name) && value !== instanceEnvironment[name]) {
+      if (value !== undefined) session[name] = value;
+    } else process[name] = value;
+  }
+  return { session, process };
+};
 
 /** Bundled Python may look for certificates at paths absent on this Linux distribution. */
 export const resolveAntigravityCaBundle = Effect.fn("resolveAntigravityCaBundle")(function* (
@@ -387,6 +418,8 @@ class AntigravitySkillLinkError extends Schema.TaggedError<AntigravitySkillLinkE
 const antigravityUserConfigFiles = [
   ["AGENTS.md"],
   ["GEMINI.md"],
+  ["config", "AGENTS.md"],
+  ["config", "GEMINI.md"],
   ["config", "mcp_config.json"],
 ] as const;
 

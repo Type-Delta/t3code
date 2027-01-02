@@ -338,14 +338,23 @@ export const layer: Layer.Layer<
             return;
           }
           // A Stop accepted once the provider's turn had ended stored only its request: the
-          // terminal already wrote `completed` (or legacy `waiting`). That Stop still wins here.
-          const stopRequest =
-            legacyWaiting || currentRun.status === "completed"
-              ? yield* pendingStop(input.threadId, run.id)
-              : undefined;
+          // terminal already wrote `completed` or `cancelled` (or legacy `waiting`). That Stop still wins.
+          const stopSignals =
+            !legacyWaiting && currentRun.status !== "completed" && currentRun.status !== "cancelled"
+              ? []
+              : (yield* projections.getThreadRecords(input.threadId, ["turnItems"], {
+                  turnItemTypes: ["run_interrupt_request", "run_interrupt_result"],
+                  turnItemStatuses: ["completed", "interrupted"],
+                  turnItemRunIds: [run.id],
+                })).turnItems;
+          const stopRequest = stopSignals.some((item) => item.type === "run_interrupt_result")
+            ? undefined
+            : stopSignals.find((item) => item.type === "run_interrupt_request");
           const settledStatus =
             stopRequest === undefined ? ("completed" as const) : ("interrupted" as const);
           const settlesRun = legacyWaiting || stopRequest !== undefined;
+          // The run ended when its terminal was written, however late this capture commits.
+          const endedAt = currentRun.completedAt ?? capturedAt;
           // Omit delegatedCompletion to preserve cohort writes made after capture loaded the run.
           const { delegatedCompletion: _delegatedCompletion, ...runWithoutDelegatedCompletion } =
             currentRun;
@@ -468,7 +477,7 @@ export const layer: Layer.Layer<
                         rootNode,
                         providerThread,
                         reason: stopRequest.message,
-                        completedAt: capturedAt,
+                        completedAt: endedAt,
                       }),
                     },
                   ]),
@@ -484,10 +493,7 @@ export const layer: Layer.Layer<
                   ? {
                       ...runWithoutDelegatedCompletion,
                       status: settledStatus,
-                      completedAt:
-                        stopRequest === undefined
-                          ? (currentRun.completedAt ?? capturedAt)
-                          : capturedAt,
+                      completedAt: endedAt,
                       checkpointId: checkpoint.id,
                     }
                   : { ...runWithoutDelegatedCompletion, checkpointId: checkpoint.id },
@@ -506,7 +512,7 @@ export const layer: Layer.Layer<
                       payload: {
                         ...rootNode,
                         status: settledStatus,
-                        completedAt: capturedAt,
+                        completedAt: endedAt,
                         checkpointScopeId: scope.id,
                       },
                     },

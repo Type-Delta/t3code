@@ -79,6 +79,7 @@ const layerDelegateLaunches = DelegateLaunches.layer.pipe(
 );
 const layerTurnItemPositionsTest = Layer.mock(TurnItemPositionStore.TurnItemPositionStoreV2)({
   allocate: () => Effect.succeed(1),
+  persisted: () => {},
 });
 
 function captureRootRunTermination(input: {
@@ -674,6 +675,7 @@ it.effect("a late roster clear from a released run ends its tasks for good", () 
     ) =>
       Effect.gen(function* () {
         const closed = yield* Deferred.make<void>();
+        let subscriptions = 0;
         const runExecution = yield* RunExecutionService.RunExecutionServiceV2;
         yield* runExecution.startRootRun({
           commandId: CommandId.make(`command:${runIds.runId}`),
@@ -686,11 +688,17 @@ it.effect("a late roster clear from a released run ends its tasks for good", () 
             providerSession: {
               capabilities: { sessions: { supportsMultipleProviderThreadsPerSession: false } },
             },
+            // The run's own stream comes first. A later one only watches for tool calls a refused
+            // start leaves open, and closes as soon as the start is accepted.
             subscribeEvents: () =>
-              Effect.succeed({
-                events: Stream.fromIterable(events),
-                close: Deferred.succeed(closed, undefined),
-              }),
+              Effect.sync(() =>
+                subscriptions++ === 0
+                  ? {
+                      events: Stream.fromIterable(events),
+                      close: Deferred.succeed(closed, undefined),
+                    }
+                  : { events: Stream.empty, close: Effect.void },
+              ),
             startTurn: () => Effect.void,
           } as unknown as ProviderAdapter.ProviderAdapterSessionRuntime,
           run: {

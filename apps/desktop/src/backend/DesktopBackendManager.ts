@@ -37,10 +37,10 @@ import {
   databaseMigrationProgress,
   isRunningDatabaseMigrations,
 } from "@t3tools/shared/databaseMigrationLog";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as NetService from "@t3tools/shared/Net";
 import { waitForHttpReady as waitForHttpReadyShared } from "@t3tools/shared/httpReadiness";
-import * as HostProcess from "@t3tools/shared/HostProcess";
-import { manageTailscaleServe } from "@t3tools/tailscale";
+import { manageTailscaleServe, type TailscaleServeTailnetStore } from "@t3tools/tailscale";
 
 import { m } from "../i18n/messages.ts";
 import * as DesktopObservability from "../app/DesktopObservability.ts";
@@ -52,7 +52,7 @@ const INITIAL_RESTART_DELAY = Duration.millis(500);
 const MAX_RESTART_DELAY = Duration.seconds(10);
 const MAX_PREFLIGHT_FAILURE_ATTEMPTS = 5;
 // Large state databases can take over a minute to become ready.
-const DEFAULT_BACKEND_READINESS_TIMEOUT = Duration.minutes(3);
+export const DEFAULT_BACKEND_READINESS_TIMEOUT = Duration.minutes(3);
 const DEFAULT_BACKEND_READINESS_INTERVAL = Duration.millis(100);
 const DEFAULT_BACKEND_READINESS_REQUEST_TIMEOUT = Duration.seconds(1);
 // Match the service launcher's grace period so backends can stop provider sessions.
@@ -110,6 +110,7 @@ export interface DesktopBackendStartConfig extends BackendProcessContext {
   readonly hostTailscaleServe?: {
     readonly tailscaleServeEnabled: boolean;
     readonly tailscaleServePort: number;
+    readonly tailnetStore?: TailscaleServeTailnetStore;
   };
   readonly runningDistro?: string;
   readonly wslRuntimeId?: string;
@@ -526,7 +527,7 @@ export const runBackendProcess = Effect.fn("runBackendProcess")(function* (
   options: RunBackendProcessOptions,
 ): Effect.fn.Return<BackendProcessExit, BackendProcessError, BackendProcessRunRequirements> {
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
-  const platform = options.platform ?? HostProcess.Platform.defaultValue();
+  const platform = options.platform ?? (yield* HostProcess.Platform);
   const shutdownViaStdin = platform === "win32" && options.bootstrapDelivery === "fd3";
   const bootstrapJson = yield* encodeBootstrapJson(options.bootstrap).pipe(
     Effect.mapError(
@@ -572,6 +573,8 @@ export const runBackendProcess = Effect.fn("runBackendProcess")(function* (
       additionalFds[`fd${options.bootstrap.desktopBrowserControlFd}`] = { type: "output" };
     }
   }
+  // On Windows kill("SIGTERM") terminates the process immediately. Native desktop
+  // backends have a private stdin pipe available (WSL already uses it for bootstrap).
   const command = ChildProcess.make(options.executablePath, options.args, {
     cwd: options.cwd,
     env: options.env,
@@ -767,6 +770,7 @@ export const runBackendProcess = Effect.fn("runBackendProcess")(function* (
           yield* manageTailscaleServe({
             localPort: options.bootstrap.port,
             servePort: hostServe.tailscaleServePort,
+            ...(hostServe.tailnetStore ? { tailnetStore: hostServe.tailnetStore } : {}),
           }).pipe(Scope.provide(hostServeScope));
         });
 
@@ -790,11 +794,11 @@ export const runBackendProcess = Effect.fn("runBackendProcess")(function* (
     yield* Effect.addFinalizer(() =>
       Effect.gen(function* () {
         if (!(yield* handle.isRunning.pipe(Effect.orElseSucceed(() => true)))) return;
-        yield* Stream.empty.pipe(
+        yield* Stream.encodeText(Stream.make("shutdown\n")).pipe(
           Stream.run(handle.stdin),
           Effect.ignore,
           Effect.andThen(handle.exitCode),
-          Effect.timeoutOption("4 seconds"),
+          Effect.timeoutOption(DEFAULT_BACKEND_TERMINATE_GRACE),
           Effect.ignore,
         );
       }),
@@ -1058,7 +1062,7 @@ export const makeBackendInstance = Effect.fn("makeBackendInstance")(function* (
           ) {
             const stateDirOwned = exitCode === SERVER_EXIT_CODE_STATE_DIR_OWNED;
             const incompatibleDatabase = exitCode === SERVER_EXIT_CODE_INCOMPATIBLE_DATABASE;
-            yield* mutex.withPermits(1)(
+            const refusedOwnedHome = yield* mutex.withPermits(1)(
               Effect.gen(function* () {
                 const { isCurrentRun, nextState, pid, exitObserved, stopRequested, wasReady } =
                   yield* SubscriptionRef.modify(
@@ -1134,32 +1138,32 @@ export const makeBackendInstance = Effect.fn("makeBackendInstance")(function* (
                       ...latest,
                       desiredRunning: false,
                     }));
-                    if (stateDirOwned) {
-                      yield* (spec.onStateDirOwned?.(config.value) ?? Effect.void).pipe(
-                        Effect.ignore,
-                      );
-                    } else {
-                      yield* logInstanceError("backend refused incompatible database", { reason });
-                      yield* reportStartupFailure(
-                        m(
-                          msg(
-                            "This version of T3 Code does not support the database’s migration history. Use the build that last wrote to the database or install a compatible update.",
-                          ),
+                    if (stateDirOwned) return true;
+                    yield* logInstanceError("backend refused incompatible database", { reason });
+                    yield* reportStartupFailure(
+                      m(
+                        msg(
+                          "This version of T3 Code does not support the database’s migration history. Use the build that last wrote to the database or install a compatible update.",
                         ),
-                        "incompatible-database",
-                      );
-                    }
-                    return;
+                      ),
+                      "incompatible-database",
+                    );
+                    return false;
                   }
                   yield* scheduleRestart(reason, exitCode);
                 }
+                return false;
               }),
             );
+            // Outside the lock: this waits for the user's answer, and quitting needs the lock to stop.
+            if (refusedOwnedHome) {
+              yield* (spec.onStateDirOwned?.(config.value) ?? Effect.void).pipe(Effect.ignore);
+            }
           });
 
           const program = runBackendProcess({
             ...config.value,
-            platform: spec.platform ?? HostProcess.Platform.defaultValue(),
+            ...(spec.platform === undefined ? {} : { platform: spec.platform }),
             ...(spec.trackProcess === undefined ? {} : { trackProcess: spec.trackProcess }),
             desktopTelemetryStream: desktopTelemetryPublisher.encoded,
             desktopBrowserStream: desktopBrowserHost.events,

@@ -1,6 +1,7 @@
 // oxlint-disable effecttsgo/node-builtin-import -- process-local leases resolve native paths without a service environment.
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Semaphore from "effect/Semaphore";
@@ -22,7 +23,7 @@ interface Holder {
 const holders = new Set<Holder>();
 
 /** Resolves links on the nearest existing ancestor, so a removed checkout keeps one key. */
-const canonicalPath = (cwd: string): string => {
+const resolveWorkspacePath = (cwd: string): string => {
   let candidate = cwd;
   const missing: Array<string> = [];
   for (let links = 0; links <= 40;) {
@@ -64,6 +65,10 @@ const canonicalPath = (cwd: string): string => {
   }
   return NodePath.resolve(cwd);
 };
+const canonicalPath = (cwd: string, isWindows: boolean) => {
+  const resolved = resolveWorkspacePath(cwd);
+  return isWindows ? resolved.toLowerCase() : resolved;
+};
 const inside = (parent: string, child: string) => {
   const relative = NodePath.relative(parent, child);
   return (
@@ -96,30 +101,38 @@ export const withWorkspaceLease = <A, E, R>(
   effect: Effect.Effect<A, E, R>,
   mode: WorkspaceLeaseMode = "exclusive",
 ): Effect.Effect<A, E, R> =>
-  Effect.uninterruptibleMask((restore) => {
-    const request = { cwds: (typeof cwd === "string" ? [cwd] : cwd).map(canonicalPath), mode };
-    const acquire: Effect.Effect<Holder> = Effect.suspend(() => {
-      for (const holder of holders) {
-        if (leaseConflicts(holder, request))
-          return restore(Deferred.await(holder.released)).pipe(Effect.andThen(acquire));
-      }
-      const holder: Holder = { ...request, released: Deferred.makeUnsafe<void>() };
-      holders.add(holder);
-      return Effect.succeed(holder);
-    });
-    return Effect.flatMap(acquire, (holder) =>
-      restore(effect).pipe(
-        Effect.ensuring(
-          Effect.suspend(() => {
-            holders.delete(holder);
-            return Deferred.succeed(holder.released, undefined);
-          }),
+  Effect.flatMap(HostProcess.isWindows, (isWindows) =>
+    Effect.uninterruptibleMask((restore) => {
+      const request = {
+        cwds: (typeof cwd === "string" ? [cwd] : cwd).map((path) => canonicalPath(path, isWindows)),
+        mode,
+      };
+      const acquire: Effect.Effect<Holder> = Effect.suspend(() => {
+        for (const holder of holders) {
+          if (leaseConflicts(holder, request))
+            return restore(Deferred.await(holder.released)).pipe(Effect.andThen(acquire));
+        }
+        const holder: Holder = { ...request, released: Deferred.makeUnsafe<void>() };
+        holders.add(holder);
+        return Effect.succeed(holder);
+      });
+      return Effect.flatMap(acquire, (holder) =>
+        restore(effect).pipe(
+          Effect.ensuring(
+            Effect.suspend(() => {
+              holders.delete(holder);
+              return Deferred.succeed(holder.released, undefined);
+            }),
+          ),
         ),
-      ),
-    );
-  });
+      );
+    }),
+  );
 
 const EXCLUSIVE = Number.MAX_SAFE_INTEGER;
+/** One key for every spelling of a workspace path, whether or not the folder exists. */
+export const workspaceKey = (cwd: string) =>
+  Effect.map(HostProcess.isWindows, (isWindows) => canonicalPath(cwd, isWindows));
 
 const makeKeyedLease = () => {
   const leases = new Map<string, { semaphore: Semaphore.Semaphore; users: number }>();
@@ -128,10 +141,10 @@ const makeKeyedLease = () => {
     permits: number,
     effect: Effect.Effect<A, E, R>,
   ): Effect.Effect<A, E, R> =>
-    Effect.suspend(() => {
-      cwd = canonicalPath(cwd);
-      const lease = leases.get(cwd) ?? { semaphore: Semaphore.makeUnsafe(EXCLUSIVE), users: 0 };
-      leases.set(cwd, lease);
+    Effect.flatMap(HostProcess.isWindows, (isWindows) => {
+      const key = canonicalPath(cwd, isWindows);
+      const lease = leases.get(key) ?? { semaphore: Semaphore.makeUnsafe(EXCLUSIVE), users: 0 };
+      leases.set(key, lease);
       lease.users++;
       return lease.semaphore
         .withPermits(permits)(effect)
@@ -139,7 +152,7 @@ const makeKeyedLease = () => {
           Effect.ensuring(
             Effect.sync(() => {
               lease.users--;
-              if (lease.users === 0) leases.delete(cwd);
+              if (lease.users === 0) leases.delete(key);
             }),
           ),
         );
@@ -155,8 +168,8 @@ export const withTurnStartLeases = <A, E, R>(
   roots: ReadonlyArray<string>,
   effect: Effect.Effect<A, E, R>,
 ): Effect.Effect<A, E, R> =>
-  Effect.suspend(() => {
-    const keys = [...new Set(roots.map(canonicalPath))].sort();
+  Effect.flatMap(HostProcess.isWindows, (isWindows) => {
+    const keys = [...new Set(roots.map((root) => canonicalPath(root, isWindows)))].sort();
     return withWorkspaceLease(
       keys,
       keys.reduceRight((next, key) => turnStartLease(key, EXCLUSIVE, next), effect),

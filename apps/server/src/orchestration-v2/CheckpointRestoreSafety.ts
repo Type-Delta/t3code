@@ -168,7 +168,19 @@ export function repositoryRestoreTargets<
             .toSorted((left, right) => right.ordinalWithinScope - left.ordinalWithinScope)[0] ??
           null)
         : null);
-    return checkpoint === null ? [] : [{ scope, checkpoint }];
+    if (checkpoint === null) return [];
+    // A later baseline cannot stand in for a target followed by an invalidated capture.
+    if (
+      checkpoint.ordinalWithinScope > targetOrdinal &&
+      history.some(
+        (candidate) =>
+          candidate.status === "stale" &&
+          candidate.ordinalWithinScope >= targetOrdinal &&
+          candidate.ordinalWithinScope <= checkpoint.ordinalWithinScope,
+      )
+    )
+      return [];
+    return [{ scope, checkpoint }];
   });
 }
 
@@ -308,9 +320,13 @@ export const assessCheckpointRestore = Effect.fn("orchestrationV2.assessCheckpoi
               for (const ancestorId of ancestors) {
                 let providers = ancestorProviders.get(ancestorId);
                 if (providers === undefined) {
-                  const records = yield* projections.getThreadRecords(ancestorId, [
-                    "providerThreads",
-                  ]);
+                  const records = yield* projections.getThreadRecords(
+                    ancestorId,
+                    ["providerThreads"],
+                    {
+                      providerThreadsWithPendingBackgroundTasksOnly: true,
+                    },
+                  );
                   providers = records.providerThreads;
                   ancestorProviders.set(ancestorId, providers);
                 }

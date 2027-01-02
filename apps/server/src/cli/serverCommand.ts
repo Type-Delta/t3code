@@ -76,7 +76,29 @@ const runServerCommand = Effect.fnUntraced(
       awaitServiceLauncherStop().pipe(Effect.andThen(Effect.interrupt)),
     );
     if (config.mode !== "desktop" || config.desktopBootstrapToken === undefined) return yield* run;
-    return yield* stopOnLauncherLoss(run, { bootstrapFd: config.desktopBootstrapFd }).pipe(
+    const stdin =
+      platform === "win32" && config.desktopBootstrapFd === 3
+        ? {
+            // A write on the desktop parent's private pipe also requests shutdown.
+            on: (event: string, listener: (...args: never[]) => void) => {
+              const shutdown: () => void = listener;
+              return process.stdin.on(event, shutdown).on("data", shutdown);
+            },
+            off: (event: string, listener: (...args: never[]) => void) => {
+              const shutdown: () => void = listener;
+              return process.stdin.off(event, shutdown).off("data", shutdown);
+            },
+            resume: () => process.stdin.resume(),
+            pause: () => process.stdin.pause(),
+            get readableEnded() {
+              return process.stdin.readableEnded;
+            },
+          }
+        : undefined;
+    return yield* stopOnLauncherLoss(run, {
+      bootstrapFd: config.desktopBootstrapFd,
+      ...(stdin === undefined ? {} : { stdin }),
+    }).pipe(
       Effect.catchTags({
         MigrationError: (cause) =>
           Effect.fail(cause.kind === "BadState" ? new IncompatibleDatabaseError({ cause }) : cause),

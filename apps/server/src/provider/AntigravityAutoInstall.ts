@@ -32,9 +32,15 @@ const fingerprintOf = (value: unknown) =>
   NodeCrypto.createHash("sha256").update(encodeJson(value)).digest("hex");
 const running = (phase: string) => ["downloading", "extracting", "verifying"].includes(phase);
 
-export const isAntigravityConfigured = (config: AntigravityConfig) =>
+export const isAntigravityConfigured = (
+  config: AntigravityConfig,
+  googleApplicationCredentials?: string,
+) =>
   !config.binaryPath.trim() &&
-  antigravityAuthConfigIssue(resolveAntigravityAuthConfig(config), config.apiGateway) === null;
+  antigravityAuthConfigIssue(
+    resolveAntigravityAuthConfig(config, googleApplicationCredentials),
+    config.apiGateway,
+  ) === null;
 
 /** `values` answers the config's secret references in order: sign-in key, then gateway key. */
 export const withResolvedKeys = (
@@ -111,7 +117,13 @@ const watch = Effect.gen(function* () {
       const config = parsed.value;
       const references = [config.apiKey, config.gatewayApiKey].filter(isSecretReference);
       const resolved = withResolvedKeys(config, yield* secrets.read(references));
-      if (!isAntigravityConfigured(resolved)) continue;
+      const credentials = entry.environment?.findLast(
+        (variable) => variable.name.toUpperCase() === "GOOGLE_APPLICATION_CREDENTIALS",
+      )?.value;
+      const credentialsPath = isSecretReference(credentials)
+        ? (yield* secrets.read([credentials]))[0]
+        : credentials;
+      if (!isAntigravityConfigured(resolved, credentialsPath)) continue;
       active.add(id);
       const fingerprint = fingerprintOf(entry);
       const latest = deriveProviderInstanceConfigMap(yield* settings.getSettings)[id];

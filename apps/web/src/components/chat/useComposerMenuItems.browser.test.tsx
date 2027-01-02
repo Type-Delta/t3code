@@ -6,6 +6,7 @@ import { expect, it, vi } from "vite-plus/test";
 import { render } from "../../../test/render";
 import { makeThreadFixture, makeThreadProjectionFixture } from "../../test-fixtures";
 import { ComposerCommandMenu } from "./ComposerCommandMenu";
+import { createComposerMenuHighlight } from "./composerMenuHighlight";
 import { useComposerMenuItems } from "./useComposerMenuItems";
 import { useTimelineRewind } from "./useTimelineRewind";
 
@@ -21,6 +22,7 @@ vi.mock(import("../../state/queries"), () => ({
     query: "",
     isPending: false,
     isSettled: false,
+    holdOrder: undefined,
     failed: false,
   }),
   useComposerPathSearch: (target) => ({
@@ -68,6 +70,7 @@ vi.mock(import("./ChatOverlayHosts"), () => ({ openRevertConfirm: vi.fn() }));
 
 function OpenCheckpointMenu() {
   const [loaded, setLoaded] = useState(false);
+  const [highlight] = useState(createComposerMenuHighlight);
   const thread = makeThreadFixture();
   const ref = scopeThreadRef(thread.environmentId, thread.id);
   const key = scopedThreadKey(ref);
@@ -132,6 +135,7 @@ function OpenCheckpointMenu() {
     workspaceSkillsScanning: false,
     modelMentions: { instanceEntries: [], modelOptionsByInstance: new Map() },
     sideChatAvailable: false,
+    captainAvailable: false,
     sideChatDisabledReason: null,
   });
   return (
@@ -143,10 +147,10 @@ function OpenCheckpointMenu() {
         resolvedTheme="light"
         isLoading={menu.isLoading}
         triggerKind="slash-command"
-        activeItemId="slash:undo"
+        highlight={highlight}
+        searchKey="/undo"
         composerFormRef={{ current: null }}
         onDismiss={() => {}}
-        onHighlightedItemChange={() => {}}
         onSelect={() => {}}
       />
     </>

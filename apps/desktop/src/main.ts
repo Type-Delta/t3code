@@ -7,7 +7,6 @@ for (const stream of [process.stdout, process.stderr]) {
 }
 
 import * as NodeHttpClient from "@effect/platform-node/NodeHttpClient";
-import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- Version output must flush before Electron exits, without acquiring the runtime.
@@ -28,6 +27,7 @@ import * as DesktopIpc from "./ipc/DesktopIpc.ts";
 import * as ElectronApp from "./electron/ElectronApp.ts";
 import * as ElectronDialog from "./electron/ElectronDialog.ts";
 import * as ElectronMenu from "./electron/ElectronMenu.ts";
+import * as ElectronNotification from "./electron/ElectronNotification.ts";
 import * as ElectronPowerMonitor from "./electron/ElectronPowerMonitor.ts";
 import * as ElectronProtocol from "./electron/ElectronProtocol.ts";
 import * as ElectronSafeStorage from "./electron/ElectronSafeStorage.ts";
@@ -38,6 +38,7 @@ import * as ElectronWindow from "./electron/ElectronWindow.ts";
 import * as DesktopApp from "./app/DesktopApp.ts";
 import * as DesktopAppActivation from "./app/DesktopAppActivation.ts";
 import * as DesktopWebLinks from "./app/DesktopWebLinks.ts";
+import * as DesktopThreadNotifications from "./app/DesktopThreadNotifications.ts";
 import * as DesktopAppIdentity from "./app/DesktopAppIdentity.ts";
 import * as DesktopConnectionCatalogStore from "./app/DesktopConnectionCatalogStore.ts";
 import * as DesktopClerk from "./app/DesktopClerk.ts";
@@ -148,6 +149,7 @@ const layerElectron = Layer.mergeAll(
   ElectronApp.layer,
   ElectronDialog.layer,
   ElectronMenu.layer,
+  ElectronNotification.layer,
   ElectronPowerMonitor.layer,
   ElectronProtocol.layer,
   ElectronShell.layer,
@@ -211,13 +213,12 @@ const layerDesktopTray = DesktopTray.layer.pipe(
   Layer.provideMerge(layerDesktopFoundation),
 );
 
+const layerWindowsPathRegistry = Layer.succeed(
+  WindowsPathRegistry,
+  makeWindowsPathReader(() => import("koffi")),
+);
 const layerDesktopShellEnvironment = DesktopShellEnvironment.layer.pipe(
-  Layer.provide(
-    Layer.succeed(
-      WindowsPathRegistry,
-      makeWindowsPathReader(() => import("koffi")),
-    ),
-  ),
+  Layer.provide(layerWindowsPathRegistry),
 );
 
 const layerDesktopWslEnvironment = DesktopWslEnvironment.layer.pipe(
@@ -229,7 +230,12 @@ const layerDesktopWslEnvironment = DesktopWslEnvironment.layer.pipe(
   ),
 );
 
+const desktopMain = DesktopLifecycle.makeRunMain();
+const layerDesktopLifecycle = DesktopLifecycle.layer(desktopMain.takeOverSignals);
+
 const layerDesktopBackend = DesktopBackendPool.layer.pipe(
+  // The same layer as the application's, so both share one quit state.
+  Layer.provide(layerDesktopLifecycle),
   Layer.provideMerge(DesktopAppIdentity.layer),
   Layer.provideMerge(DesktopBackendConfiguration.layer),
   Layer.provideMerge(layerDesktopWslEnvironment),
@@ -250,13 +256,15 @@ const layerDesktopLocalEnvironmentAuth = DesktopLocalEnvironmentAuth.layer.pipe(
 );
 
 const layerDesktopApplication = Layer.mergeAll(
-  DesktopLifecycle.layer,
+  layerDesktopLifecycle,
   DesktopGateway.layer.pipe(Layer.provide(DesktopGateway.hostLayer)),
   layerDesktopAppActivation,
   DesktopWebLinks.layer,
+  DesktopThreadNotifications.layer,
   DesktopApplicationMenu.layer,
   DesktopLinuxUrlHandler.layer,
   DesktopCliCommand.layer.pipe(
+    Layer.provide(layerWindowsPathRegistry),
     Layer.provide(
       Layer.succeed(
         DesktopCliCommand.WindowsUserPathStore,
@@ -305,12 +313,9 @@ const layerDesktopApplicationRuntime = layerDesktopApplication.pipe(
 // Pre-ready setup and Clerk must not yield before Clerk registers its scheme.
 const layerDesktopRuntime = layerDesktopClerk.pipe(
   Layer.flatMap((clerkContext) =>
-    layerDesktopApplicationRuntime.pipe(
-      Layer.provideMerge(Layer.succeedContext(clerkContext)),
-      Layer.provide(DesktopPreReadyPlatform.layerWaylandOutputWatch),
-    ),
+    layerDesktopApplicationRuntime.pipe(Layer.provideMerge(Layer.succeedContext(clerkContext))),
   ),
   Layer.provideMerge(DesktopPreReadyPlatform.layer),
 );
 
-DesktopApp.program.pipe(Effect.provide(layerDesktopRuntime), NodeRuntime.runMain);
+DesktopApp.program.pipe(Effect.provide(layerDesktopRuntime), desktopMain.runMain);

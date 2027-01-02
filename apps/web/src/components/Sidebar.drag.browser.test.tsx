@@ -1,6 +1,7 @@
 import { createMemoryHistory } from "@tanstack/react-router";
 import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 import type * as Context from "effect/Context";
+import * as DateTime from "effect/DateTime";
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
@@ -182,4 +183,143 @@ it("reorders a project folder's threads by dragging in Manual order", async () =
       dispatchedCommands().filter((command) => command.type === "thread.active.reorder"),
     ).toContainEqual(expect.objectContaining({ threadId: "folder-c" })),
   );
+});
+
+/** A captain older than two ordinary threads, so no sort lists it first by itself. */
+async function openSidebarWithCaptain(settings: Partial<typeof DEFAULT_CLIENT_SETTINGS>) {
+  await page.viewport(1400, 900);
+  const createdAt = (day: number) => DateTime.makeUnsafe(`2026-03-${day}T00:00:00.000Z`);
+  const threads = [
+    {
+      ...threadWithHistory("captain", 1),
+      captain: { promotedAt: "2026-03-10T00:00:00.000Z" },
+      createdAt: createdAt(10),
+    },
+    { ...threadWithHistory("older", 1), createdAt: createdAt(15) },
+    { ...threadWithHistory("newer", 1), createdAt: createdAt(16) },
+  ];
+  const stack = new AsyncDisposableStack();
+  stack.use(
+    installFakeEnvironment(threads, { acceptCommands: true, settings: { captainsEnabled: true } }),
+  );
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+    ...settings,
+  });
+  const router = getRouter(createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/newer`] }));
+  await router.load();
+  stack.use(
+    await render(<AppRoot router={router} />, {
+      // AppRoot brings its own router.
+      router: false,
+    }),
+  );
+  await expect.element(page.getByText("Thread older", { exact: true }).first()).toBeVisible();
+  return stack;
+}
+
+const sidebarRow = (name: string) =>
+  document.querySelector<HTMLElement>(`[data-sidebar-row="${ENVIRONMENT_ID}:${name}"]`)!;
+const pointerEvent = (type: string, x: number, y: number) =>
+  new PointerEvent(type, {
+    bubbles: true,
+    cancelable: true,
+    pointerId: 1,
+    isPrimary: true,
+    button: 0,
+    buttons: type === "pointerup" ? 0 : 1,
+    clientX: x,
+    clientY: y,
+  });
+const movePointer = (x: number, y: number) =>
+  act(() => document.dispatchEvent(pointerEvent("pointermove", x, y)));
+const captainHighlighted = () => sidebarRow("captain").hasAttribute("data-thread-move-over");
+
+it.each([
+  ["Working off, Manual order", { sidebarWorkingShelfEnabled: false }],
+  [
+    "Working off, Last input order",
+    { sidebarWorkingShelfEnabled: false, sidebarThreadOrderingMode: "last_input" },
+  ],
+  ["Boring sidebar", { boringSidebarEnabled: true }],
+  [
+    "Boring sidebar, Last input order",
+    { boringSidebarEnabled: true, sidebarThreadOrderingMode: "last_input" },
+  ],
+] as const)("lists a captain above newer threads: %s", async (_name, settings) => {
+  await using _app = await openSidebarWithCaptain(settings);
+  const names = ["captain", "newer", "older"];
+  expect(
+    [...document.querySelectorAll<HTMLElement>("[data-sidebar-row]")]
+      .map((row) => row.dataset.sidebarRow!.split(":").at(-1)!)
+      .filter((name) => names.includes(name)),
+  ).toEqual(names);
+});
+
+it("reorders past the far edge of a captain in a Manual project folder", async () => {
+  await using _app = await openSidebarWithCaptain({
+    boringSidebarEnabled: true,
+    sidebarThreadOrderingMode: "manual",
+  });
+  const from = sidebarRow("older").getBoundingClientRect();
+  using _release = {
+    [Symbol.dispose]: () => document.dispatchEvent(pointerEvent("pointerup", from.x, from.y)),
+  };
+  await act(() =>
+    sidebarRow("older").dispatchEvent(pointerEvent("pointerdown", from.x + 30, from.y + 10)),
+  );
+  await movePointer(from.x + 30, from.y);
+  const captain = sidebarRow("captain").closest("li")!.getBoundingClientRect();
+  await movePointer(from.x + 30, captain.y + captain.height * 0.7);
+  expect(captainHighlighted()).toBe(true);
+  await movePointer(from.x + 30, captain.y + captain.height * 0.1);
+  expect(captainHighlighted()).toBe(false);
+  await act(() =>
+    document.dispatchEvent(
+      pointerEvent("pointerup", from.x + 30, captain.y + captain.height * 0.1),
+    ),
+  );
+
+  await vi.waitFor(() =>
+    expect(
+      dispatchedCommands().filter((command) => command.type === "thread.active.reorder"),
+    ).toContainEqual(expect.objectContaining({ threadId: "older" })),
+  );
+});
+
+it.each([
+  ["in one fast move", false],
+  ["through the sidebar's edge", true],
+])("drops the captain's drag feedback over a split target, %s", async (_name, throughEdge) => {
+  await using _app = await openSidebarWithCaptain({});
+  const ghost = () =>
+    document.querySelector('body > div[aria-hidden="true"].pointer-events-none.fixed');
+  const overlay = () => document.querySelector<HTMLElement>("body > ul.pointer-events-none")!;
+  const from = sidebarRow("older").getBoundingClientRect();
+  using _release = {
+    [Symbol.dispose]: () => document.dispatchEvent(pointerEvent("pointerup", from.x, from.y)),
+  };
+  await act(() =>
+    sidebarRow("older").dispatchEvent(pointerEvent("pointerdown", from.x + 30, from.y + 10)),
+  );
+  await movePointer(from.x + 30, from.y + 20);
+  const captain = sidebarRow("captain").getBoundingClientRect();
+  await movePointer(captain.x + 40, captain.y + captain.height / 2);
+  await vi.waitFor(() => {
+    expect(ghost()?.textContent).toContain("Move to Thread captain");
+    expect(captainHighlighted()).toBe(true);
+    expect(getComputedStyle(overlay()).visibility).toBe("hidden");
+  });
+
+  const workspace = document
+    .querySelector("[data-thread-route-workspace]")!
+    .getBoundingClientRect();
+  if (throughEdge) await movePointer(workspace.left - 2, workspace.top + 300);
+  await movePointer(workspace.right - 60, workspace.top + 300);
+  await vi.waitFor(() => {
+    expect(ghost()).toBeNull();
+    expect(captainHighlighted()).toBe(false);
+    expect(getComputedStyle(overlay()).visibility).toBe("visible");
+  });
 });

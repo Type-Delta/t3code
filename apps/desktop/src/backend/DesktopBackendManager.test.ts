@@ -95,13 +95,13 @@ const pollingConfig: DesktopBackendManager.DesktopBackendStartConfig = {
 };
 
 function makeProcess(options?: {
+  readonly stdin?: ChildProcessSpawner.ChildProcessHandle["stdin"];
+  readonly isRunning?: ChildProcessSpawner.ChildProcessHandle["isRunning"];
   readonly stdout?: Stream.Stream<Uint8Array, PlatformError.PlatformError>;
   readonly stderr?: Stream.Stream<Uint8Array, PlatformError.PlatformError>;
   readonly exitCode?: Effect.Effect<ChildProcessSpawner.ExitCode, PlatformError.PlatformError>;
   readonly kill?: ChildProcessSpawner.ChildProcessHandle["kill"];
   readonly getOutputFd?: ChildProcessSpawner.ChildProcessHandle["getOutputFd"];
-  readonly stdin?: ChildProcessSpawner.ChildProcessHandle["stdin"];
-  readonly isRunning?: ChildProcessSpawner.ChildProcessHandle["isRunning"];
 }): ChildProcessSpawner.ChildProcessHandle {
   const exitCode = options?.exitCode ?? Effect.succeed(ChildProcessSpawner.ExitCode(0));
   return ChildProcessSpawner.makeHandle({
@@ -264,7 +264,7 @@ describe("DesktopBackendManager", () => {
       yield* Deferred.await(ready);
       const stopped = yield* instance.stop().pipe(Effect.forkChild);
       yield* Deferred.await(inputClosed);
-      yield* TestClock.adjust("3999 millis");
+      yield* TestClock.adjust("4999 millis");
       assert.isFalse(forced);
       yield* TestClock.adjust("1 millis");
       yield* Fiber.join(stopped);
@@ -689,6 +689,49 @@ describe("DesktopBackendManager", () => {
       yield* Deferred.succeed(announce, undefined);
       assert.isTrue(yield* instance.waitForReady(Duration.seconds(15)));
     }).pipe(Effect.scoped),
+  );
+
+  it.effect("lets the Windows backend flush before releasing the child process", () =>
+    Effect.gen(function* () {
+      const ready = yield* Deferred.make<void>();
+      const shutdown = yield* Deferred.make<void>();
+      const exited = yield* Deferred.make<void>();
+      const log: string[] = [];
+      const instance = yield* makeTestInstance({
+        onReady: Deferred.succeed(ready, undefined).pipe(Effect.asVoid),
+        spawnerLayer: Layer.succeed(
+          ChildProcessSpawner.ChildProcessSpawner,
+          ChildProcessSpawner.make((command) =>
+            Effect.gen(function* () {
+              assert.isTrue(command._tag === "StandardCommand" && command.options.stdin === "pipe");
+              yield* Effect.addFinalizer(() =>
+                Effect.sync(() => {
+                  log.push("release");
+                }),
+              );
+              return makeProcess({
+                isRunning: Effect.succeed(true),
+                stdin: Sink.forEach((chunk: Uint8Array) =>
+                  Effect.sync(() => {
+                    log.push(new TextDecoder().decode(chunk));
+                  }).pipe(Effect.andThen(Deferred.succeed(shutdown, undefined)), Effect.asVoid),
+                ),
+                exitCode: Deferred.await(exited).pipe(Effect.as(ChildProcessSpawner.ExitCode(0))),
+              });
+            }),
+          ),
+        ),
+      });
+      yield* instance.start;
+      yield* Deferred.await(ready);
+      const stopped = yield* instance.stop().pipe(Effect.forkChild);
+      yield* Deferred.await(shutdown);
+      yield* TestClock.adjust("4500 millis");
+      assert.deepEqual(log, ["shutdown\n"]);
+      yield* Deferred.succeed(exited, undefined);
+      yield* Fiber.join(stopped);
+      assert.deepEqual(log, ["shutdown\n", "release"]);
+    }).pipe(Effect.provideService(HostProcess.Platform, "win32")),
   );
 
   it.effect("stops the scoped process with output still pending", () =>

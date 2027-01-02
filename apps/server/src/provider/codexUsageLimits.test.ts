@@ -4,7 +4,9 @@ import { exhaustedUsageWindow } from "@t3tools/shared/usageLimits";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  activeCodexUsageLimit,
   codexMessageResetAt,
+  codexUsageLimitResetAt,
   codexRateLimitsToLimits,
   codexRateLimitsToUpdate,
   mergeCodexRateLimits,
@@ -205,9 +207,18 @@ describe("mergeCodexRateLimits", () => {
   });
 });
 
-import { codexUsageLimitResetAt } from "./codexUsageLimits.ts";
-
 describe("codexUsageLimitResetAt", () => {
+  it("keeps a mixed exhausted snapshot active without a known reset", () => {
+    const snapshot = {
+      primary: { usedPercent: 100, resetsAt: 2_000_000_000, windowDurationMins: 300 },
+      secondary: { usedPercent: 100, windowDurationMins: 10_080 },
+    };
+    expect(activeCodexUsageLimit(snapshot, DateTime.makeUnsafe(1_999_996_400_000))).toEqual({
+      resetAt: null,
+    });
+    expect(codexUsageLimitResetAt(snapshot)).toBeNull();
+  });
+
   it("waits for every exhausted window and never invents an unknown reset", () => {
     expect(
       codexUsageLimitResetAt({
@@ -248,6 +259,15 @@ describe("codexMessageResetAt", () => {
       "2026-11-30T18:06:00.000Z",
     );
     expect(resetAt("Try again at 12:30 PM.", failedAt, dhaka)).toBe("2026-11-07T06:31:00.000Z");
+  });
+
+  it("reads the UTC retry time Codex adds after giving up on 429s", () => {
+    const message = "exceeded retry limit, last status: 429 Too Many Requests. Try again at";
+    expect(codexMessageResetAt(`${message} 2026-11-07 06:00:05 UTC.`, failedAt, dhaka)).toEqual({
+      resetAt: "2026-11-07T06:00:05.000Z",
+      resetAtSource: "retry_after",
+    });
+    expect(codexMessageResetAt(`${message} 2026-11-07 03:00:00 UTC.`, failedAt, dhaka)).toBeNull();
   });
 
   it("takes the later instant of a repeated DST hour", () => {

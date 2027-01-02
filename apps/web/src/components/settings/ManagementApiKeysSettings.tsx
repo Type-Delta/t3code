@@ -768,6 +768,7 @@ export function ManagementApiKeysSettings() {
         generation: (previousConnection?.generation ?? 0) + 1,
       });
     }
+    // oxlint-disable-next-line react/set-state-in-effect -- A changed connection must clear the previous keys before they load again.
     setStateByEnvironment((current) => ({
       ...current,
       [effectiveEnvironmentId]: EMPTY_ENVIRONMENT_STATE,

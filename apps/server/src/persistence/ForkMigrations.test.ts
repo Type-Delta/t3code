@@ -70,37 +70,39 @@ it.effect.each([0, 64])(
     }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
 );
 
-it.effect("upgrades a populated 181 database with fork ledger 017 already applied", () =>
-  Effect.gen(function* () {
-    const sql = yield* SqlClient.SqlClient;
-    yield* runMigrations({ toMigrationInclusive: 181 });
-    yield* runForkMigrations();
-    yield* sql`INSERT INTO projection_projects
+it.effect.each([181, 190])(
+  "upgrades a populated %s database with fork ledger 017 already applied",
+  (fromId) =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* runMigrations({ toMigrationInclusive: fromId });
+      yield* runForkMigrations();
+      yield* sql`INSERT INTO projection_projects
       (project_id, title, workspace_root, scripts_json, created_at, updated_at)
       VALUES ('migration-project', 'Migration fixture', '/tmp/migration-fixture', '[]',
         '2026-01-01', '2026-01-01')`;
-    yield* sql`INSERT INTO projection_threads
+      yield* sql`INSERT INTO projection_threads
       (thread_id, project_id, title, model_selection_json, runtime_mode, interaction_mode,
        created_at, updated_at)
       VALUES ('migration-thread', 'migration-project', 'Migration fixture', '{}',
         'full-access', 'default', '2026-01-01', '2026-01-01')`;
 
-    const executed = yield* runMigrations();
-    assert.deepStrictEqual(
-      executed,
-      migrationManifest.filter(([id]) => id >= 182 && id <= 190),
-    );
-    assert.deepStrictEqual(
-      yield* sql`SELECT migration_id, name FROM fork_sql_migrations WHERE migration_id = 17`,
-      [{ migration_id: 17, name: "ScheduledMessages" }],
-    );
-    assert.deepStrictEqual(yield* sql`PRAGMA quick_check`, [{ quick_check: "ok" }]);
-    assert.deepStrictEqual(yield* sql`PRAGMA foreign_key_check`, []);
+      const executed = yield* runMigrations();
+      assert.deepStrictEqual(
+        executed,
+        migrationManifest.filter(([id]) => id > fromId),
+      );
+      assert.deepStrictEqual(
+        yield* sql`SELECT migration_id, name FROM fork_sql_migrations WHERE migration_id = 17`,
+        [{ migration_id: 17, name: "ScheduledMessages" }],
+      );
+      assert.deepStrictEqual(yield* sql`PRAGMA quick_check`, [{ quick_check: "ok" }]);
+      assert.deepStrictEqual(yield* sql`PRAGMA foreign_key_check`, []);
 
-    assert.deepStrictEqual(yield* runMigrations(), []);
-    assert.deepStrictEqual(yield* sql`PRAGMA quick_check`, [{ quick_check: "ok" }]);
-    assert.deepStrictEqual(yield* sql`PRAGMA foreign_key_check`, []);
-  }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
+      assert.deepStrictEqual(yield* runMigrations(), []);
+      assert.deepStrictEqual(yield* sql`PRAGMA quick_check`, [{ quick_check: "ok" }]);
+      assert.deepStrictEqual(yield* sql`PRAGMA foreign_key_check`, []);
+    }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
 );
 
 it.effect("creates scheduled message storage and due and thread indexes", () =>

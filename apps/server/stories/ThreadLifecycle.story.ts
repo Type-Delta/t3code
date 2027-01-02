@@ -6,6 +6,7 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 
 import { threadShellFromProjection } from "../src/orchestration-v2/ProjectionStore.ts";
+import { limitRecoveryCommand } from "../src/orchestration-v2/usageLimitRecovery.ts";
 import { Provider, Story, Thread } from "../testkit/story/Story.ts";
 
 describe("Spec: Thread Lifecycle (Settle and Archive)", () => {
@@ -249,6 +250,40 @@ describe("Spec: Thread Lifecycle (Settle and Archive)", () => {
       Story.when(Thread.send(t1, "check 5", scheduled)),
       ...quietRun(/check 5/),
       lastResultIs(null),
+      Story.when(Thread.markUnread(t1)),
+      Story.rejected("OrchestratorDispatchError", /has no completed run to mark unread/),
+    );
+  });
+
+  it.effect("a scheduled run with no reply keeps an unseen failure of the run before it", () => {
+    const story = Story.make({ name: "lifecycle-quiet-run-keeps-failure" });
+    const t1 = Thread.ref("quiet-run-keeps-failure");
+    const scheduled = { scheduledTaskId: ScheduledTaskId.make("schedule:hosts") };
+    return story(
+      Story.runningTurn(t1, "hello"),
+      Story.emit(Provider.turnCompleted(t1)),
+      Story.when(Thread.visit(t1)),
+      Story.advance("1 minute"),
+      Story.when(Thread.send(t1, "check 1", scheduled)),
+      Story.turnStarts(t1, /check 1/),
+      Story.emit(
+        Provider.turnFailed(t1, {
+          message: "Provider failed",
+          class: "provider_error",
+          code: "provider_failed",
+        }),
+      ),
+      Story.advance("1 minute"),
+      Story.when(Thread.send(t1, "check 2", scheduled)),
+      Story.turnStarts(t1, /check 2/),
+      Story.advance("1 minute"),
+      Story.emit(Provider.turnCompleted(t1)),
+      Story.projection(t1, (p) => {
+        const shell = threadShellFromProjection(p);
+        assert.isTrue(shell.latestRunQuiet);
+        assert.equal(p.runs[1]?.status, "failed");
+        assert.deepEqual(shell.lastResultAt, p.runs[1]?.completedAt);
+      }),
     );
   });
 
@@ -591,6 +626,46 @@ describe("Spec: Thread Lifecycle (Settle and Archive)", () => {
         Story.runs(parent, ["interrupted", "cancelled"]),
         Story.when(Thread.unarchive(parent)),
         Story.shell(parent, (shell) => assert.isNull(shell.activeRunId)),
+      );
+    },
+  );
+
+  it.effect.each([
+    { away: "24 hours", name: "within a day of the reset" },
+    { away: "3 days", name: "days after the reset" },
+  ] as const)(
+    // DL080: archiving disarms automatic usage-limit recovery immediately, so unarchiving never resumes it.
+    "archiving a usage-limited thread disarms auto-resume even when unarchived $name",
+    (row) => {
+      const story = Story.make({ name: `lifecycle-unarchive-limited-${row.away}` });
+      const t1 = Thread.ref(`unarchive-limited-${row.away.replace(" ", "-")}`);
+      return story(
+        Story.runningTurn(t1, "hit the limit"),
+        Story.emit(
+          Provider.turnFailed(t1, {
+            message: "Plan limit reached.",
+            class: "usage_limit",
+            resetInMs: 60 * 60_000,
+          }),
+        ),
+        Story.projection(t1, (p) => {
+          assert.equal(p.thread.limitRecovery?.autoResume, true);
+          assert.isString(p.thread.limitRecovery?.resetAt);
+        }),
+        Story.when(Thread.archive(t1)),
+        Story.projection(t1, (p) => {
+          assert.isNotNull(p.thread.archivedAt);
+          assert.equal(p.thread.limitRecovery?.autoResume, false);
+        }),
+        Story.advance(row.away),
+        Story.when(Thread.unarchive(t1)),
+        Story.projection(t1, (p) => {
+          assert.isNull(p.thread.archivedAt);
+          assert.equal(p.thread.limitRecovery?.autoResume, false);
+          const now = DateTime.toEpochMillis(p.thread.updatedAt);
+          assert.isNull(limitRecoveryCommand(threadShellFromProjection(p), true, now));
+        }),
+        Story.runs(t1, ["failed"]),
       );
     },
   );

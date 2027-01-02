@@ -65,6 +65,7 @@ function inputFor(prompt: string, navigate: Input["onCheckpointNavigation"]): In
   return {
     onCheckpointNavigation: navigate,
     onForkLatest: undefined,
+    onBecomeCaptain: undefined,
     sideChatDisabledReason: null,
     freshSessionAvailable: false,
     worktreeRepositories: undefined,

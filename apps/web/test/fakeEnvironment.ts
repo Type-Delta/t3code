@@ -122,9 +122,13 @@ const makeServerConfig = (
   capabilities: Partial<ExecutionEnvironmentCapabilities> = {},
   settings: Record<string, unknown> = {},
   scratchWorkspaceRoot?: string,
+  peerLinks = false,
 ): ServerConfig => ({
   ...decodeServerConfig({
-    environment: { ...descriptor, capabilities: { ...descriptor.capabilities, ...capabilities } },
+    environment: {
+      ...descriptor,
+      capabilities: { ...descriptor.capabilities, peerLinks, ...capabilities },
+    },
     auth,
     cwd: "/workspace/render",
     ...(scratchWorkspaceRoot !== undefined ? { scratchWorkspaceRoot } : {}),
@@ -241,6 +245,10 @@ function run(
 }
 
 export interface FakeThread {
+  /** Makes this a captain. */
+  readonly captain?: OrchestrationV2ThreadShell["captain"];
+  /** Also its last user message's time, which is what the sidebar sorts by. */
+  readonly createdAt?: DateTime.Utc;
   /** Makes this a side chat of that thread. */
   readonly sideChatOf?: ThreadId;
   /** Makes this a subagent the provider started under that thread, which takes no messages. */
@@ -267,6 +275,7 @@ export interface FakeThread {
   readonly linkOrigin?: OrchestrationV2ThreadShell["linkOrigin"];
   readonly delegatedFrom?: OrchestrationV2ThreadShell["delegatedFrom"];
   readonly runs: ReadonlyArray<OrchestrationV2Run>;
+  /** An item of another thread shows as inherited, as in a fork of that thread. */
   readonly items: ReadonlyArray<OrchestrationV2TurnItem>;
   readonly runtimeRequests?: OrchestrationV2ThreadProjection["runtimeRequests"];
 }
@@ -379,11 +388,12 @@ function shellOf(thread: FakeThread): OrchestrationV2ThreadShell {
     status: latest ? "completed" : "idle",
     pendingRuntimeRequest: null,
     latestVisibleMessage: null,
-    latestUserMessageAt: AT,
+    latestUserMessageAt: thread.createdAt ?? AT,
     hasActionableProposedPlan: false,
     itemCount: thread.items.length,
     visibleItemCount: thread.items.length,
-    createdAt: AT,
+    createdAt: thread.createdAt ?? AT,
+    ...(thread.captain ? { captain: thread.captain } : {}),
     updatedAt: AT,
     archivedAt: null,
     settledOverride: thread.olderSettled ? "settled" : null,
@@ -399,8 +409,8 @@ function projectionOf(thread: FakeThread): OrchestrationV2ThreadProjection {
   const visibleTurnItems: OrchestrationV2ProjectedTurnItem[] = thread.items.map(
     (item, position) => ({
       position,
-      visibility: "local",
-      sourceThreadId: thread.id,
+      visibility: item.threadId === thread.id ? "local" : "inherited",
+      sourceThreadId: item.threadId,
       sourceItemId: item.id,
       item,
     }),
@@ -423,7 +433,8 @@ function projectionOf(thread: FakeThread): OrchestrationV2ThreadProjection {
       ...(shell.delegatedFrom === undefined ? {} : { delegatedFrom: shell.delegatedFrom }),
       createdBy: shell.createdBy,
       creationSource: shell.creationSource,
-      createdAt: AT,
+      ...(shell.captain ? { captain: shell.captain } : {}),
+      createdAt: shell.createdAt,
       updatedAt: AT,
       archivedAt: null,
       settledOverride: shell.settledOverride,
@@ -628,6 +639,7 @@ const session: Omit<EnvironmentConnectionLease["session"], "client"> = {
   subscribeServerConfig,
   ready: Effect.void,
   probe: Effect.void,
+  socketOpened: Effect.void,
   inboundFrames: Effect.succeed(0),
   awaitingReply: Effect.succeed(false),
   closed: Effect.never,
@@ -696,6 +708,8 @@ export function installFakeEnvironment(
     readonly toolsInventory?: (input: ToolsInventoryInput) => ToolsInventory;
     readonly promptSuggestion?: OrchestrationV2PromptSuggestion;
     readonly scratchWorkspaceRoot?: string;
+    /** Lets threads move to linked machines. */
+    readonly peerLinks?: boolean;
     /** Groups the project with its copy on another machine. */
     readonly repositoryIdentity?: OrchestrationProjectShell["repositoryIdentity"];
   },
@@ -711,6 +725,7 @@ export function installFakeEnvironment(
       },
       options?.settings,
       options?.scratchWorkspaceRoot,
+      options?.peerLinks,
     ),
     keybindings: options?.keybindings ?? DEFAULT_RESOLVED_KEYBINDINGS,
   };

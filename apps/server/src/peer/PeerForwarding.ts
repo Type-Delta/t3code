@@ -1,4 +1,4 @@
-import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { EnvironmentId, RunId } from "@t3tools/contracts/baseSchemas";
 import {
   OrchestratorMcpFailure,
   OrchestratorMcpThreadInterruptInput,
@@ -6,7 +6,6 @@ import {
   OrchestratorMcpThreadReadInput,
   OrchestratorMcpThreadReadResult,
   OrchestratorMcpThreadWaitInput,
-  OrchestratorMcpThreadWaitItem,
   OrchestratorMcpThreadWaitResult,
   type OrchestratorMcpEnvironmentLinksResult,
 } from "@t3tools/contracts/orchestratorMcp";
@@ -22,6 +21,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import type * as Tool from "effect/ai/Tool";
 
+import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import { runtimeModeRank } from "../mcp/delegatedTaskModes.ts";
 import { assertNotLinked } from "../mcp/linkOrigin.ts";
 import * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
@@ -63,11 +63,12 @@ export class PeerForwarding extends Context.Service<
       environmentId: EnvironmentId,
       input: OrchestratorMcpThreadReadInput,
     ) => Effect.Effect<OrchestratorMcpThreadReadResult, OrchestratorMcpFailure>;
-    /** `t3_thread_interrupt` there. */
+    /** `t3_thread_interrupt` there, only while the thread is under `captainClaimId` if given. */
     readonly interruptThread: (
       scope: Scope,
       environmentId: EnvironmentId,
       input: OrchestratorMcpThreadInterruptInput,
+      captainClaimId?: string,
     ) => Effect.Effect<OrchestratorMcpThreadInterruptResult, OrchestratorMcpFailure>;
     /** `t3_thread_wait` there, bounded like a local wait. */
     readonly waitForThread: (
@@ -89,6 +90,14 @@ export const linkedEnvironmentsOff = new OrchestratorMcpFailure({
   message:
     "Linked environments is turned off on this machine by its organization's policy, so no tool can act on another machine. Leave out environmentId to work here.",
 });
+
+/**
+ * The next step for an agent whose machine is not in the list: without it, an
+ * empty list reads as a dead end and agents go looking elsewhere, and an agent
+ * looking for the machine it is on takes that one for unlinked.
+ */
+export const notListedHint = (hereLabel: string) =>
+  `This machine, ${JSON.stringify(hereLabel)}, is left out: you are already running on it. Any other machine not listed is not linked yet: call t3_environment_link with a hint from the user's words.`;
 
 const isRuntimeMode = Schema.is(RuntimeMode);
 
@@ -121,6 +130,7 @@ const make = Effect.gen(function* () {
   const links = yield* PeerLinks.PeerLinks;
   const crypto = yield* Digest.Digest;
   const threads = yield* ThreadManagement.ThreadManagementService;
+  const environment = yield* ServerEnvironment.ServerEnvironment;
 
   /**
    * The caller's own limits and thread, which travel with every forwarded call: the peer sees only the
@@ -176,7 +186,7 @@ const make = Effect.gen(function* () {
     success: Schema.Top,
     environmentId: EnvironmentId,
     params: unknown,
-    questionCursor?: string,
+    headers?: { readonly questionCursor?: string; readonly captainClaimId?: string },
   ) {
     const { caller, limits } = yield* forwardingCaller(scope);
     const encoded = (yield* Schema.encodeUnknownEffect(parameters as Schema.Encoder<unknown>)(
@@ -209,7 +219,7 @@ const make = Effect.gen(function* () {
     return yield* peers.call({
       environmentId,
       tool: toolName,
-      questionCursor,
+      ...headers,
       arguments: args,
       limits,
       ...(sender === undefined ? {} : { sender }),
@@ -231,6 +241,7 @@ const make = Effect.gen(function* () {
     scope,
     environmentId,
     input,
+    captainClaimId,
   ) =>
     forward<OrchestratorMcpThreadInterruptResult>(
       scope,
@@ -239,6 +250,7 @@ const make = Effect.gen(function* () {
       OrchestratorMcpThreadInterruptResult,
       environmentId,
       input,
+      captainClaimId === undefined ? undefined : { captainClaimId },
     );
 
   const waitForThread: PeerForwarding["Service"]["waitForThread"] = (
@@ -247,11 +259,11 @@ const make = Effect.gen(function* () {
     input,
     questionCursor,
   ) =>
-    forward<OrchestratorMcpThreadWaitResult | OrchestratorMcpThreadWaitItem>(
+    forward<OrchestratorMcpThreadWaitResult>(
       scope,
       "t3_thread_wait",
       OrchestratorMcpThreadWaitInput,
-      Schema.Union([OrchestratorMcpThreadWaitResult, OrchestratorMcpThreadWaitItem]),
+      OrchestratorMcpThreadWaitResult,
       environmentId,
       {
         ...input,
@@ -260,11 +272,7 @@ const make = Effect.gen(function* () {
           Math.max(1, input.timeoutMs ?? DEFAULT_WAIT_TIMEOUT_MS),
         ),
       },
-      questionCursor,
-    ).pipe(
-      Effect.map((response) =>
-        "results" in response ? response : { ...response, results: [response] },
-      ),
+      questionCursor === undefined ? undefined : { questionCursor },
     );
 
   /**
@@ -279,33 +287,69 @@ const make = Effect.gen(function* () {
     const timeoutMs = yield* validateThreadWaitTimeoutMs(input.timeoutMs);
     if (scope.thread === undefined || scope.client !== undefined)
       return yield* waitForThread(scope, environmentId, input);
-    const first = yield* waitForThread(scope, environmentId, { ...input, timeoutMs });
-    if (!("results" in first)) return first;
-    const { threadId, runId: _, targets, ...options } = input;
-    let results = first.results;
-    for (
-      let remaining = timeoutMs - MAX_WAIT_TIMEOUT_MS;
-      remaining > 0 && results.some((result) => result.timedOut);
-      remaining -= MAX_WAIT_TIMEOUT_MS
-    ) {
-      const waiting = results.filter((result) => result.timedOut);
-      const next = yield* waitForThread(scope, environmentId, {
-        ...options,
-        targets: waiting.map((result) => {
-          const original = targets?.[results.indexOf(result)];
-          return {
-            ...original,
-            threadId: result.threadId,
-            ...(result.runId === null ? {} : { runId: result.runId }),
-          };
+    const { threadId, runId, targets, ...options } = input;
+    let latest: OrchestratorMcpThreadWaitResult["results"] = [];
+    const pin = (target: NonNullable<typeof targets>[number], runId: RunId | null | undefined) =>
+      runId == null ? target : { ...target, runId };
+    const wait: Effect.Effect<OrchestratorMcpThreadWaitResult, OrchestratorMcpFailure> = Effect.gen(
+      function* () {
+        const first = yield* waitForThread(scope, environmentId, { ...input, timeoutMs });
+        latest = first.results;
+        for (
+          let remaining = timeoutMs - MAX_WAIT_TIMEOUT_MS;
+          remaining > 0 && latest.some((result) => result.timedOut);
+          remaining -= MAX_WAIT_TIMEOUT_MS
+        ) {
+          const results = latest;
+          const waiting = results.filter((result) => result.timedOut);
+          const next = yield* waitForThread(scope, environmentId, {
+            ...options,
+            ...(threadId === undefined
+              ? {
+                  targets: waiting.map((result) =>
+                    pin(
+                      { ...targets?.[results.indexOf(result)], threadId: result.threadId },
+                      result.runId,
+                    ),
+                  ),
+                }
+              : pin({ threadId, ...(runId === undefined ? {} : { runId }) }, waiting[0]?.runId)),
+            timeoutMs: remaining,
+          });
+          latest = results.map((result) => next.results[waiting.indexOf(result)] ?? result);
+        }
+        const timedOut = latest.some((result) => result.timedOut);
+        const firstResult = threadId === undefined ? undefined : latest[0];
+        if (firstResult === undefined) return { results: latest, timedOut };
+        const { captainClaimId: _, failureCode: _failureCode, ...single } = firstResult;
+        return { ...single, results: latest, timedOut };
+      },
+    );
+    // A steer here ends the entire wait. Ask for one short read with the same targets and runs.
+    return yield* wait.pipe(
+      Effect.asSome,
+      Effect.raceFirst(
+        Effect.as(
+          threads.awaitUserSteer(scope.thread.threadId),
+          Option.none<OrchestratorMcpThreadWaitResult>(),
+        ),
+      ),
+      Effect.flatMap(
+        Option.match({
+          onSome: Effect.succeed,
+          onNone: () =>
+            waitForThread(scope, environmentId, {
+              ...input,
+              ...(targets === undefined
+                ? input.runId === undefined && latest[0]?.runId != null
+                  ? { runId: latest[0].runId }
+                  : {}
+                : { targets: targets.map((target, index) => pin(target, latest[index]?.runId)) }),
+              timeoutMs: 1,
+            }),
         }),
-        timeoutMs: remaining,
-      });
-      if (!("results" in next)) break;
-      results = results.map((result) => next.results[waiting.indexOf(result)] ?? result);
-    }
-    const timedOut = results.some((result) => result.timedOut);
-    return threadId === undefined ? { results, timedOut } : { results, ...results[0]!, timedOut };
+      ),
+    );
   });
 
   // While a policy turns links off, agents start nothing over them. Tasks already running there
@@ -332,23 +376,23 @@ const make = Effect.gen(function* () {
       Tool.Success<typeof tool>,
       OrchestratorMcpFailure
     > = tool.name === "t3_thread_wait"
-      ? (waitInPieces(
-          scope,
-          environmentId,
-          params as OrchestratorMcpThreadWaitInput,
+      ? (waitInPieces(scope, environmentId, params as OrchestratorMcpThreadWaitInput).pipe(
+          Effect.map(
+            ({
+              captainClaimId: _,
+              results,
+              ...answer
+            }: OrchestratorMcpThreadWaitResult & { readonly captainClaimId?: string | null }) => ({
+              ...answer,
+              results: results.map(({ captainClaimId: _, ...item }) => item),
+            }),
+          ),
         ) as Effect.Effect<Tool.Success<typeof tool>, OrchestratorMcpFailure>)
       : newest === undefined
         ? forwardTool(params)
         : readNewestOrRetry(forwardTool, newest, params);
     return Effect.andThen(requireEnabled, forwarded);
   };
-
-  /**
-   * The next step for an agent whose machine is not linked: without it, an
-   * empty list reads as a dead end and agents go looking elsewhere.
-   */
-  const NOT_LISTED =
-    "Not listed: not linked yet. Call t3_environment_link with a hint from the user's words.";
 
   const listLinks: PeerForwarding["Service"]["links"] = Effect.fn("PeerForwarding.listLinks")(
     function* (scope) {
@@ -365,7 +409,7 @@ const make = Effect.gen(function* () {
           expiresAt: DateTime.formatIso(link.expiresAt),
           lastError: link.lastError,
         })),
-        notListed: NOT_LISTED,
+        notListed: notListedHint((yield* environment.getDescriptor).label),
       };
     },
   );

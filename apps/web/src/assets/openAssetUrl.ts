@@ -14,14 +14,15 @@ export function useOpenAssetUrlState(
   resource: AssetResource | null,
   revision?: string | null,
   refreshUnrevisioned?: boolean,
-): { readonly assetUrl: AssetUrlState; readonly reconnects: number } {
+): { readonly assetUrl: AssetUrlState; readonly reconnects: number; readonly isCurrent: boolean } {
   const live = useAssetUrlState(environmentId, resource, revision, refreshUnrevisioned);
+  const isCurrent = live._tag === "Success" && !live.waiting;
   const assetUrl = useShownImageAssetUrlState(environmentId, resource, live);
   const [outage, setOutage] = useState({ isLost: false, reconnects: 0 });
   if (!outage.isLost && live._tag !== "Success" && assetUrl._tag === "Success") {
     setOutage({ isLost: true, reconnects: outage.reconnects });
-  } else if (outage.isLost && live._tag === "Success" && !live.waiting) {
+  } else if (outage.isLost && isCurrent) {
     setOutage({ isLost: false, reconnects: outage.reconnects + 1 });
   }
-  return { assetUrl, reconnects: outage.reconnects };
+  return { assetUrl, reconnects: outage.reconnects, isCurrent };
 }

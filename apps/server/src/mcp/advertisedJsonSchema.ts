@@ -8,6 +8,11 @@ declare module "effect/Schema" {
     interface Annotations {
       /** On an optional tool parameter: `null` means something other than omitting it, so advertise it. */
       readonly advertiseNull?: boolean | undefined;
+      /**
+       * On an optional top-level tool parameter: only another environment's own services set it.
+       * It is decoded but never advertised, and a caller's value is not forwarded.
+       */
+      readonly linkOnly?: boolean | undefined;
     }
   }
 }
@@ -162,6 +167,15 @@ const advertiseNullPaths = (ast: SchemaAST.AST, path = ""): ReadonlyArray<string
   });
 };
 
+/** The top-level parameters annotated `linkOnly`. */
+export const linkOnlyParameters = (tool: Tool.Any): ReadonlyArray<string> => {
+  const encoded = SchemaAST.toEncoded(tool.parametersSchema.ast);
+  if (!SchemaAST.isObjects(encoded)) return [];
+  return encoded.propertySignatures.flatMap(({ name, type }) =>
+    type.context?.annotations?.linkOnly === true ? [String(name)] : [],
+  );
+};
+
 /**
  * The input schema T3 advertises for a tool, without JSON noise every thread pays for. Optional
  * properties lose their `null` branch unless annotated `advertiseNull`. Tagged unions become one
@@ -169,16 +183,26 @@ const advertiseNullPaths = (ast: SchemaAST.AST, path = ""): ReadonlyArray<string
  */
 export const advertisedJsonSchema = (tool: Tool.Any) => {
   const keepsNull = new Set(advertiseNullPaths(tool.parametersSchema.ast));
-  if (Tool.getStrictMode(tool) !== true || Tool.isDynamic(tool)) {
-    return compact(Tool.getJsonSchema(tool), false, keepsNull) as ReturnType<
-      typeof Tool.getJsonSchema
-    >;
-  }
-  const document = Schema.toJsonSchemaDocument(tool.parametersSchema, {
-    onExcessProperty: "error",
-  });
-  const schema = Object.keys(document.definitions).length
-    ? { ...document.schema, $defs: document.definitions }
-    : document.schema;
-  return compact(schema, false, keepsNull) as ReturnType<typeof Tool.getJsonSchema>;
+  const strict = Tool.getStrictMode(tool) === true && !Tool.isDynamic(tool);
+  const document = strict
+    ? Schema.toJsonSchemaDocument(tool.parametersSchema, { onExcessProperty: "error" })
+    : undefined;
+  const source =
+    document === undefined
+      ? Tool.getJsonSchema(tool)
+      : Object.keys(document.definitions).length
+        ? { ...document.schema, $defs: document.definitions }
+        : document.schema;
+  const schema = compact(source, false, keepsNull) as ReturnType<typeof Tool.getJsonSchema>;
+  const hidden = linkOnlyParameters(tool);
+  const visible =
+    hidden.length === 0 || !Predicate.isObject(schema.properties)
+      ? schema
+      : {
+          ...schema,
+          properties: Object.fromEntries(
+            Object.entries(schema.properties).filter(([name]) => !hidden.includes(name)),
+          ),
+        };
+  return strict ? { ...visible, additionalProperties: false } : visible;
 };

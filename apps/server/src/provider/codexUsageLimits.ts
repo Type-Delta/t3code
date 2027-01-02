@@ -218,6 +218,8 @@ const CODEX_COOLDOWN =
   /\b(reset(?:s\s+in|\s+after)|retry\s+after)\s+((?:\d+(?:\.\d+)?\s*[hms]\s*)+)(?!\w|\.\d)/gi;
 const CODEX_RESET_FIELD =
   /"?\b(reset_seconds|reset_time|retry_after(?:_seconds)?|retryDelay|reset_at|resets_at|resetsAt|quotaResetDelay|quotaResetTimeStamp)"?\s*:\s*(?:"([^"]+)"|((?:\d+(?:\.\d+)?\s*[hms]\s*)+|-?\d+(?:\.\d+)?))/gi;
+// The Retry-After deadline Codex adds once it gives up on 429s.
+const CODEX_RETRY_AT_TEXT = /[Tt]ry again at (\d{4}-\d{2}-\d{2}) (\d{2}:\d{2}:\d{2}) UTC\./;
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
 /** The zone Codex prints reset times in: its own `TZ`, else the server's. */
@@ -289,6 +291,14 @@ export function codexMessageResetAt(
   if (relativeResetAt !== undefined) return { resetAt: relativeResetAt, resetAtSource: "reset" };
   const retry =
     retryAt === undefined ? null : { resetAt: retryAt, resetAtSource: "retry_after" as const };
+  const retryAtText = CODEX_RETRY_AT_TEXT.exec(message);
+  if (retryAtText) {
+    const deadline = DateTime.make(`${retryAtText[1]}T${retryAtText[2]}Z`);
+    if (Option.isSome(deadline) && DateTime.isGreaterThan(deadline.value, failedAt)) {
+      return { resetAt: DateTime.formatIso(deadline.value), resetAtSource: "retry_after" };
+    }
+    return retry;
+  }
   const match = CODEX_RESET_TEXT.exec(message);
   if (!match) return retry;
   const [, month, day, year, hour, minute, meridiem] = match;

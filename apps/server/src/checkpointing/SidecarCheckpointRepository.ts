@@ -183,6 +183,18 @@ export const CheckpointNewObjectsMaxBytes = Context.Reference<number>(
   { defaultValue: () => 256 * 1024 * 1024 },
 );
 const CHECKPOINT_PATHS_MAX_BYTES = 64 * 1024 * 1024;
+// A private snapshot stores the working copy as an ordinary blob, so its full size counts.
+const snapshotLfsSettings = {
+  GIT_CONFIG_COUNT: "4",
+  GIT_CONFIG_KEY_0: "filter.lfs.process",
+  GIT_CONFIG_VALUE_0: "",
+  GIT_CONFIG_KEY_1: "filter.lfs.clean",
+  GIT_CONFIG_VALUE_1: "",
+  GIT_CONFIG_KEY_2: "filter.lfs.smudge",
+  GIT_CONFIG_VALUE_2: "",
+  GIT_CONFIG_KEY_3: "filter.lfs.required",
+  GIT_CONFIG_VALUE_3: "false",
+};
 const snapshotCommitEnvironment = () => ({
   ...CheckpointRepositoryIdentity.sanitizedGitEnvironment(),
   GIT_AUTHOR_NAME: "T3 Code",
@@ -235,6 +247,16 @@ export class SidecarCheckpointRepository extends Context.Service<
       readonly cwd: string;
       readonly snapshotId: string;
     }) => Effect.Effect<CheckpointRef, VcsError>;
+    readonly list: (input: {
+      readonly cwd: string;
+      readonly prefix: CheckpointRef;
+    }) => Effect.Effect<
+      ReadonlyArray<{
+        readonly checkpointRef: CheckpointRef;
+        readonly committedAtSeconds: number;
+      }>,
+      VcsError | PlatformError.PlatformError
+    >;
     readonly capture: (
       input: SidecarCaptureInput,
     ) => Effect.Effect<void, VcsError | PlatformError.PlatformError>;
@@ -251,6 +273,11 @@ export class SidecarCheckpointRepository extends Context.Service<
     readonly copy: (
       input: SidecarCopyInput,
     ) => Effect.Effect<boolean, VcsError | PlatformError.PlatformError>;
+    /**
+     * Whether Git LFS filters a tracked file, from every attribute source Git reads. Such a
+     * checkout's HEAD can hold pointers, so only its working files make a usable snapshot.
+     */
+    readonly usesLfs: (cwd: string) => Effect.Effect<boolean>;
     /** Names a boundary `checkpointRef` with an empty snapshot; only `has` means anything for it. */
     readonly mark: (input: {
       readonly cwd: string;
@@ -1863,6 +1890,22 @@ export const make = Effect.gen(function* () {
     yield* move(files.filter(({ name }) => name.endsWith(".idx")));
   });
 
+  const usesLfs: SidecarCheckpointRepository["Service"]["usesLfs"] = Effect.fn(
+    "SidecarCheckpointRepository.usesLfs",
+  )(
+    function* (cwd) {
+      const filtered = yield* git(
+        "SidecarCheckpointRepository.usesLfs",
+        cwd,
+        ["-C", cwd, "ls-files", "-z", "--", ":(top,attr:filter=lfs)"],
+        { maxOutputBytes: 1 },
+      );
+      return filtered.stdout.length > 0;
+    },
+    // Snapshotting the working files is always correct, only slower.
+    Effect.orElseSucceed(() => true),
+  );
+
   const capture: SidecarCheckpointRepository["Service"]["capture"] = Effect.fn(
     "SidecarCheckpointRepository.capture",
   )(function* (input) {
@@ -1946,6 +1989,7 @@ export const make = Effect.gen(function* () {
         const storeObjects = path.join(gitDir, "objects");
         const environment = {
           ...baseEnvironment,
+          ...snapshotLfsSettings,
           GIT_INDEX_FILE: indexPath,
           GIT_OBJECT_DIRECTORY: newObjects,
           GIT_ALTERNATE_OBJECT_DIRECTORIES: OnlineObjects.alternateObjectDirectories(
@@ -1960,6 +2004,7 @@ export const make = Effect.gen(function* () {
         const persistedIndexKey = Effect.fn("SidecarCheckpointRepository.capture.indexKey")(
           function* (paths: ReadonlyArray<string>) {
             const hash = NodeCrypto.createHash("sha256");
+            hash.update("snapshot-lfs-working-copy-v1");
             hash.update(
               yield* fileSystem
                 .readFileString(path.join(gitDir, "config"))
@@ -2453,7 +2498,7 @@ export const make = Effect.gen(function* () {
               "-m",
               `t3 checkpoint schema=v1 snapshot=${locator.snapshotId} worktree=${identity.worktreeKey}${
                 headOid === "" ? "" : ` head=${headOid}`
-              }${input.seenAt === undefined ? "" : ` observed=${input.seenAt}`}${headMark === undefined ? "" : `\n\nT3-Head-Moved-At: ${headMark}`}`,
+              }${input.head === undefined ? " lfs=working-copy" : ""}${input.seenAt === undefined ? "" : ` observed=${input.seenAt}`}${headMark === undefined ? "" : `\n\nT3-Head-Moved-At: ${headMark}`}`,
             ]),
             { env: environment, maxOutputBytes: 4_096 },
           );
@@ -2616,6 +2661,46 @@ export const make = Effect.gen(function* () {
     return (yield* resolveCommit(input.cwd, gitDir, identity.worktreeRoot, locator)) !== undefined;
   });
 
+  const list: SidecarCheckpointRepository["Service"]["list"] = Effect.fn(
+    "SidecarCheckpointRepository.list",
+  )(function* ({ cwd, prefix }) {
+    const identity = yield* identities.resolve(cwd);
+    const locator = yield* locatorForIdentity(
+      "SidecarCheckpointRepository.list",
+      cwd,
+      prefix,
+      identity,
+    );
+    const gitDir = repositoryDirectory(identity.repositoryKey);
+    if (!(yield* fileSystem.exists(gitDir))) return [];
+    const result = yield* git(
+      "SidecarCheckpointRepository.list",
+      cwd,
+      bareGitArgs(gitDir, [
+        "for-each-ref",
+        "--format=%(committerdate:unix) %(contents:subject)",
+        "refs/t3/s/",
+      ]),
+      { maxOutputBytes: OBJECT_LIST_MAX_BYTES, outputMode: "error" },
+    );
+    return result.stdout.split("\n").flatMap((line) => {
+      const match = /^(\d+) t3 checkpoint schema=v1 snapshot=(\S+) worktree=(\S+)/.exec(line);
+      if (
+        !match ||
+        match[3] !== identity.worktreeKey ||
+        !SNAPSHOT_ID_PATTERN.test(match[2]!) ||
+        !match[2]!.startsWith(locator.snapshotId)
+      )
+        return [];
+      return [
+        {
+          checkpointRef: sidecarCheckpointRef(identity, match[2]!),
+          committedAtSeconds: Number(match[1]),
+        },
+      ];
+    });
+  });
+
   const copy: SidecarCheckpointRepository["Service"]["copy"] = Effect.fn(
     "SidecarCheckpointRepository.copy",
   )(function* (input) {
@@ -2698,8 +2783,16 @@ export const make = Effect.gen(function* () {
         const indexPath = path.join(temporaryDir, "index");
         const preparedRoot = path.join(temporaryDir, "prepared");
         const stagedWorkspacePaths: Array<string> = [];
+        const { stdout: subject } = yield* git(
+          "SidecarCheckpointRepository.restore.snapshotFormat",
+          input.cwd,
+          bareGitArgs(gitDir, ["log", "--no-walk", "--format=%s", commit]),
+          { maxOutputBytes: 4096 },
+        );
         const environment = {
           ...projectObjectsEnvironment(identity),
+          // Older sidecars may hold a Git LFS pointer backed by their own LFS store.
+          ...(/\blfs=working-copy\b/.test(subject) ? snapshotLfsSettings : {}),
           GIT_INDEX_FILE: indexPath,
         };
         yield* Effect.gen(function* () {
@@ -2800,6 +2893,15 @@ export const make = Effect.gen(function* () {
             (left, right) => right.split("/").length - left.split("/").length,
           )) {
             const absolutePath = yield* validateWorkspacePath(identity.worktreeRoot, relativePath);
+            // A submodule initialized after this snapshot owns its checkout and changes.
+            const existing = yield* fileSystem
+              .lstat(absolutePath)
+              .pipe(Effect.orElseSucceed(() => null));
+            if (
+              existing?.type === "Directory" &&
+              (yield* fileSystem.exists(path.join(absolutePath, ".git")))
+            )
+              continue;
             yield* fileSystem
               .remove(absolutePath, { recursive: false, force: true })
               .pipe(
@@ -3712,9 +3814,11 @@ export const make = Effect.gen(function* () {
 
   return SidecarCheckpointRepository.of({
     allocate,
+    list,
     capture,
     captureWithMetadata,
     has,
+    usesLfs,
     mark,
     copy,
     restore,

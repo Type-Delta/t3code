@@ -797,12 +797,18 @@ describe("orchestrator MCP toolkit", () => {
               name: string,
               args: Record<string, unknown>,
             ) =>
-              server
-                .callTool({ name, arguments: args })
-                .pipe(
-                  Effect.provideService(McpInvocationContext.McpInvocationContext, callScope),
+              Effect.gen(function* () {
+                const afterSend = yield* Ref.make(Effect.void);
+                const result = yield* server.callTool({ name, arguments: args }).pipe(
+                  Effect.provideService(McpInvocationContext.McpInvocationContext, {
+                    ...callScope,
+                    afterResponseSent: (work) => Ref.set(afterSend, work),
+                  }),
                   Effect.provideService(McpSchema.McpServerClient, client),
                 );
+                if (!result.isError) yield* Effect.flatten(Ref.get(afterSend));
+                return result;
+              });
             const invoke = (name: string, args: Record<string, unknown>) =>
               invokeAs(invocation, name, args);
 
@@ -1313,6 +1319,8 @@ describe("orchestrator MCP toolkit", () => {
             expect(queueSecondPage.structuredContent).toEqual({
               items: [{ queuedRunId: queuedUserRun.id, text: "🙂".repeat(1000), truncated: true }],
               nextCursor: null,
+              targetRunId: parentRun.id,
+              restartForSkillAttemptId: expect.any(String),
             });
             const queueRead = yield* invoke("t3_queue", {
               action: "read",
@@ -1457,7 +1465,7 @@ describe("orchestrator MCP toolkit", () => {
             expect(threadListTool?.tool.annotations?.readOnlyHint).toBe(true);
             expect(threadListTool?.tool.annotations?.idempotentHint).toBe(true);
             const threadReadTool = server.tools.find(({ tool }) => tool.name === "t3_thread_read");
-            expect(threadReadTool?.tool.annotations?.readOnlyHint).toBe(false);
+            expect(threadReadTool?.tool.annotations?.readOnlyHint).toBe(true);
             expect(threadReadTool?.tool.inputSchema).toMatchObject({ additionalProperties: false });
             const unknownPagingParamError = yield* invoke("t3_thread_read", {
               threadId: parentThreadId,

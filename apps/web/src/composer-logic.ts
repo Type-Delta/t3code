@@ -41,6 +41,7 @@ export type ComposerSlashCommand =
   | "btw"
   | "clear"
   | "fork"
+  | "captain"
   | "wrapped";
 export type CheckpointNavigationCommand = "undo" | "redo" | "jump";
 

@@ -72,7 +72,9 @@ const layerVcs = VcsDriverRegistry.layer.pipe(
   Layer.provideMerge(VcsProcess.layer),
   Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
 );
-const layerUnusedPositions = Layer.mock(TurnItemPositionStore.TurnItemPositionStoreV2)({});
+const layerUnusedPositions = Layer.mock(TurnItemPositionStore.TurnItemPositionStoreV2)({
+  persisted: () => {},
+});
 const makeGitRepo = Effect.fn("RollbackTest.makeGitRepo")(function* (prefix: string) {
   const fileSystem = yield* FileSystem.FileSystem;
   const cwd = yield* fileSystem.realPath(yield* fileSystem.makeTempDirectoryScoped({ prefix }));
@@ -84,6 +86,33 @@ const makeGitRepo = Effect.fn("RollbackTest.makeGitRepo")(function* (prefix: str
   });
   return cwd;
 });
+// What every rollback reads before it changes anything; a test overrides what it is about.
+const mockCheckpoints = (
+  implementation: Partial<CheckpointService.CheckpointServiceV2["Service"]>,
+) =>
+  Layer.mock(CheckpointService.CheckpointServiceV2)({
+    validateRestore: () => Effect.void,
+    hasSnapshot: () => Effect.succeed(true),
+    ...implementation,
+  });
+const mockProjections = (implementation: Partial<ProjectionStore.ProjectionStoreV2["Service"]>) =>
+  Layer.mock(ProjectionStore.ProjectionStoreV2)({
+    getThreadRecords: () =>
+      Effect.succeed({
+        contextHandoffs: [],
+        runs: [],
+        attempts: [],
+        turnItems: [],
+        checkpoints: [],
+      } as never),
+    ...implementation,
+  });
+const mockGitWorkflow = (implementation: Partial<GitWorkflow.GitWorkflowService["Service"]>) =>
+  Layer.mock(GitWorkflow.GitWorkflowService)({
+    findSavedWorktreeHead: () => Effect.succeed(null),
+    forgetWorktreeHead: () => Effect.void,
+    ...implementation,
+  });
 const layerRollbackServiceFor = (workspaceRoot?: string) =>
   CheckpointRollbackService.layer.pipe(
     Layer.provide(
@@ -93,7 +122,7 @@ const layerRollbackServiceFor = (workspaceRoot?: string) =>
         layerNoTaskFolders,
         Layer.mock(ServerConfig.ServerConfig)({ worktreesDir: "/synthetic-worktrees" } as never),
         ServerSettings.layerTest(),
-        Layer.mock(GitWorkflow.GitWorkflowService)({}),
+        mockGitWorkflow({}),
         Layer.mock(ProjectStore.ProjectStoreV2)({
           get: () =>
             Effect.succeed(
@@ -142,7 +171,7 @@ it.effect.each(["waiting"])(
       Layer.provide(
         Layer.mergeAll(
           ThreadCommandExecutor.layer,
-          Layer.mock(CheckpointService.CheckpointServiceV2)({
+          mockCheckpoints({
             repositoryScopesIfReadable,
             restore,
             prepareRestore: () => Effect.void,
@@ -150,7 +179,7 @@ it.effect.each(["waiting"])(
           Layer.mock(EventSink.EventSinkV2)({}),
           IdAllocator.layer.pipe(Layer.provide(NodeCrypto.layerSecureRandom)),
           layerUnusedPositions,
-          Layer.mock(ProjectionStore.ProjectionStoreV2)({
+          mockProjections({
             getCheckpointRollbackContext,
             getShellSnapshot: () =>
               Effect.succeed({
@@ -243,7 +272,7 @@ it.effect.each([
       Layer.provide(
         Layer.mergeAll(
           ThreadCommandExecutor.layer,
-          Layer.mock(CheckpointService.CheckpointServiceV2)({
+          mockCheckpoints({
             repositoryScopesIfReadable: () => Effect.succeed([]),
             restore,
             prepareRestore: () =>
@@ -258,7 +287,7 @@ it.effect.each([
           Layer.mock(EventSink.EventSinkV2)({}),
           IdAllocator.layer.pipe(Layer.provide(NodeCrypto.layerSecureRandom)),
           layerUnusedPositions,
-          Layer.mock(ProjectionStore.ProjectionStoreV2)({
+          mockProjections({
             getThread: () => Effect.succeed(projection.thread),
             getCheckpointRollbackContext: () => Effect.succeed(projection),
             getProviderControlContext: () => Effect.succeed({ attempt: undefined } as never),
@@ -329,7 +358,7 @@ it.effect("rejects a rollback when another provider thread became active", () =>
     Layer.provide(
       Layer.mergeAll(
         ThreadCommandExecutor.layer,
-        Layer.mock(CheckpointService.CheckpointServiceV2)({
+        mockCheckpoints({
           repositoryScopesIfReadable: () => Effect.succeed([]),
           restore,
           prepareRestore: () => Effect.void,
@@ -337,7 +366,7 @@ it.effect("rejects a rollback when another provider thread became active", () =>
         Layer.mock(EventSink.EventSinkV2)({}),
         IdAllocator.layer.pipe(Layer.provide(NodeCrypto.layerSecureRandom)),
         layerUnusedPositions,
-        Layer.mock(ProjectionStore.ProjectionStoreV2)({
+        mockProjections({
           getThread: () => Effect.succeed(projection.thread),
           getCheckpointRollbackContext: () => Effect.succeed(projection),
           getProviderControlContext: () => Effect.succeed({ attempt: undefined } as never),
@@ -415,7 +444,7 @@ it.effect("rejects a rollback when provider selection changed before execution",
     Layer.provide(
       Layer.mergeAll(
         ThreadCommandExecutor.layer,
-        Layer.mock(CheckpointService.CheckpointServiceV2)({
+        mockCheckpoints({
           repositoryScopesIfReadable: () => Effect.succeed([]),
           restore,
           prepareRestore: () => Effect.void,
@@ -423,7 +452,7 @@ it.effect("rejects a rollback when provider selection changed before execution",
         Layer.mock(EventSink.EventSinkV2)({}),
         IdAllocator.layer.pipe(Layer.provide(NodeCrypto.layerSecureRandom)),
         layerUnusedPositions,
-        Layer.mock(ProjectionStore.ProjectionStoreV2)({
+        mockProjections({
           getThread: () => Effect.succeed(projection.thread),
           getCheckpointRollbackContext: () => Effect.succeed(projection),
           getProviderControlContext: () => Effect.succeed({ attempt: undefined } as never),
@@ -497,7 +526,7 @@ it.effect("rejects an unavailable rollback target before opening a session", () 
     Layer.provide(
       Layer.mergeAll(
         ThreadCommandExecutor.layer,
-        Layer.mock(CheckpointService.CheckpointServiceV2)({
+        mockCheckpoints({
           repositoryScopesIfReadable: () => Effect.succeed([]),
           restore,
           prepareRestore: () => Effect.void,
@@ -505,7 +534,7 @@ it.effect("rejects an unavailable rollback target before opening a session", () 
         Layer.mock(EventSink.EventSinkV2)({}),
         IdAllocator.layer.pipe(Layer.provide(NodeCrypto.layerSecureRandom)),
         layerUnusedPositions,
-        Layer.mock(ProjectionStore.ProjectionStoreV2)({
+        mockProjections({
           getThread: () => Effect.succeed(projection.thread),
           getCheckpointRollbackContext: () => Effect.succeed(projection),
           getProviderControlContext: () => Effect.succeed({ attempt: undefined } as never),
@@ -747,7 +776,7 @@ it.effect.each<{
               return Effect.succeedSome({ workspaceRoot } as never);
             },
           }),
-          Layer.mock(GitWorkflow.GitWorkflowService)({
+          mockGitWorkflow({
             pruneWorktrees: (input) =>
               Effect.sync(() => {
                 assert.deepEqual(input, { cwd: workspaceRoot, path: worktreePath, branch });
@@ -774,7 +803,7 @@ it.effect.each<{
                 return {} as never;
               }).pipe(Effect.orDie),
           }),
-          Layer.mock(CheckpointService.CheckpointServiceV2)({
+          mockCheckpoints({
             repositoryScopesIfReadable: () => Effect.succeed([]),
             prepareRestore: () =>
               preparationFails
@@ -812,7 +841,7 @@ it.effect.each<{
           }),
           IdAllocator.layer.pipe(Layer.provide(NodeCrypto.layerSecureRandom)),
           layerUnusedPositions,
-          Layer.mock(ProjectionStore.ProjectionStoreV2)({
+          mockProjections({
             getThread: () => Effect.succeed(projection.thread),
             getCheckpointRollbackContext: () => Effect.succeed(projection),
             getProviderControlContext: () => Effect.succeed({ attempt: undefined } as never),
@@ -1173,6 +1202,7 @@ it.effect.each([
                 noticeFailure === "position"
                   ? Effect.fail("notice position" as never)
                   : Effect.succeed(7),
+              persisted: () => {},
             }),
             Layer.succeed(RunFinalization.RunFinalizationObserver, {
               refreshAfterTurn: () => Effect.void,
@@ -1189,7 +1219,7 @@ it.effect.each([
                   }
                 }),
             }),
-            Layer.mock(CheckpointService.CheckpointServiceV2)({
+            mockCheckpoints({
               repositoryScopesIfReadable: () => Effect.succeed([]),
               prepareRestore: () => Effect.void,
               restore: () =>
@@ -1215,7 +1245,7 @@ it.effect.each([
                 }),
             }),
             IdAllocator.layer.pipe(Layer.provide(NodeCrypto.layerSecureRandom)),
-            Layer.mock(ProjectionStore.ProjectionStoreV2)({
+            mockProjections({
               getThread: (id) =>
                 Effect.succeed(
                   id === threadId ? projection.thread : ({ id, deletedAt: null } as never),
@@ -1224,6 +1254,8 @@ it.effect.each([
                 noticeFailure === "read" ? Effect.fail("notice read" as never) : Effect.succeed(1),
               getThreadRecords: (_id, _fields, options) =>
                 Effect.succeed({
+                  contextHandoffs: [],
+                  runs: [],
                   turnItems: options?.turnItemTypes?.includes("file_change")
                     ? [{ type: "file_change" }]
                     : [],
@@ -1410,7 +1442,7 @@ it.effect.each([false, ...(symlinksSupported ? [true] : [])])(
               refreshRepositories: () => Effect.void,
               refresh: () => Effect.void,
             }),
-            Layer.mock(CheckpointService.CheckpointServiceV2)({
+            mockCheckpoints({
               repositoryScopesIfReadable: () => Effect.succeed([]),
               prepareRestore: () => Effect.void,
               restore: () =>
@@ -1420,7 +1452,7 @@ it.effect.each([false, ...(symlinksSupported ? [true] : [])])(
                 ),
             }),
             Layer.mock(EventSink.EventSinkV2)({ write: () => Effect.succeed([]) }),
-            Layer.mock(ProjectionStore.ProjectionStoreV2)({
+            mockProjections({
               getThread: () => Effect.succeed(projection.thread),
               getCheckpointRollbackContext: () => Effect.succeed(projection),
               getProviderControlContext: () => Effect.succeed({ attempt: undefined } as never),
@@ -1818,7 +1850,7 @@ const seedRollbackHistory = Effect.fn("RollbackTest.seedHistory")(function* (
         ThreadCommandExecutor.layer,
         IdAllocator.layer.pipe(Layer.provide(NodeCrypto.layerSecureRandom)),
         TurnItemPositionStore.layer,
-        Layer.mock(CheckpointService.CheckpointServiceV2)({
+        mockCheckpoints({
           repositoryScopesIfReadable: () => Effect.succeed([]),
           prepareRestore: () => Effect.void,
           restore: ({ targets }) =>

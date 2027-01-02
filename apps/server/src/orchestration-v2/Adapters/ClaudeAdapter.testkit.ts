@@ -24,6 +24,7 @@ import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
@@ -939,6 +940,10 @@ function replayQueryRunnerError(
 function replayQueryRunnerService(
   transcript: ClaudeAgentSdkReplayTranscript,
   queryRunner: ClaudeQueryRunner,
+  fsDeps?: {
+    readonly fileSystem: FileSystem.FileSystem | undefined;
+    readonly path: Path.Path | undefined;
+  },
 ): ClaudeAdapter.ClaudeAgentSdkQueryRunner["Service"] {
   const replay = <A>(run: () => A) =>
     Effect.try({
@@ -948,7 +953,29 @@ function replayQueryRunnerService(
   return ClaudeAdapter.ClaudeAgentSdkQueryRunner.of({
     allocateSessionId: Effect.succeed(nativeSessionIdFor(transcript)),
     open: (input) => replay(() => queryRunner.open(input)),
-    forkSession: (input) => replay(() => queryRunner.forkSession(input)),
+    forkSession: (input) =>
+      replay(() => queryRunner.forkSession(input)).pipe(
+        Effect.tap((forked) =>
+          Effect.gen(function* () {
+            const configDir = input.environment.CLAUDE_CONFIG_DIR?.trim();
+            const fileSystem = fsDeps?.fileSystem;
+            const path = fsDeps?.path;
+            if (!configDir || fileSystem === undefined || path === undefined) return;
+            const copyDir = path.join(configDir, "projects", "c");
+            const replayDir = path.join(configDir, "projects", "replay-project");
+            const targetDir = (yield* fileSystem.exists(copyDir))
+              ? copyDir
+              : (yield* fileSystem.exists(replayDir))
+                ? replayDir
+                : undefined;
+            if (targetDir === undefined) return;
+            yield* fileSystem.writeFileString(
+              path.join(targetDir, `${forked.sessionId}.jsonl`),
+              `{"type":"user","message":{"role":"user","content":"replay"},"sessionId":"${forked.sessionId}"}\n`,
+            );
+          }).pipe(Effect.mapError((cause) => replayQueryRunnerError(transcript, cause))),
+        ),
+      ),
     subagentLaunchToolUseId: (input) => replay(() => queryRunner.subagentLaunchToolUseId(input)),
     subagentModel: () => Effect.succeed(null),
     assertComplete: replay(() => queryRunner.assertComplete()),
@@ -963,21 +990,30 @@ function layerClaudeAgentSdkReplay(
   } = {},
 ): Layer.Layer<ClaudeAdapter.ClaudeAgentSdkQueryRunner> {
   if (options.queryRunner !== undefined) {
-    return Layer.succeed(
+    const queryRunner = options.queryRunner;
+    return Layer.effect(
       ClaudeAdapter.ClaudeAgentSdkQueryRunner,
-      replayQueryRunnerService(transcript, options.queryRunner),
+      Effect.gen(function* () {
+        const fileSystem = Option.getOrUndefined(
+          yield* Effect.serviceOption(FileSystem.FileSystem),
+        );
+        const path = Option.getOrUndefined(yield* Effect.serviceOption(Path.Path));
+        return replayQueryRunnerService(transcript, queryRunner, { fileSystem, path });
+      }),
     );
   }
   const queryRunner = makeReplayQueryRunner(transcript, options);
   return Layer.effect(
     ClaudeAdapter.ClaudeAgentSdkQueryRunner,
     Effect.gen(function* () {
+      const fileSystem = Option.getOrUndefined(yield* Effect.serviceOption(FileSystem.FileSystem));
+      const path = Option.getOrUndefined(yield* Effect.serviceOption(Path.Path));
       yield* Effect.addFinalizer(() =>
         Effect.sync(() => {
           queryRunner.assertComplete();
         }),
       );
-      return replayQueryRunnerService(transcript, queryRunner);
+      return replayQueryRunnerService(transcript, queryRunner, { fileSystem, path });
     }),
   );
 }
@@ -1033,17 +1069,25 @@ const writeReplayResumedSessions = Effect.fn("ClaudeReplay.writeResumedSessions"
   transcript: ClaudeAgentSdkReplayTranscript,
 ) {
   const resumedIds = new Set<string>();
+  const forkedIds = new Set<string>();
   for (const entry of transcript.entries) {
     if (
-      entry.type !== "expect_outbound" ||
-      typeof entry.frame !== "object" ||
-      entry.frame === null
+      entry.type === "expect_outbound" &&
+      typeof entry.frame === "object" &&
+      entry.frame !== null &&
+      Reflect.get(entry.frame, "type") === "query.open"
     ) {
-      continue;
+      const resume = (entry.frame as ClaudeQueryOpenFrame).options.resume;
+      if (typeof resume === "string") resumedIds.add(resume);
+    } else if (
+      entry.type === "emit_inbound" &&
+      typeof entry.frame === "object" &&
+      entry.frame !== null &&
+      Reflect.get(entry.frame, "type") === "session.forked"
+    ) {
+      const sessionId = Reflect.get(entry.frame, "sessionId");
+      if (typeof sessionId === "string") forkedIds.add(sessionId);
     }
-    if (Reflect.get(entry.frame, "type") !== "query.open") continue;
-    const resume = (entry.frame as ClaudeQueryOpenFrame).options.resume;
-    if (typeof resume === "string") resumedIds.add(resume);
   }
   if (resumedIds.size === 0) return undefined;
   const fileSystem = yield* FileSystem.FileSystem;
@@ -1052,6 +1096,7 @@ const writeReplayResumedSessions = Effect.fn("ClaudeReplay.writeResumedSessions"
   const projectDir = path.join(configDir, "projects", "replay-project");
   yield* fileSystem.makeDirectory(projectDir, { recursive: true });
   for (const sessionId of resumedIds) {
+    if (forkedIds.has(sessionId)) continue;
     yield* fileSystem.writeFileString(
       path.join(projectDir, `${sessionId}.jsonl`),
       `{"type":"user","message":{"role":"user","content":"replay"},"sessionId":"${sessionId}"}\n`,

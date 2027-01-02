@@ -46,6 +46,8 @@ export interface ThreadContextDragGhost {
   readonly y: number;
   readonly title: string;
   readonly count: number;
+  /** What a drop here does, when that is not adding the threads to a message. */
+  readonly action?: string;
 }
 
 let ghost: ThreadContextDragGhost | null = null;
@@ -83,7 +85,7 @@ export function moveThreadContextDrag(
   point: { x: number; y: number },
   options: {
     readonly trackDropTarget?: boolean;
-    readonly label?: { readonly title: string; readonly count: number };
+    readonly label?: Omit<ThreadContextDragGhost, "x" | "y">;
   } = {},
 ) {
   const target = options.trackDropTarget === false ? null : findDropTarget(point);
@@ -92,7 +94,7 @@ export function moveThreadContextDrag(
     target?.setAttribute(DROP_OVER_ATTRIBUTE, "true");
     overTarget = target;
   }
-  if (options.label) setGhost({ x: point.x, y: point.y, ...options.label });
+  setGhost(options.label ? { x: point.x, y: point.y, ...options.label } : null);
 }
 
 export function endThreadContextDrag() {

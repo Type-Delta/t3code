@@ -55,7 +55,11 @@ import {
   useThreadStatus,
 } from "../state/entities";
 import ChatView from "./ChatView";
-import { BackgroundThreadContext } from "./chat/backgroundThread";
+import {
+  BackgroundThreadContext,
+  HiddenThreadContext,
+  useDeferredBackgroundInert,
+} from "./chat/backgroundThread";
 import { threadShellHasStarted } from "./ChatView.logic";
 import { DiffWorkerPoolProvider } from "./DiffWorkerPoolProvider";
 import { SplitPaneDropHint } from "./SplitPaneDropHint";
@@ -414,6 +418,7 @@ export function SplitThreadWorkspace({
   background = false,
 }: SplitThreadWorkspaceProps) {
   const navigate = useNavigate();
+  const inert = useDeferredBackgroundInert(background);
   const groupPaneCount = useSplitViewStore((state) => selectSplitPaneRefs(state).length);
   const activeGroup = useSplitViewStore(selectActiveSplitGroup);
   const activePane = useSplitViewStore(selectActiveSplitPane);
@@ -672,108 +677,110 @@ export function SplitThreadWorkspace({
 
   return (
     <SidebarInset
-      inert={background}
+      inert={inert}
       className="h-svh min-h-0 overflow-hidden overscroll-y-none md:h-dvh"
     >
       <BackgroundThreadContext value={background}>
-        <DiffWorkerPoolProvider>
-          <div
-            ref={setWorkspaceSlot}
-            className="flex min-h-0 min-w-0 flex-1 overflow-hidden bg-background"
-          >
-            {/* Maximizing collapses the panes like the single chat column. The header slot
-                stays interactive: it hosts the fixed titlebar restore control. */}
+        <HiddenThreadContext value={background}>
+          <DiffWorkerPoolProvider>
             <div
-              className={cn(
-                "flex min-h-0 min-w-0 flex-col overflow-hidden",
-                rightPanelMaximized ? "w-0 flex-none" : "flex-1",
-              )}
+              ref={setWorkspaceSlot}
+              className="flex min-h-0 min-w-0 flex-1 overflow-hidden bg-background"
             >
+              {/* Maximizing collapses the panes like the single chat column. The header slot
+                  stays interactive: it hosts the fixed titlebar restore control. */}
               <div
-                ref={setHeaderSlot}
-                className="relative z-20 min-w-0 shrink-0"
-                data-split-workspace-header
-              />
-              <div
-                ref={attachPaneGridAutoAnimateRef}
                 className={cn(
-                  "relative grid min-h-0 min-w-0 flex-1 gap-px overflow-hidden bg-border",
-                  splitThreadGridColumnClassName(paneRefs.length, paneSlots),
-                  gridHasTwoRows ? "grid-rows-2" : "grid-rows-1",
+                  "flex min-h-0 min-w-0 flex-col overflow-hidden",
+                  rightPanelMaximized ? "w-0 flex-none" : "flex-1",
                 )}
-                data-split-thread-grid
-                data-chat-column-maximized-away={rightPanelMaximized ? "true" : "false"}
-                inert={rightPanelMaximized}
-                onDragEnd={() => {
-                  endSplitThreadDrag();
-                  setDropTarget(null);
-                }}
-                onDragOver={handleGridDragOver}
-                onDrop={handleGridDrop}
               >
-                {paneRefs.map((threadRef, paneIndex) => {
-                  const threadKey = scopedThreadKey(threadRef);
-                  const slot = paneSlots[paneIndex];
-                  if (!slot) return null;
-                  return (
-                    <SplitThreadPane
-                      key={threadKey}
-                      threadRef={threadRef}
-                      draftPane={draftPaneByThreadKey.get(threadKey)}
-                      active={threadKey === activePaneKey}
-                      background={background}
-                      isRightPanelOwner={threadKey === activePaneKey}
-                      animatePanelEntry={panelEntry.animate}
-                      paneIndex={paneIndex}
-                      slot={slot}
-                      gridHasTwoRows={gridHasTwoRows}
-                      canStackVertically={canStackUnderSplitPane(
-                        paneRefs,
-                        bottomPaneKeys,
-                        paneIndex,
-                      )}
-                      canInsertColumn={canInsertColumn}
-                      paneColumns={paneColumns}
-                      canPlaceThread={canPlaceThread}
-                      isExistingPane={isExistingPane}
-                      onActivate={() => activatePane(threadRef)}
-                      onDetach={() => detachPane(threadRef)}
-                      onDropTargetChange={setDropTarget}
-                      onPlaceThread={placeThread}
-                      headerSlot={headerSlot}
-                      rightPanelSlot={rightPanelSlot}
-                      workspaceSlot={workspaceSlot}
+                <div
+                  ref={setHeaderSlot}
+                  className="relative z-20 min-w-0 shrink-0"
+                  data-split-workspace-header
+                />
+                <div
+                  ref={attachPaneGridAutoAnimateRef}
+                  className={cn(
+                    "relative grid min-h-0 min-w-0 flex-1 gap-px overflow-hidden bg-border",
+                    splitThreadGridColumnClassName(paneRefs.length, paneSlots),
+                    gridHasTwoRows ? "grid-rows-2" : "grid-rows-1",
+                  )}
+                  data-split-thread-grid
+                  data-chat-column-maximized-away={rightPanelMaximized ? "true" : "false"}
+                  inert={rightPanelMaximized}
+                  onDragEnd={() => {
+                    endSplitThreadDrag();
+                    setDropTarget(null);
+                  }}
+                  onDragOver={handleGridDragOver}
+                  onDrop={handleGridDrop}
+                >
+                  {paneRefs.map((threadRef, paneIndex) => {
+                    const threadKey = scopedThreadKey(threadRef);
+                    const slot = paneSlots[paneIndex];
+                    if (!slot) return null;
+                    return (
+                      <SplitThreadPane
+                        key={threadKey}
+                        threadRef={threadRef}
+                        draftPane={draftPaneByThreadKey.get(threadKey)}
+                        active={threadKey === activePaneKey}
+                        background={background}
+                        isRightPanelOwner={threadKey === activePaneKey}
+                        animatePanelEntry={panelEntry.animate}
+                        paneIndex={paneIndex}
+                        slot={slot}
+                        gridHasTwoRows={gridHasTwoRows}
+                        canStackVertically={canStackUnderSplitPane(
+                          paneRefs,
+                          bottomPaneKeys,
+                          paneIndex,
+                        )}
+                        canInsertColumn={canInsertColumn}
+                        paneColumns={paneColumns}
+                        canPlaceThread={canPlaceThread}
+                        isExistingPane={isExistingPane}
+                        onActivate={() => activatePane(threadRef)}
+                        onDetach={() => detachPane(threadRef)}
+                        onDropTargetChange={setDropTarget}
+                        onPlaceThread={placeThread}
+                        headerSlot={headerSlot}
+                        rightPanelSlot={rightPanelSlot}
+                        workspaceSlot={workspaceSlot}
+                      />
+                    );
+                  })}
+                  {dropTarget && dropHintSlot ? (
+                    <SplitPaneDropHint
+                      className="inset-0"
+                      position={dropTarget.position}
+                      style={{
+                        gridColumn: `${dropHintSlot.column + 1} / span 1`,
+                        gridRow:
+                          gridHasTwoRows &&
+                          (dropHintSlot.spansBothRows ||
+                            dropTarget.position === "before" ||
+                            dropTarget.position === "after")
+                            ? "1 / span 2"
+                            : dropHintSlot.row + 1,
+                      }}
                     />
-                  );
-                })}
-                {dropTarget && dropHintSlot ? (
-                  <SplitPaneDropHint
-                    className="inset-0"
-                    position={dropTarget.position}
-                    style={{
-                      gridColumn: `${dropHintSlot.column + 1} / span 1`,
-                      gridRow:
-                        gridHasTwoRows &&
-                        (dropHintSlot.spansBothRows ||
-                          dropTarget.position === "before" ||
-                          dropTarget.position === "after")
-                          ? "1 / span 2"
-                          : dropHintSlot.row + 1,
-                    }}
-                  />
-                ) : null}
+                  ) : null}
+                </div>
               </div>
+              <div
+                ref={setRightPanelSlot}
+                className={cn(
+                  "relative flex min-h-0 min-w-0",
+                  rightPanelMaximized ? "flex-1" : "shrink-0",
+                )}
+                data-split-workspace-right-panel
+              />
             </div>
-            <div
-              ref={setRightPanelSlot}
-              className={cn(
-                "relative flex min-h-0 min-w-0",
-                rightPanelMaximized ? "flex-1" : "shrink-0",
-              )}
-              data-split-workspace-right-panel
-            />
-          </div>
-        </DiffWorkerPoolProvider>
+          </DiffWorkerPoolProvider>
+        </HiddenThreadContext>
       </BackgroundThreadContext>
     </SidebarInset>
   );
